@@ -11,7 +11,9 @@ publish = false
 
 [lib]
 name = "clove_desktop_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Desktop only: the staticlib and cdylib Tauri's template adds are for
+# iOS and Android, and cost a ~450 MB archive on every debug build.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -28,6 +30,11 @@ anyhow = "1"
 [target.'cfg(target_os = "linux")'.dependencies]
 tauri-plugin-single-instance = "2"
 tauri-plugin-clipboard-manager = "2"
+
+# Full debug info for our crates only; dependencies' is most of a debug
+# target's size and rarely read. Backtraces still name their functions.
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 lto = "thin"
