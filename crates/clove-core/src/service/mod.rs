@@ -64,7 +64,9 @@ pub fn uninstall() -> Result<Vec<PathBuf>> {
         skip("uninstall");
         return Ok(vec![]);
     }
-    platform::uninstall()
+    let removed = platform::uninstall()?;
+    unstage();
+    Ok(removed)
 }
 
 /// Default fallback poll, for repos nobody fetches in.
@@ -85,7 +87,9 @@ pub fn cli_exe() -> Result<PathBuf> {
         anyhow::bail!("CLOVE_NO_SERVICE is set: not running the installed clove CLI");
     }
     let me = std::env::current_exe()?;
-    if me.file_name().is_some_and(|n| n == "clove") {
+    // The service's own copy is not the installed CLI: it lags an upgrade
+    // until the next sync.
+    if me.file_name().is_some_and(|n| n == "clove") && !is_service_exe(&me) {
         return Ok(stable(&me));
     }
     let home = crate::util::home();
@@ -122,6 +126,93 @@ fn stable(p: &Path) -> PathBuf {
     real
 }
 
+/// The copy of the CLI the agents run (macOS). macOS keys a bare binary's
+/// folder grants (Documents, where repos often live) on its path, and
+/// Homebrew's real path changes with every version, so the agents run this
+/// fixed copy instead and the grant carries over (the signature's identifier
+/// and team are the same in every release).
+pub fn service_exe() -> PathBuf {
+    crate::state_home().join("bin/clove")
+}
+
+/// Where the copy came from, to notice an upgrade made without a sync.
+fn source_note() -> PathBuf {
+    crate::state_home().join("bin/clove.source")
+}
+
+fn is_service_exe(p: &Path) -> bool {
+    let canon = |p: &Path| p.canonicalize().ok();
+    canon(p).is_some_and(|me| Some(me) == canon(&service_exe()))
+}
+
+/// Copies the installed CLI to [`service_exe`] when it changed, and returns
+/// the copy's path.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn stage_exe() -> Result<PathBuf> {
+    let src = cli_exe()?.canonicalize()?;
+    stage(&src, &service_exe(), &source_note())?;
+    Ok(service_exe())
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn stage(src: &Path, dst: &Path, note: &Path) -> Result<()> {
+    let src_s = src.to_string_lossy();
+    let same = std::fs::read_to_string(note).is_ok_and(|n| n.trim() == src_s);
+    if same && dst.is_file() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dst.parent().context("service bin dir")?)?;
+    // A new file renamed into place: the old copy may be running, and
+    // rewriting a running binary in place gets it killed.
+    let tmp = dst.with_extension("new");
+    std::fs::copy(src, &tmp).with_context(|| format!("copy {}", src.display()))?;
+    std::fs::rename(&tmp, dst)?;
+    std::fs::write(note, src_s.as_bytes())?;
+    Ok(())
+}
+
+/// The installed service is behind the installed CLI: it lacks the PR
+/// watcher, or runs something other than a current copy of the CLI (it was
+/// written by an older clove, which ran Homebrew's link), or the CLI was
+/// upgraded since without a sync (plain `brew upgrade`, or an older
+/// clove's `upgrade`, whose sync ran its own old code). Agents check this
+/// and have the new CLI resync once they exit.
+pub fn stale() -> bool {
+    if disabled() || !installed().iter().all(|(_, on)| *on) {
+        return false;
+    }
+    let Some(src) = cli_exe().ok().and_then(|p| p.canonicalize().ok()) else {
+        return false;
+    };
+    let note = std::fs::read_to_string(source_note()).ok();
+    needs_sync(
+        platform::watches_prs(),
+        platform::runs(&service_exe()),
+        note.as_deref(),
+        &src,
+    )
+}
+
+/// [`stale`] on its inputs: whether the PR watcher is installed (it came
+/// after the first two agents), whether the agents run the copy (None where
+/// there is no copy, on Linux), what the copy was made from, and the CLI now.
+fn needs_sync(prs: bool, runs_copy: Option<bool>, note: Option<&str>, src: &Path) -> bool {
+    if !prs {
+        return true;
+    }
+    match runs_copy {
+        None => false,
+        Some(false) => true,
+        Some(true) => note.map(str::trim) != Some(&*src.to_string_lossy()),
+    }
+}
+
+/// Removes the copy and its note.
+fn unstage() {
+    let _ = std::fs::remove_file(service_exe());
+    let _ = std::fs::remove_file(source_note());
+}
+
 /// FETCH_HEAD of every repo clove knows: git rewrites it on each fetch and pull.
 fn watch_paths() -> Vec<PathBuf> {
     crate::known_repos()
@@ -134,6 +225,53 @@ fn watch_paths() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn needs_sync_on_an_old_service_or_an_upgraded_cli() {
+        let v30 = Path::new("/opt/homebrew/Cellar/clove/0.1.30/bin/clove");
+        let v31 = Path::new("/opt/homebrew/Cellar/clove/0.1.31/bin/clove");
+        let note = Some("/opt/homebrew/Cellar/clove/0.1.30/bin/clove\n");
+        assert!(
+            needs_sync(true, Some(false), None, v31),
+            "agents written by an older clove"
+        );
+        assert!(!needs_sync(true, Some(true), note, v30), "copy is current");
+        assert!(
+            needs_sync(true, Some(true), note, v31),
+            "brew upgrade without a sync"
+        );
+        assert!(needs_sync(true, Some(true), None, v30), "copy with no note");
+        assert!(!needs_sync(true, None, None, v31), "no copy on this platform");
+        assert!(needs_sync(false, Some(true), note, v30), "no PR watcher yet");
+        assert!(needs_sync(false, None, None, v31), "no PR watcher yet, on Linux");
+    }
+
+    #[test]
+    fn stage_copies_once_per_source_and_replaces_by_rename() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dst, note) = (
+            t.path().join("v1"),
+            t.path().join("bin/clove"),
+            t.path().join("bin/clove.source"),
+        );
+        std::fs::write(&src, "one").unwrap();
+        stage(&src, &dst, &note).unwrap();
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(), "one");
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), src.to_string_lossy());
+        // Same source: left alone, even if the bytes changed under it.
+        let ino = |p: &Path| std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(p).unwrap());
+        let before = ino(&dst);
+        std::fs::write(&src, "one!").unwrap();
+        stage(&src, &dst, &note).unwrap();
+        assert_eq!(ino(&dst), before);
+        // A new source lands as a new file, so a running copy keeps its pages.
+        let v2 = t.path().join("v2");
+        std::fs::write(&v2, "two").unwrap();
+        stage(&v2, &dst, &note).unwrap();
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(), "two");
+        assert_ne!(ino(&dst), before);
+        assert!(!dst.with_extension("new").exists());
+    }
 
     #[test]
     fn a_homebrew_install_runs_through_the_bin_link() {

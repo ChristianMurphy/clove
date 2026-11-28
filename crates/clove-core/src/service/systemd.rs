@@ -233,6 +233,11 @@ pub fn watches_prs() -> bool {
 
 pub const PRS_LABEL: &str = PRS_TIMER;
 
+/// Linux keeps no copy of the CLI: no folder grants to keep.
+pub fn runs(_exe: &Path) -> Option<bool> {
+    None
+}
+
 pub fn installed() -> Vec<(String, bool)> {
     [MOUNT, TIMER]
         .iter()
