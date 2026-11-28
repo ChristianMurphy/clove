@@ -556,7 +556,17 @@ mod tests {
     fn checkpoints_and_forks_follow_a_rename() {
         let (_t, c) = repo();
         let git = |args: &[&str]| git::out(&c.root, args).unwrap();
-        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ]);
         let head = git(&["rev-parse", "HEAD"]);
         fake_clone(&c, "old");
         fake_clone(&c, "kid");
