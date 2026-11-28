@@ -1,0 +1,51 @@
+about: sessions links agent logs (Claude Code, Codex) to the clone they ran in; show prints one, resume --dry-run its command.
+fixture: basic
+env:
+  CLOVE_SESSIONS_DAYS: "3650"
+steps:
+  - run: clove init --yes --json
+  - run: clove new feat/s --json
+    capture: { s: path }
+  - run: clove new quiet --json
+  - name: Claude keys a project by its folder with every other character as -
+    run: printf %s "${s}" | tr -c 'A-Za-z0-9' '-'
+    capture: { key: $stdout }
+
+  - write:
+      path: ${home}/.claude/projects/${key}/aaaaaaaa-1111-2222-3333-444444444444.jsonl
+      content: |
+        {"type":"user","cwd":"${s}","gitBranch":"feat/s","timestamp":"2026-11-01T09:00:00Z","sessionId":"aaaaaaaa-1111-2222-3333-444444444444","message":{"role":"user","content":"add a widget"}}
+        {"type":"ai-title","aiTitle":"Widget work","sessionId":"aaaaaaaa-1111-2222-3333-444444444444"}
+        {"type":"assistant","cwd":"${s}","gitBranch":"feat/s","timestamp":"2026-11-01T09:01:00Z","sessionId":"aaaaaaaa-1111-2222-3333-444444444444","message":{"role":"assistant","content":[{"type":"text","text":"Adding the widget."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cargo test"}}]}}
+        {"type":"user","cwd":"${s}","gitBranch":"feat/s","timestamp":"2026-11-01T09:02:00Z","sessionId":"aaaaaaaa-1111-2222-3333-444444444444","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"3 passed"}]}}
+  - write:
+      path: ${home}/.codex/sessions/2026/11/01/rollout-2026-11-01T09-00-00-bbbbbbbb-1111-2222-3333-444444444444.jsonl
+      content: |
+        {"timestamp":"2026-11-01T09:00:00Z","type":"session_meta","payload":{"id":"bbbbbbbb-1111-2222-3333-444444444444","cwd":"${s}","git":{"branch":"feat/s"}}}
+        {"timestamp":"2026-11-01T09:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"speed it up"}]}}
+        {"timestamp":"2026-11-01T09:00:05Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done."}]}}
+  - write:
+      path: ${home}/.codex/session_index.jsonl
+      content: |
+        {"id":"bbbbbbbb-1111-2222-3333-444444444444","thread_name":"Faster tests","updated_at":"x"}
+
+  - run: clove sessions feat-s --json
+    expect:
+      json:
+        - { source: claude, id: aaaaaaaa-1111-2222-3333-444444444444, title: Widget work, prompts: 1, strength: strong, why: "~ran in it" }
+        - { source: codex, id: bbbbbbbb-1111-2222-3333-444444444444, title: Faster tests, prompts: 1, strength: strong }
+  - run: clove sessions quiet --json
+    expect: { json: [] }
+  - run: clove sessions --all --json
+    expect: { json: { feat-s: [{ source: claude }, { source: codex }], quiet: [] } }
+
+  - run: clove sessions show aaaaaaaa --json
+    expect: { stdout: [add a widget, Adding the widget., cargo test, 3 passed] }
+  - run: clove sessions show bbbbbbbb
+    expect: { stdout: [speed it up, Done.] }
+  - run: clove sessions resume aaaaaaaa --dry-run
+    expect: { stdout: [claude --resume aaaaaaaa-1111-2222-3333-444444444444] }
+  - run: clove sessions resume bbbbbbbb --dry-run
+    expect: { stdout: [codex resume bbbbbbbb-1111-2222-3333-444444444444] }
+  - run: clove sessions show nope --json
+    expect: { exit: 1, json: { error: "*" } }

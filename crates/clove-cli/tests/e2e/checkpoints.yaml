@@ -1,0 +1,60 @@
+about: checkpoint freezes a clone (uncommitted and ignored files too), rewind puts it back, fork copies it into new clones.
+fixture: basic
+steps:
+  - run: clove init --yes --json
+  - run: clove new feat/c --json
+    capture: { c: path }
+
+  - sh: echo one > work.txt && echo cache > deps/cache
+    in: ${c}
+  - run: clove checkpoint feat-c --json
+    expect: { json: { id: cp-1, clone: feat-c, branch: feat/c, auto: false } }
+  - sh: echo two > work.txt && rm deps/cache && git add work.txt && git commit -qm two
+    in: ${c}
+  - run: clove checkpoint feat-c named --json
+    expect: { json: { id: named } }
+  - run: clove checkpoints feat-c --json
+    expect: { json: [{ id: cp-1 }, { id: named }] }
+
+  - name: rewind to the first one, files, ignored files and HEAD
+    run: clove rewind feat-c cp-1 --json
+    expect:
+      json: { clone: feat-c, to: cp-1, saved: before-rewind }
+      contains: { "${c}/work.txt": one, "${c}/deps/cache": cache }
+  - run: git log -1 --format=%s && git status --porcelain
+    in: ${c}
+    expect: { stdout: ["init", "?? work.txt"] }
+  - run: clove checkpoints feat-c --json
+    expect: { json: [{ id: cp-1 }, { id: named }, { id: before-rewind }] }
+
+  - name: before-rewind undoes it
+    run: clove rewind feat-c before-rewind --no-save --json
+    expect: { contains: { "${c}/work.txt": two }, absent: ["${c}/deps/cache"] }
+  - run: git log -1 --format=%s
+    in: ${c}
+    expect: { stdout: [two] }
+
+  - run: clove checkpoint feat-c named --drop --json
+  - run: clove checkpoints feat-c --json
+    expect: { not_json: [{ id: named }] }
+
+  - name: fork copies uncommitted work onto new branches
+    sh: echo forked > wip.txt
+    in: ${c}
+  - run: clove fork feat-c x y --json
+    expect: { json: [{ name: x, branch: feat/c-x }, { name: y, branch: feat/c-y }] }
+  - run: git rev-parse --abbrev-ref HEAD && git log -1 --format=%s
+    in: ${clones}/x/app
+    expect: { stdout: [feat/c-x, two], contains: { wip.txt: forked, .env: SECRET=1 } }
+  - run: clove fork feat-c z --detach --json
+    expect: { json: [{ name: z, branch: null }] }
+  - run: clove ls --json
+    expect: { json: [{ name: x }, { name: y }, { name: z }, { name: feat-c }] }
+
+  - name: a clone with forks is refused without --with-forks or --keep-forks
+    run: clove rm feat-c --force --json
+    expect: { exit: 1, json: { error: "*" } }
+  - run: clove rm feat-c --force --with-forks --json
+    expect: { json: { removed: [feat-c, x, y, z] } }
+  - run: clove ls --json
+    expect: { json: [] }

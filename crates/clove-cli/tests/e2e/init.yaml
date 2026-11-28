@@ -1,0 +1,45 @@
+about: init builds the golden image; status, repos, refresh and deinit read or change it.
+fixture: basic
+steps:
+  - run: clove status --json
+    expect: { json: { golden: null, backend: null, clones: 0 } }
+
+  - run: clove init --yes --json
+    expect:
+      json: { generation: 1, base: origin/main, dirty: false, copied: [.env], steps: [deps] }
+
+  - run: clove status --json
+    expect:
+      json:
+        name: app
+        base: origin/main
+        clones: 0
+        golden: { generation: 1, dirty: false, behind: 0 }
+        freshness: { stale: false }
+        copy: [.env]
+
+  - name: Linux keeps clones on one btrfs pool mounted at the clone root
+    os: [linux]
+    run: clove status --json && stat -f -c %T ${clones}
+    expect: { stdout: ['"backend": "btrfs"', "\nbtrfs"] }
+
+  - run: clove repos --json
+    expect: { json: [{ root: "${repo}" }] }
+
+  # A change to a watched file makes the golden image stale; refresh rebuilds it.
+  - sh: echo v2 > lock.txt && git commit -qam v2 && git push -q origin main
+    in: ${seed}
+  - run: git fetch -q && clove status --json
+    expect: { json: { freshness: { stale: true, changed_steps: [deps] } } }
+  - run: clove refresh --json
+    expect: { json: { generation: 2 } }
+  - run: clove new after-refresh --json
+    expect: { json: { golden_generation: 2 } }
+    capture: { clone: path }
+  - run: "true"
+    expect: { contains: { "${clone}/deps/installed": v2, "${clone}/deps/warm-ran": warmed } }
+
+  - run: clove rm after-refresh --json
+  - run: clove deinit --json
+  - run: clove status --json
+    expect: { json: { golden: null } }

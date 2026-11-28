@@ -1,0 +1,35 @@
+about: agents install writes the skill, instructions and hooks into the agents' folders under HOME; remove takes out only its own part.
+fixture: basic
+steps:
+  - name: only agents that are there get anything
+    run: clove agents install --json
+    expect: { json: [], absent: ["${home}/.claude", "${home}/.codex"] }
+
+  - sh: mkdir -p ${home}/.codex && mkdir -p ${home}/.claude && printf '# mine\n' > ${home}/.claude/CLAUDE.md
+  - run: clove agents status --json
+    expect: { json: [{ what: Claude Code skill, state: missing }, { what: Codex instructions, state: missing }] }
+
+  - run: clove agents install --json
+    expect:
+      json:
+        - { what: Claude Code skill, state: installed, path: "${home}/.claude/skills/clove/SKILL.md" }
+        - { what: Claude Code instructions, state: installed }
+        - { what: Claude Code worktree hooks, state: installed }
+        - { what: Codex instructions, state: installed, path: "${home}/.codex/AGENTS.md" }
+      exist: ["${home}/.claude/skills/clove/SKILL.md"]
+      contains:
+        "${home}/.claude/CLAUDE.md": "# mine"
+        "${home}/.claude/settings.json": WorktreeCreate
+        "${home}/.codex/AGENTS.md": clove
+  - run: clove agents status --json
+    expect: { json: [{ what: Claude Code skill, state: installed }, { what: Codex instructions, state: installed }] }
+  - name: installing again changes nothing
+    run: cp ${home}/.claude/CLAUDE.md ${tmp}/before && clove agents install --json && cmp ${home}/.claude/CLAUDE.md ${tmp}/before
+
+  - run: clove agents remove --json
+    expect:
+      json: [{ what: Claude Code skill, state: missing }, { what: Codex instructions, state: missing }]
+      absent: ["${home}/.claude/skills/clove/SKILL.md", "${home}/.codex/AGENTS.md"]
+      contains: { "${home}/.claude/CLAUDE.md": "# mine" }
+  - run: cat ${home}/.claude/CLAUDE.md ${home}/.claude/settings.json
+    expect: { not_stdout: [clove, WorktreeCreate] }

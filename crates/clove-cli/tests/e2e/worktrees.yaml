@@ -1,0 +1,21 @@
+about: plain git worktrees show in ls --worktrees, adopt turns one into a clone, rm removes one with git worktree remove.
+fixture: basic
+steps:
+  - run: clove init --yes --json
+  - sh: git worktree add -q -b feat/w ../wt-a && git worktree add -q -b feat/v ../wt-b
+  - run: clove ls --worktrees --json
+    expect: { json: [{ branch: feat/w }, { branch: feat/v }] }
+
+  - run: clove adopt wt-a --json
+    expect: { json: { name: feat-w, branch: feat/w, mounted: true }, absent: ["${tmp}/wt-a"], exist: ["${clones}/feat-w/app/.env"] }
+  - run: clove ls --json
+    expect: { json: [{ name: feat-w, branch: feat/w }] }
+
+  - sh: echo x > x.txt
+    in: ${tmp}/wt-b
+  - run: clove rm wt-b --json
+    expect: { exit: 1, json: { error: "*" }, exist: ["${tmp}/wt-b"] }
+  - run: clove rm wt-b --force --json
+    expect: { json: { removed_worktrees: ["*"] }, absent: ["${tmp}/wt-b"] }
+  - run: clove ls --worktrees --json
+    expect: { json: [] }

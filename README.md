@@ -194,9 +194,15 @@ What clove adds is the combination. The golden image is one disk image (macOS) o
 cargo test --workspace           # unit tests + an end-to-end run on real disk images (macOS)
 scripts/smoke.zsh                # the CLI through the zsh integration, on a throwaway repo
 cargo run --release -p clove-core --example bench_new   # time clove new + rm, step by step
+CLOVE_E2E=1 cargo test -p clove-cli --test e2e   # the CLI end to end, one test per scenario
 ```
 
 Benchmarks and today's numbers: [docs/benchmarks.md](docs/benchmarks.md).
+
+The CLI scenarios are YAML files in `crates/clove-cli/tests/e2e`. Each runs
+the real binary in its own temp HOME and unmounts what it made. CI runs them
+on macOS and on Linux with btrfs. The format is in
+[their README](crates/clove-cli/tests/e2e/README.md).
 
 Rules for changes, for people and coding agents: [AGENTS.md](AGENTS.md). Building each part, code style, and adding a toolchain, agent, app or backend: [CONTRIBUTING.md](CONTRIBUTING.md).
 

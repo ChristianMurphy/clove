@@ -25,7 +25,14 @@ libc.workspace = true
 
 [dev-dependencies]
 insta = { version = "1", features = ["filters"] }
+libtest-mimic = "=0.8.2"
+serde_norway = "=0.9.42"
 tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# Scenarios in tests/e2e/*.yaml, one trial each; see tests/e2e/README.md.
+[[test]]
+name = "e2e"
+harness = false

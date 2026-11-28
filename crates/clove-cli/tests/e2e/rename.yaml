@@ -1,0 +1,45 @@
+about: rename moves the folder, image and git registration; the branch follows only when named after the clone and unpushed.
+fixture: basic
+steps:
+  - run: clove init --yes --json
+  - run: clove new feat/r --json
+    capture: { old: path }
+  - run: clove rename feat-r login --json
+    expect:
+      json: { from: feat-r, old_branch: feat/r, branch_renamed: true, clone: { name: login, branch: login, mounted: true } }
+      absent: ["${old}"]
+      exist: ["${clones}/login/app/.env", "${clones}/login/app/deps/installed"]
+  - run: git branch --list --format='%(refname:short)'
+    expect: { stdout: [login], not_stdout: [feat/r] }
+  - run: git rev-parse --abbrev-ref HEAD && git status --porcelain
+    in: ${clones}/login/app
+    expect: { stdout: [login] }
+  - run: clove ls --json
+    expect: { json: [{ name: login, branch: login }], not_json: [{ name: feat-r }] }
+
+  - name: --keep-branch leaves it alone
+    run: clove mv login signin --keep-branch --json
+    expect: { json: { branch_renamed: false, clone: { name: signin, branch: login } } }
+
+  - name: a pushed branch keeps its name unless --branch
+    sh: git push -q -u origin login
+    in: ${clones}/signin/app
+  - run: clove rename signin auth --json
+    expect: { json: { branch_renamed: false, clone: { name: auth, branch: login } } }
+  - run: clove rename auth auth2 --branch feat/auth --json
+    expect: { json: { branch_renamed: true, clone: { name: auth2, branch: feat/auth } } }
+
+  - name: refused while a process works in it, unless --force
+    spawn: sleep 300
+    as: sleeper
+    in: ${clones}/auth2/app
+  - run: clove rename auth2 auth3 --json
+    expect: { exit: 1, json: { error: "*" } }
+  - run: clove rename auth2 auth3 --force --json
+    expect: { json: { clone: { name: auth3 } } }
+  - kill: sleeper
+
+  - run: clove rename auth3 feat-x --json
+  - run: clove new other --json
+  - run: clove rename feat-x other --json
+    expect: { exit: 1, json: { error: "*" } }

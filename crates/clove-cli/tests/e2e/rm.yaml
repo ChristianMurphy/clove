@@ -1,0 +1,71 @@
+about: rm removes clean clones and their branch, refuses dirty ones (mounted or not) without --force, and defers while in use.
+fixture: basic
+steps:
+  - run: clove init --yes --json
+
+  - run: clove new feat/clean --json
+    capture: { clean: path }
+  - run: clove rm feat-clean --json
+    expect: { json: { removed: [feat-clean], when_free: {} }, absent: ["${clean}", "${clones}/feat-clean"] }
+  - run: git branch --list feat/clean
+    expect: { not_stdout: [feat/clean] }
+  - run: clove log --json
+    expect: { json: [{ name: feat-clean, kind: clone, by: hand, branch: feat/clean, branch_deleted: true, restore: "~git branch feat/clean" }] }
+
+  - name: a branch with unpushed commits stays
+    run: clove new feat/work --json
+    capture: { work: path }
+  - sh: echo w > w.txt && git add w.txt && git commit -qm w
+    in: ${work}
+  - run: clove rm feat-work --json
+    expect: { json: { removed: [feat-work] } }
+  - run: git branch --list feat/work
+    expect: { stdout: [feat/work] }
+
+  - run: clove new feat/kept --json
+  - run: clove rm feat-kept --keep-branch --json
+  - run: git branch --list feat/kept
+    expect: { stdout: [feat/kept] }
+
+  - name: uncommitted changes are refused
+    run: clove new feat/dirty --json
+    capture: { dirty: path }
+  - sh: echo d > d.txt
+    in: ${dirty}
+  - run: clove rm feat-dirty --json
+    expect: { exit: 1, json: { error: "~uncommitted changes" }, exist: ["${dirty}/d.txt"] }
+  - name: also once unmounted
+    os: [macos]
+    run: clove unmount feat-dirty --json
+    expect: { json: { unmounted: [feat-dirty] } }
+  - os: [macos]
+    run: clove rm feat-dirty --json
+    expect: { exit: 1, json: { error: "~uncommitted changes" } }
+  - run: clove rm feat-dirty --force --json
+    expect: { json: { removed: [feat-dirty] }, absent: ["${clones}/feat-dirty"] }
+
+  - name: in use, it is marked and goes once free
+    run: clove new feat/busy --json
+    capture: { busy: path }
+  - spawn: sleep 300
+    as: sleeper
+    in: ${busy}
+  - run: clove rm feat-busy --json
+    expect: { json: { removed: [], when_free: { feat-busy: "*" } } }
+  - run: clove ls --json
+    expect: { json: [{ name: feat-busy, removing_when_free: true }] }
+  - kill: sleeper
+  - run: clove ls --json
+    retry: 60
+    expect: { not_json: [{ name: feat-busy }], absent: ["${clones}/feat-busy"] }
+  - run: clove log --json
+    expect: { json: [{ name: feat-busy }, { name: feat-dirty }, { name: feat-clean }] }
+
+  - run: clove new a --json
+  - run: clove new b --json
+  - run: clove rm --all --json
+    expect: { json: { removed: [a, b] } }
+  - run: clove ls --json
+    expect: { json: [] }
+  - run: clove rm nope --json
+    expect: { exit: 1, json: { error: "*" } }
