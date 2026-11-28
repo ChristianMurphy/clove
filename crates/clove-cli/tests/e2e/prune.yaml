@@ -1,0 +1,95 @@
+about: >
+  prune removes clones whose PR is merged (a merge commit or a squash) and keeps
+  the rest; log says what went. GitHub is a fake `gh` answering from ${tmp}/prs.
+fixture: basic
+bin:
+  gh: |
+    #!/bin/sh
+    # `gh api graphql -f query=...`: answer each `cN: pullRequests(headRefName: "b")`
+    # with ${tmp}/prs/<b, / as _>.json, or no PR.
+    q=$(printf '%s\n' "$@" | sed -n 's/^query=//p')
+    printf '{"data":{"repository":{'
+    printf '%s' "$q" | grep -o 'c[0-9]*: pullRequests(headRefName: "[^"]*"' | {
+      sep=
+      while IFS= read -r m; do
+        key=${m%%:*}; b=${m#*\"}; b=${b%\"}
+        f="${tmp}/prs/$(printf %s "$b" | tr / _).json"
+        printf '%s"%s":{"nodes":[%s]}' "$sep" "$key" "$(cat "$f" 2>/dev/null)"
+        sep=,
+      done
+    }
+    printf '}}}\n'
+steps:
+  - run: clove init --yes --json
+  - sh: mkdir -p ${tmp}/prs
+
+  - name: feat/m is merged with a merge commit
+    run: clove new feat/m --json
+    capture: { m: path }
+  - sh: >
+      echo m > m.txt && git add m.txt && git commit -qm m && git push -q origin feat/m &&
+      printf '{"number":1,"state":"MERGED","headRefOid":"%s","title":"m","url":"u1","isCrossRepository":false}'
+      "$(git rev-parse HEAD)" > ${tmp}/prs/feat_m.json
+    in: ${m}
+  - sh: git fetch -q origin feat/m && git merge -q --no-ff origin/feat/m -m "merge m" && git push -q origin main
+    in: ${seed}
+
+  - name: feat/s is squash-merged
+    run: clove new feat/s --json
+    capture: { s: path }
+  - sh: >
+      echo s > s.txt && git add s.txt && git commit -qm s && git push -q origin feat/s &&
+      printf '{"number":2,"state":"MERGED","headRefOid":"%s","title":"s","url":"u2","isCrossRepository":false}'
+      "$(git rev-parse HEAD)" > ${tmp}/prs/feat_s.json
+    in: ${s}
+  - sh: git fetch -q origin feat/s && git merge -q --squash origin/feat/s && git commit -qm "s (#2)" && git push -q origin main
+    in: ${seed}
+
+  - name: feat/open has an open PR, feat/late commits after its merged PR, feat/none no PR
+    run: clove new feat/open --json
+    capture: { open: path }
+  - sh: >
+      echo o > o.txt && git add o.txt && git commit -qm o &&
+      printf '{"number":3,"state":"OPEN","headRefOid":"%s","title":"o","url":"u3","isCrossRepository":false}'
+      "$(git rev-parse HEAD)" > ${tmp}/prs/feat_open.json
+    in: ${open}
+  - run: clove new feat/late --json
+    capture: { late: path }
+  - sh: >
+      echo l > l.txt && git add l.txt && git commit -qm l &&
+      printf '{"number":4,"state":"MERGED","headRefOid":"%s","title":"l","url":"u4","isCrossRepository":false}'
+      "$(git rev-parse HEAD)" > ${tmp}/prs/feat_late.json &&
+      echo more > l.txt && git commit -qam more
+    in: ${late}
+  - run: clove new feat/none --json
+
+  # clove asks GitHub only for a github.com origin; fetch first, then point it there.
+  - sh: git fetch -q origin && git remote set-url origin https://github.com/acme/app.git
+
+  - run: clove prune --json
+    expect:
+      json:
+        warning: null
+        removed: []
+        checks:
+          - { clone: feat-m, verdict: prune, pr: { number: 1 }, reason: "~PR #1 merged" }
+          - { clone: feat-s, verdict: prune, pr: { number: 2 } }
+          - { clone: feat-open, verdict: keep, reason: "~open" }
+          - { clone: feat-late, verdict: review, reason: "~1 commit after" }
+          - { clone: feat-none, verdict: keep, reason: no PR }
+  - run: clove prune --apply --json
+    expect:
+      json: { removed: [feat-m, feat-s] }
+      absent: ["${m}", "${s}"]
+      exist: ["${open}", "${late}"]
+  - run: clove ls --json
+    expect: { json: [{ name: feat-open }, { name: feat-late }, { name: feat-none }], not_json: [{ name: feat-m }] }
+  - run: git branch --list 'feat/*'
+    expect: { stdout: [feat/open, feat/late, feat/none], not_stdout: [feat/m, feat/s] }
+  - run: clove log --json
+    expect:
+      json:
+        - { name: feat-m, by: prune, branch: feat/m, branch_deleted: true, reason: "~#1", restore: "~git branch feat/m" }
+        - { name: feat-s, by: prune, branch: feat/s, branch_deleted: true }
+  - run: clove log --all-repos -n 1 --json
+    expect: { json: [{ repo: app }] }

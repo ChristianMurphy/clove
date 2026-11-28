@@ -1,0 +1,68 @@
+about: update rebases a clone onto the latest base, stops on conflicts, and --continue, --abort, --autostash.
+fixture: basic
+steps:
+  - run: clove init --yes --json
+  - run: clove new feat/u --json
+    capture: { u: path }
+  - sh: echo mine > mine.txt && git add mine.txt && git commit -qm mine
+    in: ${u}
+
+  - name: clean rebase, and the changed lockfile reruns setup
+    sh: echo v2 > lock.txt && git commit -qam v2 && git push -q origin main
+    in: ${seed}
+  - run: clove update feat-u --json
+    expect:
+      json: [{ clone: feat-u, update: { result: updated, strategy: rebase, base: origin/main, failed_steps: [] } }]
+      contains: { "${u}/deps/installed": v2, "${u}/deps/setup-ran": ran }
+  - run: git log --format=%s
+    in: ${u}
+    expect: { stdout: ["mine\nv2\ninit"] }
+
+  - name: a conflict stops in git's state with the files listed
+    sh: echo theirs > app.txt && git commit -qam theirs && git push -q origin main
+    in: ${seed}
+  - sh: echo ours > app.txt && git commit -qam ours
+    in: ${u}
+  - run: clove update feat-u --json
+    expect: { exit: 1, json: [{ clone: feat-u, update: { result: conflict, files: [app.txt] } }] }
+  - run: clove ls --json
+    expect: { json: [{ name: feat-u, operation: rebase }] }
+
+  - run: clove update feat-u --abort --json
+    expect: { json: [{ clone: feat-u, aborted: true }] }
+  - run: git log -1 --format=%s && git status --porcelain
+    in: ${u}
+    expect: { stdout: ["ours\n"], not_stdout: [app.txt] }
+  - run: clove ls --json
+    expect: { json: [{ name: feat-u, operation: null }] }
+
+  - run: clove update feat-u --json
+    expect: { exit: 1, json: [{ update: { result: conflict } }] }
+  - sh: echo resolved > app.txt && git add app.txt
+    in: ${u}
+  - run: clove update feat-u --continue --json
+    expect: { json: [{ clone: feat-u, update: { result: updated } }] }
+  - run: git log --format=%s && cat app.txt
+    in: ${u}
+    expect: { stdout: ["ours\nmine\ntheirs\nv2\ninit", resolved] }
+
+  - name: uncommitted changes are refused without --autostash
+    sh: echo wip >> mine.txt
+    in: ${u}
+  - sh: echo b > b.txt && git add b.txt && git commit -qm b && git push -q origin main
+    in: ${seed}
+  - run: clove update feat-u --json
+    expect: { exit: 1, json: [{ clone: feat-u, error: "~--autostash" }] }
+  - run: clove update feat-u --autostash --json
+    expect: { json: [{ update: { result: updated, commits: 1 } }], exist: ["${u}/b.txt"], contains: { "${u}/mine.txt": "mine\nwip" } }
+  - run: git status --porcelain
+    in: ${u}
+    expect: { stdout: [" M mine.txt"] }
+
+  - name: --merge merges the base instead
+    sh: echo c > c.txt && git add c.txt && git commit -qm c && git push -q origin main
+    in: ${seed}
+  - sh: git stash -q
+    in: ${u}
+  - run: clove update feat-u --merge --json
+    expect: { json: [{ update: { result: updated, strategy: merge } }], exist: ["${u}/c.txt"] }

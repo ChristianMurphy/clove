@@ -58,7 +58,7 @@ The map is a garlic: the golden image is the bulb in the centre, clones are clov
 
 ## Known limits
 
-- **btrfs is untested.** The Linux backend's checkpoint code has never run, and is only checked by reading.
+- **btrfs is lightly tested.** One CLI scenario (`crates/clove-cli/tests/e2e/checkpoints.yaml`) runs checkpoint, rewind, fork and removal on a btrfs pool in CI. Nobody has used it on a real Linux machine yet.
 - **Rewind unmounts on macOS**, so a shell sitting in the clone blocks it without `--force`, and needs `cd $PWD` after.
 - **Staged-only blobs.** A file staged but never committed is reachable only from the saved index; past git's prune window (2 weeks) its blob could go.
 - **Old generations stay.** Checkpoints of a clone made from an older golden image keep that image alive, as the clone does.

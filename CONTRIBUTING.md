@@ -6,7 +6,7 @@
 
 | Surface | Run | Check |
 |---|---|---|
-| CLI | `cargo run -p clove-cli -- <args>` | `cargo test -p clove-cli`, `scripts/smoke.zsh` |
+| CLI | `cargo run -p clove-cli -- <args>` | `cargo test -p clove-cli`, `CLOVE_E2E=1 cargo test -p clove-cli --test e2e` ([YAML scenarios](crates/clove-cli/tests/e2e/README.md)), `scripts/smoke.zsh` |
 | TUI | `cargo run -p clove-cli -- tui` | `cargo test -p clove-tui` (insta snapshots in `crates/clove-tui/src/snapshots`) |
 | Core | | `CLOVE_SERVICE_DRY_RUN=1 cargo test -p clove-core` |
 | App in a browser, against the mock | `cd apps/desktop && pnpm install && pnpm dev` | `pnpm exec tsc --noEmit && pnpm lint && pnpm test` |

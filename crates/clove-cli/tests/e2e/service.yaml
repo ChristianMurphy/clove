@@ -1,0 +1,19 @@
+about: >
+  service install/status/uninstall write and delete the launchd agents under HOME.
+  CLOVE_SERVICE_DRY_RUN keeps launchctl out, since its labels are global.
+  macOS only: the systemd units have no dry run and would reach the real user manager.
+os: [macos]
+fixture: basic
+env:
+  CLOVE_NO_SERVICE: ""
+  CLOVE_SERVICE_DRY_RUN: "1"
+steps:
+  # install, status and uninstall print nothing on stdout, even with --json.
+  - run: clove service install --json
+    expect: { stderr: [dev.clove.mount.plist] }
+  - run: ls ${home}/Library/LaunchAgents
+    expect: { stdout: [clove] }
+  - run: clove service status --json
+  - run: clove service uninstall --json
+  - run: ls ${home}/Library/LaunchAgents
+    expect: { not_stdout: [clove] }

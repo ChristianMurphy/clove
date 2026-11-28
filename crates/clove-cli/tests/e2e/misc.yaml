@@ -1,0 +1,48 @@
+about: doctor, guide, shell integration, config get/set/unset, the Claude hook block, --version.
+fixture: basic
+steps:
+  - run: clove --version
+    expect: { stdout: [clove] }
+  - run: clove init --yes --json
+  - run: clove doctor --json
+    expect: { json: [{ name: git, level: ok }, { name: steps, level: ok }, { name: golden, level: ok }] }
+
+  - run: clove guide
+    expect: { stdout: [clove new, clove rm] }
+
+  - run: clove shell-init bash
+    expect: { stdout: [__clove_env, clove] }
+  - run: clove shell-init zsh
+    expect: { stdout: [__clove_env] }
+  - run: clove shell-init fish
+    expect: { stdout: [clove] }
+  - name: the bash code parses
+    run: clove shell-init bash > ${tmp}/init.bash && bash -n ${tmp}/init.bash
+  - name: --install appends one line to the rc file, once
+    run: clove shell-init bash --install && clove shell-init bash --install && grep -c 'clove shell-init' ${home}/.bashrc
+    env: { CLOVE_NO_SERVICE: "", CLOVE_SERVICE_DRY_RUN: "1" }
+    expect: { stdout: ["1"] }
+  - name: cd writes where to go for the shell function
+    run: clove new feat/cd --json && clove cd feat-cd && cat ${tmp}/cd
+    env: { CLOVE_CD_FILE: "${tmp}/cd" }
+    expect: { stdout: ["${clones}/feat-cd/app"] }
+
+  - run: clove config get --json
+    expect: { json: [{ key: base, effective: origin/main }, { key: fetch, effective: "true", source: null }] }
+  - run: clove config set fetch false --json
+    expect: { json: { key: fetch, value: "false" } }
+    capture: { you: path }
+  - run: clove config get fetch --json
+    expect: { json: { key: fetch, effective: "false", source: you }, contains: { "${you}": fetch = false } }
+  - run: clove config set spare false --layer team --json
+    expect: { contains: { "${repo}/.clove.toml": spare = false } }
+  - run: clove config get spare --json
+    expect: { json: { effective: "false", source: team } }
+  - run: clove config unset fetch --json
+  - run: clove config get fetch --json
+    expect: { json: { effective: "true" } }
+  - run: clove config set fetch maybe --json
+    expect: { exit: 1, json: { error: "*" } }
+
+  - run: clove hook claude
+    expect: { stdout: [WorktreeCreate, WorktreeRemove, clove hook worktree-create] }

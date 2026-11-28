@@ -1,0 +1,20 @@
+about: gc lists leftovers of interrupted operations and removes them with --apply.
+fixture: basic
+steps:
+  - run: clove init --yes --json
+  - run: clove new keep --json
+  - run: clove gc --json
+    expect: { json: { applied: false, actions: [] } }
+  - run: clove status --json
+    capture: { state: state }
+
+  - name: a clone folder without meta.json is a half-made clone
+    sh: mkdir -p ${state}/clones/ghost
+  - run: clove gc --json
+    expect: { json: { applied: false, actions: ["~half-created clone ghost"] }, exist: ["${state}/clones/ghost"] }
+  - run: clove gc --apply --json
+    expect: { json: { applied: true, actions: ["~ghost"] }, absent: ["${state}/clones/ghost"] }
+  - run: clove gc --json
+    expect: { json: { actions: [] } }
+  - run: clove ls --json
+    expect: { json: [{ name: keep, mounted: true }] }

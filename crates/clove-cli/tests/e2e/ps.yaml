@@ -1,0 +1,28 @@
+about: ps lists the processes using a clone and stops them.
+fixture: basic
+steps:
+  - run: clove init --yes --json
+  - run: clove new feat/p --json
+    capture: { p: path }
+  - run: clove new idle --json
+  - run: clove ps feat-p --json
+    expect: { json: { feat-p: [] } }
+
+  - spawn: sleep 300
+    as: sleeper
+    in: ${p}
+  - run: clove ps feat-p --json
+    retry: 10
+    expect: { json: { feat-p: [{ pid: "${sleeper_pid}", args: sleep 300, helper: false }] } }
+  - run: clove ps --all --json
+    expect: { json: { feat-p: [{ pid: "${sleeper_pid}" }], idle: [] } }
+  - name: from inside the clone, ps means that clone
+    run: clove ps --json
+    in: ${p}
+    expect: { json: { feat-p: [{ pid: "${sleeper_pid}" }] } }
+
+  - run: clove ps feat-p --stop --yes --pid ${sleeper_pid} --json
+    expect: { json: { clones: { feat-p: { stopped: ["${sleeper_pid}"], refused: [] } }, not_found: [] } }
+  - run: clove ps feat-p --json
+    retry: 10
+    expect: { json: { feat-p: [] } }

@@ -1,0 +1,90 @@
+about: new (branch, --base, existing branch, generated name), ls/status, ignored files, path, run, diff, setup, stats, mount/unmount.
+fixture: basic
+steps:
+  - run: clove init --yes --json
+
+  - name: new branch from the base
+    run: clove new feat/a --json
+    expect: { json: { name: feat-a, branch: feat/a, mounted: true, golden_generation: 1, failed_steps: [] } }
+    capture: { a: path }
+  - name: ignored files come with the clone, tracked ones are checked out
+    run: git status --porcelain
+    in: ${a}
+    expect:
+      not_stdout: [deps, .env]
+      exist: [app.txt, lock.txt]
+      contains: { .env: SECRET=1, deps/installed: v1, deps/warm-ran: warmed }
+      absent: [deps/setup-ran]
+  - run: git rev-parse --abbrev-ref HEAD
+    in: ${a}
+    expect: { stdout: [feat/a] }
+
+  - run: clove new feat/a --json
+    expect: { exit: 1, json: { error: "*" } }
+
+  - name: --base starts the branch elsewhere
+    sh: git checkout -qb topic && echo t > topic.txt && git add topic.txt && git commit -qm topic && git push -q origin topic
+    in: ${seed}
+  - run: git -C ${seed} rev-parse --short=12 topic
+    capture: { topic: $stdout }
+  - run: clove new feat/b --base origin/topic --json
+    expect: { json: { name: feat-b, branch: feat/b, head: "${topic}" }, exist: ["${clones}/feat-b/app/topic.txt"] }
+
+  - name: an existing remote branch is checked out, not recreated
+    run: clove new topic --json
+    expect: { json: { name: topic, branch: topic, head: "${topic}" } }
+
+  - run: clove new --json
+    expect: { json: { name: "*", branch: "*", mounted: true } }
+    capture: { gen: name }
+
+  - run: clove new --detach --base origin/main --name loose --json
+    expect: { json: { name: loose, branch: null } }
+
+  - run: clove ls --json
+    expect:
+      json:
+        - { name: feat-a, branch: feat/a, dirty: false, ahead: 0, behind: 0, mounted: true }
+        - { name: feat-b, branch: feat/b }
+        - { name: topic }
+        - { name: "${gen}" }
+        - { name: loose }
+  - run: clove status --json
+    expect: { json: { clones: 5, mounted: 5 } }
+
+  - run: clove path feat-a
+    expect: { stdout: ["${a}"] }
+  - run: clove run feat-a -- sh -c 'pwd; cat .env'
+    expect: { stdout: ["${a}", SECRET=1] }
+
+  - name: diff sees committed and uncommitted work against the base
+    sh: echo more >> app.txt && echo n > new.txt && git add new.txt && git commit -qm new && echo dirty >> app.txt
+    in: ${a}
+  - run: clove diff feat-a --stat --json
+    expect: { json: "*", stdout: [new.txt, app.txt] }
+  - run: clove ls --json
+    expect: { json: [{ name: feat-a, dirty: true, ahead: 1 }] }
+
+  - name: setup reruns the step whose input changed
+    sh: echo v9 > lock.txt && git commit -qm v9 lock.txt
+    in: ${a}
+  - run: clove setup feat-a --json
+    expect: { contains: { "${a}/deps/installed": v9, "${a}/deps/setup-ran": ran } }
+
+  - run: clove stats --json
+    expect: { json: "*" }
+
+  - name: unmount and mount one clone (Linux shares one volume per repo)
+    os: [macos]
+    run: clove unmount feat-b --json
+    expect: { json: { unmounted: [feat-b] }, absent: ["${clones}/feat-b/app/topic.txt"] }
+  - os: [macos]
+    run: clove mount feat-b --json
+    expect: { exist: ["${clones}/feat-b/app/topic.txt"] }
+
+  - run: clove unmount --json
+  - run: clove ls --json
+    expect: { json: [{ name: feat-a, mounted: false }] }
+  - name: path mounts it again
+    run: clove path feat-a
+    expect: { stdout: ["${a}"], exist: ["${a}/new.txt"] }

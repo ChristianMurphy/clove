@@ -1,0 +1,29 @@
+# Repos a scenario starts from (`fixture: <name>`). Each becomes:
+#   ${origin}  a bare repo, `origin` of the two below
+#   ${seed}    a checkout used to push to origin, standing in for teammates
+#   ${repo}    the checkout clove manages; its clones go under ${clones}
+# `files` are committed on main and pushed; `local` are written into
+# ${repo} only (ignored, like a real .env).
+
+basic:
+  files:
+    .clove.toml: |
+      image_size = "2G"
+      [refresh]
+      auto = false
+      max_behind = 0
+      [[step]]
+      name = "deps"
+      warm = "mkdir -p deps && cp lock.txt deps/installed && echo warmed > deps/warm-ran"
+      setup = "cp lock.txt deps/installed && echo ran >> deps/setup-ran"
+      watch = ["lock.txt"]
+    .gitignore: |
+      deps/
+      .env
+    lock.txt: |
+      v1
+    app.txt: |
+      hello
+  local:
+    .env: |
+      SECRET=1
