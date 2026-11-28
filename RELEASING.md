@@ -16,6 +16,12 @@ The `version` in `Cargo.toml` on `main` is only what builds from source report. 
 
 The `app-linux` job builds the desktop app for Linux (`.deb` and AppImage, x86_64 and aarch64, unsigned) and attaches it to the release. It needs no secrets.
 
+## npm
+
+The `npm` job publishes `@pierre-borckmans/clove`, a small launcher, and one package per platform (`@pierre-borckmans/clove-darwin-arm64`, `-darwin-x64`, `-linux-arm64`, `-linux-x64`) that it pulls in as an optional dependency. `scripts/npm/assemble.mjs` builds them from the release tarballs, so the macOS binaries keep their signature. The job runs only when the `NPM_TOKEN` secret is set: an npm automation (or granular, publish) token for the `@pierre-borckmans` scope. A prerelease tag publishes under the `next` dist-tag.
+
+`scripts/npm/dry-run.sh v0.1.32` assembles and packs a published release, installs it into a temp prefix and runs `clove --version`. It publishes nothing.
+
 ## Signing (macOS)
 
 With these repository secrets set, the release signs the macOS CLI with Developer ID and sends it to Apple's notary service, and builds the Mac app (universal, signed, notarized, stapled `.dmg`), which the tap ships as the `clove-app` cask. Without them, the CLI keeps its ad-hoc signature and the app job is skipped.
