@@ -20,31 +20,10 @@ pub fn paint(style: Style, s: impl std::fmt::Display) -> String {
     format!("{style}{s}{style:#}")
 }
 
-pub fn secs(ms: f64) -> String {
-    if ms < 1000.0 {
-        format!("{:.2}s", ms / 1000.0)
-    } else if ms < 60_000.0 {
-        format!("{:.1}s", ms / 1000.0)
-    } else {
-        format!(
-            "{}m{:02}s",
-            (ms / 60_000.0) as u64,
-            ((ms % 60_000.0) / 1000.0) as u64
-        )
-    }
-}
+pub use clove_core::util::{human_ms as secs, tilde};
 
 pub fn total_ms(t: &[Timing]) -> f64 {
     t.iter().map(|t| t.ms).sum()
-}
-
-/// Shortens `$HOME/...` to `~/...`.
-pub fn tilde(p: &std::path::Path) -> String {
-    let home = clove_core::util::home();
-    match p.strip_prefix(&home) {
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => p.display().to_string(),
-    }
 }
 
 /// The brand green, for spinners and bars.

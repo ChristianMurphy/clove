@@ -40,19 +40,7 @@ pub struct RepoData {
     pub golden_builds: Vec<clove_core::stats::GoldenBuild>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RefKind {
-    Local,
-    Remote,
-    Tag,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GitRef {
-    /// Short name: `feat/x`, `origin/feat/x`, `v1.2`.
-    pub name: String,
-    pub kind: RefKind,
-}
+pub use clove_core::{GitRef, RefKind};
 
 /// Work for a background thread.
 #[derive(Debug, Clone)]
@@ -192,6 +180,38 @@ pub enum Outcome {
 
 pub use clove_core::Cleanup;
 
+/// A task's failure: what to show, and the refusal behind it when the UI
+/// acts on it (offering force on a busy rewind).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskError {
+    pub message: String,
+    pub refusal: Option<clove_core::Refusal>,
+}
+
+impl From<anyhow::Error> for TaskError {
+    fn from(e: anyhow::Error) -> Self {
+        Self {
+            message: format!("{e:#}"),
+            refusal: clove_core::Refusal::of(&e).cloned(),
+        }
+    }
+}
+
+impl From<String> for TaskError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            refusal: None,
+        }
+    }
+}
+
+impl From<&str> for TaskError {
+    fn from(message: &str) -> Self {
+        message.to_string().into()
+    }
+}
+
 pub enum Msg {
     /// Something the current repo is made of changed on disk.
     FsChanged,
@@ -215,7 +235,7 @@ pub enum Msg {
     /// A first load's list without git status, while the full one runs.
     Preview(Box<RepoData>),
     Event(u64, clove_core::Event),
-    Done(u64, Result<Outcome, String>),
+    Done(u64, Result<Outcome, TaskError>),
     /// A clone's diff, read and parsed; highlighting continues in the background.
     Diff {
         root: PathBuf,

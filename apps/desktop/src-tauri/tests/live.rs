@@ -118,7 +118,11 @@ fn commands_against_a_fixture_repo() {
     assert_eq!(new["mounted"], true);
 
     let refs = block_on(commands::refs(root.clone())).unwrap();
-    assert!(refs.refs.iter().any(|x| x.name == "feat/x" && x.kind == "local"));
+    assert!(
+        refs.refs
+            .iter()
+            .any(|x| x.name == "feat/x" && x.kind == clove_core::RefKind::Local)
+    );
     assert_eq!(refs.base, "origin/main");
 
     let clones = serde_json::to_value(block_on(commands::clones(root.clone(), true)).unwrap()).unwrap();

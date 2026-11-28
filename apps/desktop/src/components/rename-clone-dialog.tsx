@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import { CloveError } from "@/lib/errors";
 import { setUi, useUi } from "@/lib/ui";
 
 /** As clove_core::repo::sanitize_name: what the name will really be. */
@@ -34,6 +35,7 @@ export function RenameCloneDialog() {
   const [name, setName] = useState("");
   const [keepBranch, setKeepBranch] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [inUse, setInUse] = useState(false);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
@@ -42,6 +44,7 @@ export function RenameCloneDialog() {
       setName(rename.clone.name);
       setKeepBranch(false);
       setError(null);
+      setInUse(false);
       setBusy(false);
       // After the dialog's own focus handling.
       requestAnimationFrame(() => input.current?.select());
@@ -49,13 +52,13 @@ export function RenameCloneDialog() {
   }, [rename]);
 
   const target = sanitize(name.trim());
-  const inUse = !!error?.includes("is in use by");
   const close = () => setUi({ rename: null });
 
   const submit = async (force: boolean) => {
     if (!rename || !target || target === rename.clone.name || busy) return;
     setBusy(true);
     setError(null);
+    setInUse(false);
     try {
       const done = await api.rename(rename.root, rename.clone.name, name.trim(), keepBranch, force);
       close();
@@ -68,6 +71,7 @@ export function RenameCloneDialog() {
       toast.success(`Renamed ${done.from} to ${done.clone.name}`, { description: branch });
     } catch (e) {
       setError(String(e));
+      setInUse(e instanceof CloveError && e.kind === "in_use");
     } finally {
       setBusy(false);
       void qc.invalidateQueries();

@@ -8,7 +8,7 @@ use crate::theme::*;
 use crate::tooltip::{SpanTips, Tip, Tooltip, cut, cut_left};
 use clove_core::doctor::Level;
 use clove_core::settings::{FIELDS, Kind, Layer};
-use clove_core::{CloneInfo, OtherWorktree};
+use clove_core::{CloneInfo, OtherWorktree, StatusPart};
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Margin, Position, Rect};
@@ -961,7 +961,7 @@ fn tree_marks(app: &App) -> Vec<TreeMark> {
         .iter()
         .map(|r| TreeMark {
             gutter: r.gutter(),
-            note: r.folded_note(),
+            note: crate::lineage::folded_note(r),
         })
         .collect()
 }
@@ -1571,27 +1571,14 @@ fn changes<'a>(app: &App, c: &CloneInfo, w: usize) -> Vec<Span<'a>> {
     let mut parts: Vec<(String, Style)> = vec![];
     if let Some(j) = app.busy(&c.name) {
         parts.push((format!("{}…", j.verb()), fg(BOTTLE)));
-    } else if let Some(issue) = &c.issue {
-        parts.push((issue.clone(), fg(AMBER)));
-    } else if let Some(op) = c.operation {
-        parts.push((format!("{}: conflicts", op.word()), fg(AMBER)));
-    } else if c.removing_when_free {
-        parts.push(("removing when free".into(), muted()));
-    } else if !c.mounted {
-        parts.push(("unmounted".into(), muted()));
     } else {
-        if c.dirty == Some(true) {
-            parts.push(("dirty".into(), fg(AMBER)));
-        }
-        if let Some(a) = c.ahead.filter(|a| *a > 0) {
-            parts.push((format!("↑{a}"), fg(SAGE)));
-        }
-        if let Some(b) = c.behind.filter(|b| *b > 0) {
-            parts.push((format!("↓{b}"), muted()));
-        }
-        if parts.is_empty() {
-            let s = if c.dirty.is_some() { "clean" } else { "·" };
-            parts.push((s.into(), muted()));
+        for p in c.state() {
+            let style = match p {
+                StatusPart::Issue(_) | StatusPart::Conflicts(_) | StatusPart::Dirty => fg(AMBER),
+                StatusPart::Ahead(_) => fg(SAGE),
+                _ => muted(),
+            };
+            parts.push((p.to_string(), style));
         }
     }
     // The last PR check: a merged clone says so first, an open PR goes last.

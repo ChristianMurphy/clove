@@ -9,7 +9,7 @@ import { api } from "./api";
 import { listen } from "./bridge";
 import { ms } from "./format";
 import { getPrefs } from "./prefs";
-import type { CloneInfo, OpEvent, OpFinished, OpRequest, OpStarted, Rewound, UpdateResult } from "./types";
+import type { CloneInfo, ErrorKind, OpEvent, OpFinished, OpRequest, OpStarted, Rewound, UpdateResult } from "./types";
 
 export type StepState = {
   name: string;
@@ -30,6 +30,10 @@ export type Op = {
   finishedAt?: number;
   status: "running" | "ok" | "error";
   error?: string;
+  /** Set when the failure is a refusal the UI acts on. */
+  errorKind?: ErrorKind;
+  /** Who holds the clone, for a refusal. */
+  errorUsers?: string[];
   steps: StepState[];
   warnings: string[];
   /** Neutral notes, e.g. background servers clove stopped. */
@@ -196,7 +200,9 @@ export function wireOps(qc: QueryClient, hooks: Hooks) {
     update(e.id, (op) => {
       op.finishedAt = e.at;
       op.status = e.ok ? "ok" : "error";
-      op.error = e.error ?? undefined;
+      op.error = e.error?.message;
+      op.errorKind = e.error?.kind ?? undefined;
+      op.errorUsers = e.error?.users;
       op.result = e.result;
       op.steps = op.steps.map((s) => (s.end === undefined ? { ...s, end: e.at, failed: !e.ok } : s));
     });
@@ -228,7 +234,7 @@ export function wireOps(qc: QueryClient, hooks: Hooks) {
           .filter(Boolean)
           .join(" · "),
       });
-    } else if (op.status === "error" && op.req.kind === "rewind" && !op.req.force && busyUsers(op.error)) {
+    } else if (op.status === "error" && op.req.kind === "rewind" && !op.req.force && op.errorKind === "busy") {
       // Rewinding unmounts the clone: say who holds it, and offer to go anyway.
       // That toast is the whole story, so the failed op card goes.
       const req = op.req;
@@ -236,7 +242,7 @@ export function wireOps(qc: QueryClient, hooks: Hooks) {
       toast.warning(`${req.name} is in use`, {
         id: `${op.id}:note`,
         duration: 20_000,
-        description: `By ${busyUsers(op.error)}. Rewinding anyway unmounts it under them: a shell inside then needs \`cd $PWD\`, and editors may lose unsaved buffers.`,
+        description: `By ${busyBy(op.errorUsers)}. Rewinding anyway unmounts it under them: a shell inside then needs \`cd $PWD\`, and editors may lose unsaved buffers.`,
         action: { label: "Rewind anyway", onClick: () => void startOp({ ...req, force: true }) },
       });
     } else if (op.status === "ok" && later) {
@@ -261,10 +267,9 @@ export function wireOps(qc: QueryClient, hooks: Hooks) {
   });
 }
 
-/** The processes in clove's "the volume is busy: zsh (pid 1), …; close it or pass --force". */
-export function busyUsers(error: string | undefined): string | null {
-  const m = error?.match(/volume is busy: (.*?)(?:; close it or pass --force)?$/);
-  return m ? m[1] : null;
+/** Who a busy refusal names; core says the same when lsof named nobody. */
+function busyBy(users: string[] | undefined): string {
+  return users?.length ? users.join(", ") : "a shell, editor or dev server";
 }
 
 /** "Claude" for `claude --model opus` (clove_core::update::resolver_name). */

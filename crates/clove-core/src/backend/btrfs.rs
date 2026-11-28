@@ -13,7 +13,8 @@
 use super::sys_linux::{
     BTRFS_MAGIC, fs_magic, fs_used_bytes, is_mounted, mount_point_of, mount_source, users,
 };
-use super::{Backend, Store, busy_error};
+use super::{Backend, Store};
+use crate::error::Refusal;
 use crate::repo::Clove;
 use crate::util::{run, which};
 use anyhow::{Context, Result, bail};
@@ -611,7 +612,7 @@ impl Store for Pool {
         if !force && mount.is_dir() {
             let who = users(mount);
             if !who.is_empty() {
-                bail!("{}", busy_error(&who));
+                return Err(Refusal::Busy { users: who }.into());
             }
         }
         Ok(())
@@ -652,7 +653,7 @@ impl Store for Pool {
         if !force {
             let who = users(mount);
             if !who.is_empty() {
-                bail!("{}", busy_error(&who));
+                return Err(Refusal::Busy { users: who }.into());
             }
         }
         let aside = Self::checkpoint(c, name, ".rewinding");
@@ -732,7 +733,7 @@ impl Store for Pool {
         if !force {
             let who = users(&at);
             if !who.is_empty() {
-                bail!("{}", busy_error(&who));
+                return Err(Refusal::Busy { users: who }.into());
             }
         }
         detach(&at, force)?;

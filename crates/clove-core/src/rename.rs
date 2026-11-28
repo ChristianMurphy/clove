@@ -230,11 +230,11 @@ impl Clove {
             };
             if !users.is_empty() {
                 if !opts.force {
-                    bail!(
-                        "`{name}` is in use by {}: renaming moves its folder, so they would lose their \
-                         working directory; close them, or pass --force",
-                        users.join(", ")
-                    );
+                    return Err(crate::error::Refusal::InUse {
+                        clone: name.to_string(),
+                        users,
+                    }
+                    .into());
                 }
                 r.event(Event::Warn {
                     message: format!(

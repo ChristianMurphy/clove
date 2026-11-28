@@ -61,7 +61,7 @@ describe("op state", () => {
   it("marks the running step failed when the op fails", () => {
     fire("op-started", { id: "2", at: 300, op: { kind: "refresh", root: "/code/mono" } });
     fire("op-event", { id: "2", at: 310, event: { event: "start", step: "pnpm" } });
-    fire("op-finished", { id: "2", at: 400, ok: false, error: "pnpm failed", result: null });
+    fire("op-finished", { id: "2", at: 400, ok: false, error: { kind: null, message: "pnpm failed" }, result: null });
     expect(op("2")).toMatchObject({ status: "error", error: "pnpm failed" });
     expect(op("2")?.steps[0]).toMatchObject({ end: 400, failed: true });
   });

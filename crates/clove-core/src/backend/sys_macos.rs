@@ -1,6 +1,7 @@
 //! macOS mount queries (statfs), detaching with diskutil, volume users via lsof.
 
-use super::{VolumeUser, busy_error};
+use super::VolumeUser;
+use crate::error::Refusal;
 use crate::util::{output, run};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
@@ -26,8 +27,10 @@ pub fn detach(mount_point: &Path, force: bool) -> Result<()> {
         return Ok(());
     }
     if !force {
-        let msg = busy_error(&users(mount_point));
-        return plain.map(|_| ()).with_context(|| msg);
+        let busy = Refusal::Busy {
+            users: users(mount_point),
+        };
+        return plain.map(|_| ()).context(busy);
     }
     let dev = mounted_device(mount_point).unwrap_or_default();
     // A volume mounted moments ago can be held by Spotlight or fseventsd for a

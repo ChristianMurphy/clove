@@ -268,7 +268,12 @@ fn find(screen: &str, needle: &str) -> (u16, u16) {
 }
 
 fn refs() -> Vec<GitRef> {
-    let r = |n: &str, kind| GitRef { name: n.into(), kind };
+    let r = |n: &str, kind| GitRef {
+        name: n.into(),
+        kind,
+        date: 0,
+        subject: String::new(),
+    };
     vec![
         r("main", RefKind::Local),
         r("feat/login", RefKind::Local),
@@ -3012,9 +3017,17 @@ fn b_picks_a_checkpoint_and_offers_force_when_in_use() {
     ));
     assert!(app.modal.is_none());
     // Refused: in use. The dialog names who and offers force.
+    let user = |command: &str, pid| clove_core::backend::VolumeUser {
+        pid,
+        command: command.into(),
+        ports: vec![],
+    };
+    let busy = clove_core::Refusal::Busy {
+        users: vec![user("zsh", 4120), user("node", 4188)],
+    };
     app.on_msg(Msg::Done(
         id,
-        Err("the volume is busy: zsh (pid 4120), node (pid 4188); close it or pass --force".into()),
+        Err(anyhow::Error::new(busy).context("rewind").into()),
     ));
     let Some(Modal::Rewind(v)) = &app.modal else {
         panic!("no in-use dialog: {:?}", app.toasts)
@@ -3053,6 +3066,8 @@ fn f_forks_with_a_prefilled_free_name() {
     r.push(GitRef {
         name: "feat/login-c".into(),
         kind: RefKind::Local,
+        date: 0,
+        subject: String::new(),
     });
     app.on_msg(Msg::Refs {
         root: "/work/app".into(),

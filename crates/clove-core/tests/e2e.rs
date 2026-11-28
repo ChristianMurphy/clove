@@ -887,6 +887,10 @@ fn full_lifecycle() {
         let e = c
             .rename("keep-me", "busy", &opts(BranchChoice::Auto), &Silent)
             .unwrap_err();
+        assert!(
+            matches!(clove_core::Refusal::of(&e), Some(clove_core::Refusal::InUse { users, .. }) if !users.is_empty()),
+            "{e:#}"
+        );
         let e = format!("{e:#}");
         // `sleep` may be coreutils' multicall binary.
         assert!(e.contains("in use by") && e.contains("--force"), "{e}");

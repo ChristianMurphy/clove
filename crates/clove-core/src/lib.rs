@@ -12,13 +12,16 @@ pub mod backend;
 pub mod brand;
 pub mod candidates;
 pub mod checkpoint;
+pub mod clone_state;
 pub mod config;
 pub mod detect;
 pub mod diff;
 pub mod doctor;
+pub mod error;
 pub mod events;
 pub mod git;
 pub mod history;
+pub mod lineage;
 pub mod memo;
 pub mod names;
 pub mod opencode;
@@ -27,6 +30,7 @@ pub mod patch;
 pub mod preview;
 pub mod procs;
 pub mod prune;
+pub mod refs;
 pub mod rename;
 pub mod repo;
 pub mod service;
@@ -46,9 +50,12 @@ pub mod worktrees;
 
 pub use candidates::RepoCandidate;
 pub use checkpoint::{CheckpointInfo, CheckpointMeta, ForkOptions, RewindOptions, Rewound};
+pub use clone_state::StatusPart;
 pub use config::{Config, Exec, Step};
 pub use diff::CloneDiff;
+pub use error::Refusal;
 pub use events::{Event, Reporter, Silent, Timing};
+pub use lineage::{Forest, TreeRow};
 pub use ops::{
     BranchCandidate, Freshness, GoldenStatus, NewOptions, RefreshOptions, Removal, RemoveOptions, RepoStatus,
     RepoSummary,
@@ -56,6 +63,7 @@ pub use ops::{
 pub use preview::{InitPreview, PreviewStep};
 pub use procs::{CloneProcess, Stopped};
 pub use prune::{Checks, Cleanup, MergeCheck, Pr, PrState, PrWatch, PruneCache, Verdict, WorktreeCheck};
+pub use refs::{GitRef, RefKind};
 pub use rename::{BranchChoice, RenameOptions, RenamePlan, Renamed};
 pub use repo::{CloneInfo, CloneMeta, Clove, GoldenMeta, RepoRecord, known_repos, state_home};
 pub use worktrees::{AdoptOptions, OtherWorktree};

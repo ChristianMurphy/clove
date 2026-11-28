@@ -3,6 +3,7 @@
 // the screenshot script, and later the landing page.
 
 import type { Command, CommandHandlers } from "@/lib/commands";
+import { CloveError, toCmdError } from "@/lib/errors";
 import { repoName } from "@/lib/ops";
 import type {
   AgentsSetResult,
@@ -659,7 +660,11 @@ async function runOp(id: string, op: OpRequest): Promise<unknown> {
       const busy = MOCK_BUSY[op.name];
       if (busy && c.mounted && !op.force) {
         await sleep(200);
-        throw new Error(`the volume is busy: ${busy}; close it or pass --force`);
+        throw new CloveError({
+          kind: "busy",
+          message: `the volume is busy: ${busy}; close it or pass --force`,
+          users: busy.split(", "),
+        });
       }
       await play(id, [
         { step: "save before-rewind", ms: 60 },
@@ -699,13 +704,7 @@ function startOp(op: OpRequest): string {
       const result = await runOp(id, op);
       emit("op-finished", { id, at: Date.now(), ok: true, error: null, result });
     } catch (e) {
-      emit("op-finished", {
-        id,
-        at: Date.now(),
-        ok: false,
-        error: e instanceof Error ? e.message : String(e),
-        result: null,
-      });
+      emit("op-finished", { id, at: Date.now(), ok: false, error: toCmdError(e), result: null });
     }
   });
   return id;
@@ -800,9 +799,11 @@ const commands: CommandHandlers = {
     if (r.clones.some((x) => x.name === to)) throw new Error(`clone \`${to}\` already exists; pick another name`);
     // The clone someone is working in: a shell and the dev server.
     if (c.name === "feat-onboarding-checklist" && c.mounted && !a.force)
-      throw new Error(
-        `\`${c.name}\` is in use by node (vite), zsh: renaming moves its folder, so they would lose their working directory; close them, or pass --force`,
-      );
+      throw new CloveError({
+        kind: "in_use",
+        message: `\`${c.name}\` is in use by node (vite), zsh: renaming moves its folder, so they would lose their working directory; close them, or pass --force`,
+        users: ["node (vite)", "zsh"],
+      });
     const from = c.name;
     const old_path = c.path;
     const old_branch = c.branch;
