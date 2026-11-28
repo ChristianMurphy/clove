@@ -30,6 +30,10 @@ Installs `skills/clove/SKILL.md` and `extensions/clove.js` in `~/.pi/agent`, or 
 
 Pi's `ExtensionAPI` has no native `WorktreeCreate` or `WorktreeRemove` hooks. The extension uses `before_agent_start` to add a repo-aware prompt guideline in repos clove manages. It leaves other repos alone.
 
+## Their sessions
+
+clove also reads the agents' own logs, locally, to link each session to the clone it made or worked in: `clove sessions`, `J` in the TUI, and the app's sessions page, where a session reads as a conversation and a live one follows as the agent writes. → [Agent sessions](commands.md#agent-sessions)
+
 ## Commands
 
 - `clove hook claude` prints the settings block.

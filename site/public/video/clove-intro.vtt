@@ -237,34 +237,74 @@ If it wrecks things, rewind in a second.
 Or fork it, and let three agents try.
 
 60
-00:02:44.893 --> 00:02:46.739
-It brings your clones up to date, with
+00:02:44.833 --> 00:02:47.225
+clove sees what runs in each clone: a
 
 61
-00:02:46.739 --> 00:02:49.351
-your coding agent resolving the conflicts.
+00:02:47.225 --> 00:02:49.965
+shell, a dev server, your editor.
 
 62
-00:02:49.351 --> 00:02:52.230
-It cleans up after merged pull requests.
+00:02:49.965 --> 00:02:52.943
+Remove the clone, and it stops them first.
 
 63
-00:02:52.230 --> 00:02:54.552
-And it teaches your agents to use it,
+00:02:54.967 --> 00:02:56.952
+It also links each clone to the agent
 
 64
-00:02:54.552 --> 00:02:55.728
-so you don't have to.
+00:02:56.952 --> 00:02:59.298
+sessions that worked in it, from the logs
 
 65
-00:02:58.027 --> 00:02:59.002
-That's clove.
+00:02:59.298 --> 00:03:03.733
+of Claude Code, Codex, pi and Antigravity.
 
 66
-00:02:59.002 --> 00:03:00.973
-Your worktrees, ready in a second.
+00:03:03.733 --> 00:03:05.250
+Nothing leaves your machine.
 
 67
-00:03:00.973 --> 00:03:02.887
+00:03:07.067 --> 00:03:09.888
+Open one to read the whole conversation, follow
+
+68
+00:03:09.888 --> 00:03:11.978
+a live one as the agent writes, or
+
+69
+00:03:11.978 --> 00:03:13.432
+resume it in a terminal.
+
+70
+00:03:16.127 --> 00:03:17.973
+It brings your clones up to date, with
+
+71
+00:03:17.973 --> 00:03:20.585
+your coding agent resolving the conflicts.
+
+72
+00:03:20.585 --> 00:03:23.464
+It cleans up after merged pull requests.
+
+73
+00:03:23.464 --> 00:03:25.786
+And it teaches your agents to use it,
+
+74
+00:03:25.786 --> 00:03:26.962
+so you don't have to.
+
+75
+00:03:29.260 --> 00:03:30.235
+That's clove.
+
+76
+00:03:30.235 --> 00:03:32.206
+Your worktrees, ready in a second.
+
+77
+00:03:32.206 --> 00:03:34.120
 Check it out at clove.fast.
 
