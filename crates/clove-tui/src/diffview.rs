@@ -2,8 +2,10 @@
 //! app) beside a unified or split diff. Only the rows on screen are drawn,
 //! and syntax highlighting fills in from a background thread.
 
+use crate::app::{App, Effect};
 use crate::fmt::width;
-use crate::model::{Hit, Msg};
+use crate::model::{Hit, Modal, Msg, ToastKind};
+use crate::panes;
 use crate::theme::{self, AMBER, BOTTLE, LINE, MUTED, RED, SAGE, bold, fg, muted};
 use clove_core::diff::{CloneDiff, Package};
 use clove_core::patch::{self, Change, FilePatch, Fold, LineKind};
@@ -16,7 +18,11 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock, mpsc};
+
+/// A read and parsed diff with its highlighter, or why it failed.
+pub type DiffResult = Result<(Arc<DiffData>, Arc<Highlights>), String>;
 
 /// View choices that outlive one opening of the view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1511,6 +1517,143 @@ fn text_spans(
         }
     }
     out
+}
+
+/// Reads a clone's changes, parses them, and starts highlighting.
+pub fn load_diff(tx: Sender<Msg>, root: PathBuf, name: String) {
+    std::thread::spawn(move || {
+        let result = clove_core::Clove::open(&root)
+            .and_then(|c| c.diff(&name))
+            .map(|d| {
+                let data = std::sync::Arc::new(crate::diffview::DiffData::new(d));
+                let hl = crate::diffview::highlight(data.clone(), tx.clone());
+                (data, hl)
+            })
+            .map_err(|e| format!("{e:#}"));
+        let _ = tx.send(Msg::Diff { root, name, result });
+    });
+}
+
+impl App {
+    /// `v`: the selected clone's changes against its base.
+    pub(crate) fn open_diff(&mut self) -> Vec<Effect> {
+        let Some(root) = self.root() else { return vec![] };
+        let Some(c) = self.selected_clone().cloned() else {
+            self.toast(ToastKind::Info, "select a clone to see its changes");
+            return vec![];
+        };
+        if !c.mounted {
+            self.toast(ToastKind::Info, format!("{} is unmounted: m mounts it", c.name));
+            return vec![];
+        }
+        self.modal = Some(Modal::Diff(Box::new(crate::diffview::DiffView::new(
+            root.clone(),
+            c.name.clone(),
+            c.branch.clone(),
+        ))));
+        vec![Effect::LoadDiff { root, name: c.name }]
+    }
+
+    pub(crate) fn diff_key(
+        &mut self,
+        mut v: Box<crate::diffview::DiffView>,
+        k: KeyEvent,
+    ) -> (Option<Modal>, Vec<Effect>) {
+        use crate::diffview::KeyResult;
+        // `{` `}` move the border between the file list and the diff, `=` resets it.
+        let resize = match k.code {
+            KeyCode::Char('{') => Some(-2),
+            KeyCode::Char('}') => Some(2),
+            KeyCode::Char('=') => Some(0),
+            _ => None,
+        };
+        if let Some(delta) = resize {
+            let split = &mut self.panes.diff;
+            let changed = if delta == 0 {
+                split.reset_all();
+                true
+            } else {
+                split.move_divider(panes::DIFF_FILES, delta)
+            };
+            let effects = if changed { vec![Effect::SaveLayout] } else { vec![] };
+            return (Some(Modal::Diff(v)), effects);
+        }
+        let mut prefs = self.diff_prefs;
+        let r = v.key(k, &mut prefs);
+        self.diff_prefs = prefs;
+        match r {
+            KeyResult::Close => {
+                v.stop();
+                (None, vec![])
+            }
+            KeyResult::Reload => {
+                v.reloading();
+                let e = Effect::LoadDiff {
+                    root: v.root.clone(),
+                    name: v.name.clone(),
+                };
+                (Some(Modal::Diff(v)), vec![e])
+            }
+            KeyResult::Edit(path) => {
+                let clone = self
+                    .current()
+                    .and_then(|d| d.clones.iter().find(|c| c.name == v.name))
+                    .map(|c| c.path.join(&path));
+                (
+                    Some(Modal::Diff(v)),
+                    clone.map(Effect::OpenEditor).into_iter().collect(),
+                )
+            }
+            KeyResult::None => (Some(Modal::Diff(v)), vec![]),
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn on_diff(&mut self, root: PathBuf, name: String, result: DiffResult) {
+        match &mut self.modal {
+            Some(Modal::Diff(v)) if v.root == root && v.name == name => v.set(match result {
+                Ok((data, hl)) => Load::Ready(data, hl),
+                Err(e) => Load::Failed(e),
+            }),
+            // Closed meanwhile: stop highlighting what nobody will see.
+            _ => {
+                if let Ok((_, hl)) = result {
+                    hl.stop();
+                }
+            }
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn diff_entry_click(&mut self, i: usize) {
+        let prefs = self.diff_prefs;
+        if let Some(Modal::Diff(v)) = &mut self.modal {
+            v.click_entry(i, prefs);
+        }
+    }
+
+    pub(crate) fn diff_wheel(&mut self, over_list: bool, d: isize) {
+        if let Some(Modal::Diff(v)) = &mut self.modal {
+            v.wheel(over_list, d);
+        }
+    }
+}
+
+pub fn hints(p: DiffPrefs) -> Vec<crate::ui::Hint> {
+    use KeyCode::*;
+    vec![
+        ("↑↓", "file", Down),
+        ("space", "page", Char(' ')),
+        ("⏎", "open", Enter),
+        ("s", if p.split { "unified" } else { "split" }, Char('s')),
+        ("w", if p.wrap { "no wrap" } else { "wrap" }, Char('w')),
+        ("o", if p.by_changes { "by path" } else { "by size" }, Char('o')),
+        ("g", if p.grouped { "ungroup" } else { "packages" }, Char('g')),
+        ("e", "edit", Char('e')),
+        ("esc", "back", Esc),
+    ]
 }
 
 #[cfg(test)]

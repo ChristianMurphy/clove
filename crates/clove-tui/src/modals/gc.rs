@@ -1,0 +1,286 @@
+//! Cleanup: merged clones and worktrees, and leftovers, then removing them.
+
+use crate::app::{App, Effect};
+use crate::fmt::{self, pad, trunc, width};
+use crate::model::*;
+use crate::theme::*;
+use crate::tooltip::{SpanTips, cut};
+use crate::ui::*;
+use ratatui::Frame;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+
+#[derive(Debug, Clone, Default)]
+pub struct GcView {
+    pub result: Option<Cleanup>,
+    pub applied: bool,
+    pub running: bool,
+    pub error: Option<String>,
+    /// The close button has focus (else remove, when there is work).
+    pub focus_close: bool,
+}
+
+/// Something cleanup can remove: a leftover, or a provably merged clone or worktree.
+pub fn cleanup_has_work(c: &Cleanup) -> bool {
+    !c.leftovers.is_empty()
+        || c.checks.iter().any(|m| m.verdict == clove_core::Verdict::Prune)
+        || c.worktrees
+            .iter()
+            .any(|m| m.verdict == clove_core::Verdict::Prune)
+}
+
+impl App {
+    pub(crate) fn gc_key(&mut self, mut g: GcView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
+        let can_apply = !g.running && !g.applied && g.result.as_ref().is_some_and(cleanup_has_work);
+        match k.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('g') => (None, vec![]),
+            KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Up
+            | KeyCode::Down
+            | KeyCode::Tab
+            | KeyCode::BackTab
+                if can_apply =>
+            {
+                g.focus_close = !g.focus_close;
+                (Some(Modal::Gc(g)), vec![])
+            }
+            KeyCode::Enter | KeyCode::Char(' ') if !can_apply || g.focus_close => (None, vec![]),
+            KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Char('a') if can_apply => {
+                g.running = true;
+                self.modal = Some(Modal::Gc(g));
+                let e = self.spawn(Task::Gc { apply: true }, After::Nothing);
+                (None, e)
+            }
+            _ => (Some(Modal::Gc(g)), vec![]),
+        }
+    }
+
+    /// `g`: scans for what cleanup could remove, then shows it.
+    pub(crate) fn open_gc(&mut self) -> Vec<Effect> {
+        if self.repo().is_none() {
+            return vec![];
+        }
+        self.modal = Some(Modal::Gc(GcView {
+            running: true,
+            ..Default::default()
+        }));
+        self.spawn(Task::Gc { apply: false }, After::Nothing)
+    }
+}
+
+// ---- drawing -----------------------------------------------------------
+
+pub fn hints(g: &GcView) -> Vec<Hint> {
+    use KeyCode::*;
+    let mut v = vec![];
+    if !g.running && !g.applied && g.result.as_ref().is_some_and(cleanup_has_work) {
+        v.push(("←→", "move", Right));
+        v.push(if g.focus_close {
+            ("⏎", "close", Enter)
+        } else {
+            ("⏎", "remove", Enter)
+        });
+    }
+    v.push(("esc", "close", Esc));
+    v
+}
+
+pub fn draw(f: &mut Frame, app: &mut App, area: Rect, g: &GcView) {
+    use clove_core::Verdict;
+    let w: u16 = 76.min(area.width.saturating_sub(4));
+    let iw = w.saturating_sub(6) as usize;
+    let mut apply_line = None;
+    let mut lines = vec![];
+    let mut tips = SpanTips::default();
+    let section = |s: &str| {
+        Line::from(Span::styled(
+            s.to_uppercase(),
+            muted().add_modifier(Modifier::BOLD),
+        ))
+    };
+    match (&g.result, &g.error) {
+        (_, Some(e)) => {
+            for l in fmt::wrap(&format!("✗ {e}"), iw) {
+                lines.push(Line::from(Span::styled(l, fg(RED))));
+            }
+        }
+        (None, None) => lines.push(Line::from(Span::styled(
+            format!(
+                "{} asking GitHub about PRs, scanning for leftovers",
+                spinner(app.now_ms)
+            ),
+            muted(),
+        ))),
+        (Some(c), None) => {
+            if let Some(warn) = &c.warning {
+                for l in fmt::wrap(&format!("! {warn}"), iw) {
+                    lines.push(Line::from(Span::styled(l, fg(AMBER))));
+                }
+                lines.push(Line::from(""));
+            }
+            let shown: Vec<_> = c.checks.iter().filter(|m| m.verdict != Verdict::Keep).collect();
+            let kept = c.checks.len() - shown.len();
+            lines.push(section("merged clones"));
+            if shown.is_empty() {
+                lines.push(Line::from(Span::styled("  none", muted())));
+            }
+            let nw = shown.iter().map(|m| width(&m.clone)).max().unwrap_or(4).min(24);
+            for m in &shown {
+                let gone = c.removed.contains(&m.clone);
+                let (icon, st) = match m.verdict {
+                    _ if gone => ("✓ ", fg(SAGE)),
+                    Verdict::Prune => ("✓ ", fg(SAGE)),
+                    _ => ("! ", fg(AMBER)),
+                };
+                let size = fmt::bytes(m.own_bytes);
+                let why = if gone {
+                    "removed".to_string()
+                } else {
+                    m.reason.clone()
+                };
+                let room = iw.saturating_sub(nw + 4 + width(&size));
+                let (name, name_tip) = cut(&m.clone, nw);
+                let (why, why_tip) = cut(&why, room);
+                tips.add(lines.len(), 1, name_tip);
+                tips.add(lines.len(), 3, why_tip);
+                lines.push(Line::from(vec![
+                    Span::styled(icon, st),
+                    Span::styled(pad(&name, nw), bold()),
+                    Span::raw("  "),
+                    Span::styled(pad(&why, room), st),
+                    Span::styled(size, muted()),
+                ]));
+            }
+            if kept > 0 {
+                lines.push(Line::from(Span::styled(
+                    format!(
+                        "  {kept} other clone{} kept: open PR, no PR, or not merged",
+                        if kept == 1 { "" } else { "s" }
+                    ),
+                    muted(),
+                )));
+            }
+            let wt_shown: Vec<_> = c
+                .worktrees
+                .iter()
+                .filter(|m| m.verdict != Verdict::Keep)
+                .collect();
+            let wt_kept = c.worktrees.len() - wt_shown.len();
+            if !c.worktrees.is_empty() {
+                lines.push(Line::from(""));
+                lines.push(section("merged git worktrees"));
+                if wt_shown.is_empty() {
+                    lines.push(Line::from(Span::styled("  none", muted())));
+                }
+                let nw = wt_shown.iter().map(|m| width(&m.name)).max().unwrap_or(4).min(24);
+                for m in &wt_shown {
+                    let gone = c.removed_worktrees.contains(&m.path);
+                    let (icon, st) = match m.verdict {
+                        _ if gone => ("✓ ", fg(SAGE)),
+                        Verdict::Prune => ("✓ ", fg(SAGE)),
+                        _ => ("! ", fg(AMBER)),
+                    };
+                    let why = if gone {
+                        "removed".to_string()
+                    } else {
+                        m.reason.clone()
+                    };
+                    let room = iw.saturating_sub(nw + 4);
+                    lines.push(Line::from(vec![
+                        Span::styled(icon, st),
+                        Span::styled(pad(&trunc(&m.name, nw), nw), Style::new()),
+                        Span::raw("  "),
+                        Span::styled(trunc(&why, room), st),
+                    ]));
+                }
+                if wt_kept > 0 {
+                    lines.push(Line::from(Span::styled(
+                        format!(
+                            "  {wt_kept} other worktree{} kept: no PR, open, or detached",
+                            if wt_kept == 1 { "" } else { "s" }
+                        ),
+                        muted(),
+                    )));
+                }
+            }
+            lines.push(Line::from(""));
+            lines.push(section("leftovers"));
+            if c.leftovers.is_empty() {
+                lines.push(Line::from(Span::styled("  none", muted())));
+            }
+            for act in &c.leftovers {
+                let (icon, st) = if g.applied {
+                    ("✓ ", fg(SAGE))
+                } else {
+                    ("· ", muted())
+                };
+                let (act, t) = cut(act, iw.saturating_sub(2));
+                tips.add(lines.len(), 1, t);
+                lines.push(Line::from(vec![Span::styled(icon, st), Span::raw(act)]));
+            }
+            if let Some(d) = app.current()
+                && !d.history.is_empty()
+            {
+                lines.push(Line::from(""));
+                lines.push(section("recently removed · L for all"));
+                for e in d.history.iter().take(5) {
+                    let (s, t) = cut(&e.summary(app.now_unix), iw.saturating_sub(2));
+                    tips.add(lines.len(), 1, t);
+                    lines.push(Line::from(vec![
+                        Span::styled("− ", muted()),
+                        Span::styled(s, muted()),
+                    ]));
+                }
+            }
+            lines.push(Line::from(""));
+            if g.running {
+                lines.push(Line::from(Span::styled(
+                    format!("{} cleaning", spinner(app.now_ms)),
+                    fg(BOTTLE),
+                )));
+            } else if g.applied {
+                lines.push(Line::from(Span::styled("done", fg(SAGE))));
+            } else if cleanup_has_work(c) {
+                lines.push(Line::from(Span::styled(
+                    "removes the ✓ ones (and their branches) and the leftovers",
+                    muted(),
+                )));
+                lines.push(Line::from(""));
+                let b1 = button("remove", !g.focus_close, true);
+                let b2 = button("close", g.focus_close, false);
+                let (b1w, b2w) = (width(&b1.content) as u16, width(&b2.content) as u16);
+                let bw = (b1w + 2 + b2w) as usize;
+                apply_line = Some((lines.len() as u16, (iw.saturating_sub(bw)) as u16, b1w, b2w));
+                lines.push(Line::from(vec![
+                    Span::raw(" ".repeat(iw.saturating_sub(bw))),
+                    b1,
+                    Span::raw("  "),
+                    b2,
+                ]));
+            } else {
+                lines.push(Line::from(Span::styled("✓ nothing to clean", fg(SAGE))));
+            }
+        }
+    }
+    let h = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
+    let rect = centered(area, w, h);
+    open_modal(f, &mut app.hits, area, rect);
+    let block = modal_block(vec![Span::styled("cleanup", title())]);
+    let inner = block.inner(rect);
+    tips.place(&lines, inner, 0, &mut app.tips);
+    f.render_widget(Paragraph::new(lines).block(block), rect);
+    if let Some((y, x, b1w, b2w)) = apply_line {
+        let by = inner.y + y;
+        if by < inner.bottom() {
+            app.hits.push((Rect::new(inner.x + x, by, b1w, 1), key_hit('a')));
+            app.hits.push((
+                Rect::new(inner.x + x + b1w + 2, by, b2w, 1),
+                Hit::Key(KeyCode::Esc, KeyModifiers::NONE),
+            ));
+        }
+    }
+}

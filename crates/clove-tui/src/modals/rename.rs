@@ -1,0 +1,337 @@
+//! Gives a clone a new name; its branch may follow.
+
+use crate::app::{App, Effect};
+use crate::fmt::{self, trunc, trunc_left, width};
+use crate::model::*;
+use crate::theme::*;
+use crate::tooltip::cut_left;
+use crate::ui::*;
+use clove_core::repo::sanitize_name;
+use ratatui::Frame;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::layout::{Position, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+use std::path::PathBuf;
+
+/// What has focus in the rename dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RenameItem {
+    #[default]
+    Name,
+    KeepBranch,
+    Force,
+    Rename,
+    Cancel,
+}
+
+/// Gives a clone a new name.
+#[derive(Debug, Clone)]
+pub struct RenameForm {
+    pub name: String,
+    pub path: PathBuf,
+    pub branch: Option<String>,
+    pub input: Input,
+    pub keep_branch: bool,
+    pub force: bool,
+    pub focus: RenameItem,
+}
+
+impl RenameForm {
+    pub const ITEMS: [RenameItem; 5] = [
+        RenameItem::Name,
+        RenameItem::KeepBranch,
+        RenameItem::Force,
+        RenameItem::Rename,
+        RenameItem::Cancel,
+    ];
+
+    pub fn move_focus(&mut self, d: isize) {
+        let n = Self::ITEMS.len() as isize;
+        let i = Self::ITEMS.iter().position(|x| *x == self.focus).unwrap_or(0) as isize;
+        self.focus = Self::ITEMS[((i + d).rem_euclid(n)) as usize];
+    }
+
+    /// Flips a checkbox; false for the field and buttons.
+    pub fn toggle(&mut self, item: RenameItem) -> bool {
+        match item {
+            RenameItem::KeepBranch => self.keep_branch = !self.keep_branch,
+            RenameItem::Force => self.force = !self.force,
+            _ => return false,
+        }
+        true
+    }
+}
+
+impl App {
+    pub(crate) fn open_rename(&mut self) {
+        if self.selected_worktree().is_some() {
+            self.toast(
+                ToastKind::Info,
+                "N renames a clone; for a plain git worktree, `git worktree move`",
+            );
+            return;
+        }
+        let Some(c) = self.selected_clone().cloned() else {
+            return;
+        };
+        if self.busy(&c.name).is_some() {
+            return;
+        }
+        self.modal = Some(Modal::Rename(RenameForm {
+            input: Input::new(&c.name),
+            name: c.name,
+            path: c.path,
+            branch: c.branch,
+            keep_branch: false,
+            force: false,
+            focus: RenameItem::Name,
+        }));
+    }
+
+    /// What renaming to the typed name does, or why it can't: (summary, error).
+    /// The branch line is the likely outcome; the core decides for sure
+    /// (a branch with an upstream but no origin ref also stays).
+    pub fn rename_preview(&self, f: &RenameForm) -> (Vec<String>, Option<String>) {
+        let raw = f.input.text.trim();
+        let to = sanitize_name(raw);
+        if to.is_empty() {
+            return (vec![], Some("type a name: letters, digits, . _ -".into()));
+        }
+        if to == f.name {
+            return (vec![], Some("that's its name already".into()));
+        }
+        let d = self.current();
+        if d.is_some_and(|d| d.clones.iter().any(|c| c.name == to)) {
+            return (vec![], Some(format!("clone `{to}` already exists")));
+        }
+        let mut lines = vec![];
+        if let Some(d) = d {
+            lines.push(format!(
+                "→ {}",
+                fmt::tilde(&d.status.clone_root.join(&to).join(&d.status.name))
+            ));
+        }
+        let has = |kind: RefKind, n: &str| self.refs.iter().any(|r| r.kind == kind && r.name == n);
+        match &f.branch {
+            None => {}
+            Some(b) if f.keep_branch => lines.push(format!("branch {b} stays")),
+            Some(b) if sanitize_name(b) != f.name => {
+                lines.push(format!("branch {b} stays: it isn't named after the clone"))
+            }
+            Some(b) if has(RefKind::Remote, &format!("origin/{b}")) => {
+                lines.push(format!("branch {b} stays: it was pushed"))
+            }
+            Some(b) => {
+                let target = if sanitize_name(raw) == to && !raw.contains(char::is_whitespace) {
+                    raw.to_string()
+                } else {
+                    to.clone()
+                };
+                if &target == b {
+                    lines.push(format!("branch {b} stays"));
+                } else if has(RefKind::Local, &target) {
+                    lines.push(format!("branch {b} stays: a branch {target} exists"));
+                } else {
+                    lines.push(format!("branch {b} → {target}"));
+                }
+            }
+        }
+        (lines, None)
+    }
+
+    pub(crate) fn rename_key(&mut self, mut f: RenameForm, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let typing = f.focus == RenameItem::Name;
+        match k.code {
+            KeyCode::Esc => return (None, vec![]),
+            KeyCode::Tab | KeyCode::Down => f.move_focus(1),
+            KeyCode::BackTab | KeyCode::Up => f.move_focus(-1),
+            KeyCode::Enter if f.focus == RenameItem::Cancel => return (None, vec![]),
+            KeyCode::Enter => {
+                if let (_, Some(err)) = self.rename_preview(&f) {
+                    self.toast(ToastKind::Err, err);
+                    return (Some(Modal::Rename(f)), vec![]);
+                }
+                let task = Task::Rename {
+                    name: f.name.clone(),
+                    to: f.input.text.trim().to_string(),
+                    keep_branch: f.keep_branch,
+                    force: f.force,
+                };
+                return (None, self.spawn(task, After::Nothing));
+            }
+            KeyCode::Char(' ') if !typing => {
+                if !f.toggle(f.focus) {
+                    let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+                    return self.rename_key(f, enter);
+                }
+            }
+            KeyCode::Left if !typing => f.move_focus(-1),
+            KeyCode::Right if !typing => f.move_focus(1),
+            _ if !typing => {}
+            KeyCode::Left => f.input.left(),
+            KeyCode::Right => f.input.right(),
+            KeyCode::Home => f.input.home(),
+            KeyCode::End => f.input.end(),
+            KeyCode::Backspace => f.input.backspace(),
+            KeyCode::Delete => f.input.delete(),
+            KeyCode::Char('a') if ctrl => f.input.home(),
+            KeyCode::Char('e') if ctrl => f.input.end(),
+            KeyCode::Char('u') if ctrl => f.input.set(""),
+            KeyCode::Char('w') if ctrl => f.input.delete_word(),
+            KeyCode::Char(c) if !ctrl => f.input.insert(c),
+            _ => {}
+        }
+        (Some(Modal::Rename(f)), vec![])
+    }
+
+    /// A click on a row or button: focus it, then toggle or press it.
+    pub(crate) fn rename_row_click(&mut self, item: RenameItem) -> Vec<Effect> {
+        let Some(Modal::Rename(f)) = &mut self.modal else {
+            return vec![];
+        };
+        f.focus = item;
+        if f.toggle(item) || item == RenameItem::Name {
+            return vec![];
+        }
+        self.on_modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+    }
+}
+
+// ---- drawing -----------------------------------------------------------
+
+pub fn hints(f: &RenameForm) -> Vec<Hint> {
+    use KeyCode::*;
+    let mut v = vec![("tab", "move", Tab)];
+    if matches!(f.focus, RenameItem::KeepBranch | RenameItem::Force) {
+        v.push(("space", "toggle", Char(' ')));
+    }
+    v.push(if f.focus == RenameItem::Cancel {
+        ("⏎", "cancel", Enter)
+    } else {
+        ("⏎", "rename", Enter)
+    });
+    v.push(("esc", "cancel", Esc));
+    v
+}
+
+pub fn draw(f: &mut Frame, app: &mut App, area: Rect, r: &RenameForm) {
+    let w: u16 = 62;
+    let iw = (w - 6) as usize;
+    let mut lines = vec![];
+    let mut head = vec![Span::styled(trunc(&r.name, iw / 2), bold())];
+    if let Some(b) = &r.branch {
+        head.push(Span::styled("  on ", muted()));
+        head.push(Span::styled(trunc(b, iw / 2), fg(PLUM)));
+    }
+    lines.push(Line::from(head));
+    lines.push(Line::from(Span::styled(
+        trunc_left(&fmt::tilde(&r.path), iw),
+        muted(),
+    )));
+    lines.push(Line::from(""));
+    let field_line = lines.len();
+    let prefix = "name ❯ ";
+    let pw = width(prefix);
+    let tw = iw.saturating_sub(pw + 1);
+    let typing = r.focus == RenameItem::Name;
+    let (shown, _) = cut_left(&r.input.text, tw);
+    lines.push(Line::from(vec![
+        Span::styled(prefix, if typing { key() } else { muted() }),
+        Span::styled(shown, if typing { bold() } else { Style::new() }),
+    ]));
+    let (preview, err) = app.rename_preview(r);
+    match &err {
+        Some(e) => lines.push(Line::from(Span::styled(trunc(&format!("✗ {e}"), iw), fg(RED)))),
+        None => {
+            for p in preview {
+                lines.push(Line::from(Span::styled(trunc_left(&p, iw), muted())));
+            }
+        }
+    }
+    lines.push(Line::from(""));
+    for l in fmt::wrap(
+        "its folder moves, so shells, editors and dev servers in it would lose their place: it refuses while something uses it",
+        iw,
+    ) {
+        lines.push(Line::from(Span::styled(l, muted())));
+    }
+    lines.push(Line::from(""));
+    let check = |item: RenameItem, on: bool| {
+        let cursor = if r.focus == item {
+            Span::styled("› ", fg(BOTTLE).add_modifier(Modifier::BOLD))
+        } else {
+            Span::raw("  ")
+        };
+        let mark = if on {
+            Span::styled("[x] ", key())
+        } else {
+            Span::styled("[ ] ", muted())
+        };
+        (cursor, mark, if r.focus == item { bold() } else { Style::new() })
+    };
+    let mut toggles = vec![];
+    if r.branch.is_some() {
+        toggles.push((lines.len(), RenameItem::KeepBranch));
+        let (cursor, mark, st) = check(RenameItem::KeepBranch, r.keep_branch);
+        lines.push(Line::from(vec![
+            cursor,
+            mark,
+            Span::styled("keep the branch's name", st),
+        ]));
+    }
+    toggles.push((lines.len(), RenameItem::Force));
+    let (cursor, mark, st) = check(RenameItem::Force, r.force);
+    lines.push(Line::from(vec![
+        cursor,
+        mark,
+        Span::styled("force: rename even if in use", st),
+    ]));
+    lines.push(Line::from(""));
+    let b1 = if err.is_some() {
+        button_off("rename")
+    } else {
+        button("rename", r.focus == RenameItem::Rename, false)
+    };
+    let b2 = button("cancel", r.focus == RenameItem::Cancel, false);
+    let (b1w, b2w) = (width(&b1.content) as u16, width(&b2.content) as u16);
+    let bw = (b1w + 2 + b2w) as usize;
+    let btn_line = lines.len() as u16;
+    lines.push(Line::from(vec![
+        Span::raw(" ".repeat(iw.saturating_sub(bw))),
+        b1,
+        Span::raw("  "),
+        b2,
+    ]));
+    let h = lines.len() as u16 + 4;
+    let rect = centered(area, w, h);
+    open_modal(f, &mut app.hits, area, rect);
+    let block = modal_block(vec![
+        Span::styled("rename ", title()),
+        Span::styled(trunc(&r.name, (w as usize).saturating_sub(14)), bold()),
+    ]);
+    let inner = block.inner(rect);
+    f.render_widget(Paragraph::new(lines).block(block), rect);
+    let fr = row(inner, field_line as u16);
+    app.hits.push((fr, Hit::RenameRow(RenameItem::Name)));
+    if typing && fr.height > 0 {
+        let before: String = r.input.text.chars().take(r.input.cursor).collect();
+        let cx = width(&before).min(tw) as u16;
+        f.set_cursor_position(Position::new(fr.x + pw as u16 + cx, fr.y));
+    }
+    for (i, item) in toggles {
+        app.hits.push((row(inner, i as u16), Hit::RenameRow(item)));
+    }
+    let bx = inner.x + (iw.saturating_sub(bw)) as u16;
+    let by = inner.y + btn_line;
+    if by < inner.bottom() {
+        app.hits
+            .push((Rect::new(bx, by, b1w, 1), Hit::RenameRow(RenameItem::Rename)));
+        app.hits.push((
+            Rect::new(bx + b1w + 2, by, b2w, 1),
+            Hit::RenameRow(RenameItem::Cancel),
+        ));
+    }
+}

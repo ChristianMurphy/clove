@@ -1,0 +1,145 @@
+//! Checks of the setup (`clove doctor`).
+
+use crate::app::{App, Effect};
+use crate::fmt::{self, pad};
+use crate::model::*;
+use crate::theme::*;
+use crate::tooltip::{SpanTips, cut};
+use crate::ui::*;
+use clove_core::doctor::{Check, Level};
+use ratatui::Frame;
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::layout::Rect;
+use ratatui::style::Modifier;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+
+#[derive(Debug, Clone, Default)]
+pub struct DoctorView {
+    pub checks: Option<Vec<Check>>,
+    pub error: Option<String>,
+    pub scroll: Smooth,
+}
+
+impl App {
+    pub(crate) fn doctor_key(&mut self, mut d: DoctorView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
+        match k.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('D') | KeyCode::Enter => {
+                return (None, vec![]);
+            }
+            KeyCode::Up | KeyCode::Char('k') => d.scroll.set(d.scroll.target().saturating_sub(1)),
+            KeyCode::Down | KeyCode::Char('j') => d.scroll.set(d.scroll.target() + 1),
+            _ => {}
+        }
+        (Some(Modal::Doctor(d)), vec![])
+    }
+
+    pub(crate) fn doctor_wheel(&mut self, d: isize) {
+        if let Some(Modal::Doctor(dv)) = &mut self.modal {
+            let t = dv.scroll.target() as isize + d * 2;
+            dv.scroll.set(t.max(0) as usize);
+        }
+    }
+
+    /// `D`: runs the checks and shows them as they come.
+    pub(crate) fn open_doctor(&mut self) -> Vec<Effect> {
+        self.modal = Some(Modal::Doctor(DoctorView::default()));
+        self.spawn(Task::Doctor, After::Nothing)
+    }
+}
+
+// ---- drawing -----------------------------------------------------------
+
+pub fn hints() -> Vec<Hint> {
+    vec![("↑↓", "scroll", KeyCode::Down), ("esc", "close", KeyCode::Esc)]
+}
+
+pub fn draw(f: &mut Frame, app: &mut App, area: Rect, d: DoctorView) {
+    let w = 84.min(area.width.saturating_sub(4));
+    let iw = w.saturating_sub(6) as usize;
+    let mut lines: Vec<Line> = vec![];
+    let mut tips = SpanTips::default();
+    match (&d.checks, &d.error) {
+        (_, Some(e)) => lines.push(Line::from(Span::styled(format!("✗ {e}"), fg(RED)))),
+        (None, None) => lines.push(Line::from(Span::styled(
+            format!("{} checking", spinner(app.now_ms)),
+            muted(),
+        ))),
+        (Some(checks), None) => {
+            let nw = 14;
+            for c in checks {
+                let (icon, color) = match c.level {
+                    Level::Ok => ("✓", SAGE),
+                    Level::Warn => ("!", AMBER),
+                    Level::Fail => ("✗", RED),
+                };
+                let detail = fmt::wrap(&c.detail, iw.saturating_sub(nw + 3));
+                for (i, l) in detail.into_iter().enumerate() {
+                    let mut s = vec![];
+                    if i == 0 {
+                        s.push(Span::styled(
+                            format!("{icon} "),
+                            fg(color).add_modifier(Modifier::BOLD),
+                        ));
+                        let (name, t) = cut(&c.name, nw);
+                        tips.add(lines.len(), 1, t);
+                        s.push(Span::styled(pad(&name, nw), bold()));
+                    } else {
+                        s.push(Span::raw(" ".repeat(nw + 2)));
+                    }
+                    s.push(Span::raw(" "));
+                    s.push(Span::raw(l));
+                    lines.push(Line::from(s));
+                }
+                if let Some(fix) = &c.fix {
+                    let (s, t) = cut(fix, iw.saturating_sub(nw + 7));
+                    tips.add(lines.len(), 2, t);
+                    lines.push(Line::from(vec![
+                        Span::raw(" ".repeat(nw + 3)),
+                        Span::styled("fix ", muted()),
+                        Span::styled(s, key()),
+                    ]));
+                }
+            }
+            let fails = checks.iter().filter(|c| c.level == Level::Fail).count();
+            let warns = checks.iter().filter(|c| c.level == Level::Warn).count();
+            lines.push(Line::from(""));
+            lines.push(match (fails, warns) {
+                (0, 0) => Line::from(Span::styled("all good", fg(SAGE))),
+                (0, w) => Line::from(Span::styled(
+                    format!("{w} warning{}", if w == 1 { "" } else { "s" }),
+                    fg(AMBER),
+                )),
+                (f, _) => Line::from(Span::styled(
+                    format!("{f} problem{} to fix", if f == 1 { "" } else { "s" }),
+                    fg(RED),
+                )),
+            });
+        }
+    }
+    let h = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
+    let rect = centered(area, w, h);
+    open_modal(f, &mut app.hits, area, rect);
+    let block = modal_block(vec![Span::styled("doctor", title())]);
+    let inner = block.inner(rect);
+    f.render_widget(block, rect);
+    let view = inner.height as usize;
+    let len = lines.len();
+    let mut scroll = d.scroll;
+    scroll.clamp(view, len);
+    let off = scroll.offset().min(len.saturating_sub(view));
+    if let Some(Modal::Doctor(dv)) = &mut app.modal {
+        dv.scroll = scroll;
+    }
+    tips.place(&lines, inner, off, &mut app.tips);
+    let visible: Vec<Line> = lines.into_iter().skip(off).take(view).collect();
+    f.render_widget(Paragraph::new(visible), inner);
+    app.hits.push((rect, Hit::ScrollDoctor));
+    scrollbar(
+        f,
+        Rect::new(rect.right() - 1, inner.y, 1, inner.height),
+        off,
+        view,
+        len,
+    );
+}

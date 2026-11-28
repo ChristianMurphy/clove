@@ -2,6 +2,10 @@
 //! and behaviour tests that drive [`App`] with keys, clicks and worker messages.
 
 use crate::app::{App, Effect, Exit};
+use crate::modals::gc::GcView;
+use crate::modals::remove::RemoveItem;
+use crate::modals::rename::RenameItem;
+use crate::modals::settings::{SettingsAction, SettingsView};
 use crate::model::*;
 use crate::panes::{self, Panes, SplitId};
 use crate::theme;
@@ -1709,7 +1713,7 @@ fn cleanup_lists_merged_worktrees() {
         ],
         ..Default::default()
     };
-    assert!(crate::app::cleanup_has_work(&result));
+    assert!(crate::modals::gc::cleanup_has_work(&result));
     app.modal = Some(Modal::Gc(GcView {
         result: Some(result),
         ..Default::default()

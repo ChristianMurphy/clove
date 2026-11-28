@@ -9,6 +9,7 @@ mod app;
 mod diffview;
 mod fmt;
 mod lineage;
+mod modals;
 mod model;
 mod panes;
 mod split;
@@ -224,20 +225,20 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
             }
             app.loaded_ms = None;
         }
-        Effect::LoadDiff { root, name } => worker::load_diff(tx.clone(), root, name),
-        Effect::LoadCheckpoints { root, name } => worker::load_checkpoints(tx.clone(), root, name),
+        Effect::LoadDiff { root, name } => diffview::load_diff(tx.clone(), root, name),
+        Effect::LoadCheckpoints { root, name } => modals::rewind::load_checkpoints(tx.clone(), root, name),
         Effect::LoadProcs { root } => {
             if !app.procs_loading {
                 app.procs_loading = true;
                 app.procs_ms = Some(app.now_ms);
-                worker::load_procs(tx.clone(), root);
+                modals::procs::load_procs(tx.clone(), root);
             }
         }
         Effect::LoadSessions { root } => {
             if !app.sessions_loading {
                 app.sessions_loading = true;
                 app.sessions_ms = Some(app.now_ms);
-                worker::load_sessions(tx.clone(), root);
+                modals::sessions::load_sessions(tx.clone(), root);
             }
         }
         Effect::Resume { id } => {
@@ -254,7 +255,7 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
         }
         Effect::FindRepos => add_repo::find(tx.clone()),
         Effect::PreviewInit(path) => add_repo::preview(tx.clone(), path),
-        Effect::SetConfig(w) => match worker::write_config(&w) {
+        Effect::SetConfig(w) => match modals::settings::write_config(&w) {
             Ok(msg) => app.toast(model::ToastKind::Ok, msg),
             Err(e) => app.toast(model::ToastKind::Err, format!("{e:#}")),
         },
