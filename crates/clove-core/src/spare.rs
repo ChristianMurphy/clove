@@ -105,7 +105,7 @@ impl Clove {
         }
         let meta = self.spare_meta();
         let golden = self.golden_meta().ok().flatten();
-        let attached = store.spare_attached(self);
+        let attached = store.spare_attached(&self.layout());
         match stale_reason(meta.as_ref(), golden.as_ref(), attached, self.spare_leftovers()) {
             Some(why) => SpareState::Stale(why),
             None => match meta {
@@ -146,19 +146,23 @@ impl Clove {
                 let Some(golden) = self.golden_meta()? else {
                     return Ok(SpareState::Missing);
                 };
-                if usable(self.spare_meta().as_ref(), &golden, store.spare_attached(self)) {
+                if usable(
+                    self.spare_meta().as_ref(),
+                    &golden,
+                    store.spare_attached(&self.layout()),
+                ) {
                     return Ok(SpareState::Ready(golden.generation));
                 }
                 let _ = std::fs::remove_file(dir.join(META));
-                store.spare_discard(self)?;
+                store.spare_discard(&self.layout())?;
                 // Under the lock, like `new`: refresh prunes old generations.
-                if !store.spare_create(self, golden.generation)? {
+                if !store.spare_create(&self.layout(), golden.generation)? {
                     return Ok(SpareState::Off);
                 }
                 golden
             };
-            if let Err(e) = store.spare_attach(self) {
-                let _ = store.spare_discard(self);
+            if let Err(e) = store.spare_attach(&self.layout()) {
+                let _ = store.spare_discard(&self.layout());
                 return Err(e);
             }
             let _lock = self.lock()?;
@@ -182,18 +186,22 @@ impl Clove {
             return false;
         };
         // A fill writes the record last, so none means none ready.
-        if !usable(self.spare_meta().as_ref(), golden, store.spare_attached(self)) {
+        if !usable(
+            self.spare_meta().as_ref(),
+            golden,
+            store.spare_attached(&self.layout()),
+        ) {
             return false;
         }
         let dir = self.spare_dir();
         let _ = std::fs::remove_file(dir.join(META));
-        match store.spare_claim(self, name, mount) {
+        match store.spare_claim(&self.layout(), name, mount) {
             Ok(()) => true,
             Err(e) => {
                 // Renaming a mount point may fail on other macOS versions;
                 // stop making spares there rather than mount each one twice.
                 let _ = std::fs::write(dir.join(UNSUPPORTED), format!("{e:#}\n"));
-                let _ = store.spare_discard(self);
+                let _ = store.spare_discard(&self.layout());
                 false
             }
         }
@@ -218,7 +226,7 @@ impl Clove {
             let reason = stale_reason(
                 self.spare_meta().as_ref(),
                 golden.as_ref(),
-                store.spare_attached(self),
+                store.spare_attached(&self.layout()),
                 self.spare_leftovers(),
             );
             if reason.is_none() {
@@ -226,7 +234,7 @@ impl Clove {
             }
         }
         let _ = std::fs::remove_file(dir.join(META));
-        store.spare_discard(self)?;
+        store.spare_discard(&self.layout())?;
         Ok(true)
     }
 

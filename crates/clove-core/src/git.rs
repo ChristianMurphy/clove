@@ -7,7 +7,7 @@ use std::process::Command;
 /// xcrun for the developer directory on every call: ~8 ms of a ~12 ms git
 /// call, and `clove new` makes dozens. Its exec path holds the real binary,
 /// so ask once and run that. Any other git (Homebrew, nix) runs as found.
-pub fn bin() -> &'static Path {
+pub(crate) fn bin() -> &'static Path {
     static BIN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     BIN.get_or_init(|| resolve_bin().unwrap_or_else(|| PathBuf::from("git")))
 }
@@ -45,7 +45,7 @@ pub fn out(dir: &Path, args: &[&str]) -> Result<String> {
     run(cmd(dir).args(args))
 }
 
-pub fn ok(dir: &Path, args: &[&str]) -> bool {
+pub(crate) fn ok(dir: &Path, args: &[&str]) -> bool {
     cmd(dir)
         .args(args)
         .stdout(std::process::Stdio::null())
@@ -60,17 +60,17 @@ pub fn run_ok(dir: &Path, args: &[&str]) -> Result<()> {
 }
 
 /// Absolute path of the shared `.git` directory for any worktree of a repo.
-pub fn common_dir(dir: &Path) -> Result<PathBuf> {
+pub(crate) fn common_dir(dir: &Path) -> Result<PathBuf> {
     let s = out(dir, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
     Ok(PathBuf::from(s))
 }
 
-pub fn head_commit(dir: &Path) -> Result<String> {
+pub(crate) fn head_commit(dir: &Path) -> Result<String> {
     out(dir, &["rev-parse", "HEAD"])
 }
 
 /// The commit a revision names, or None when it names none.
-pub fn commit_of(dir: &Path, rev: &str) -> Option<String> {
+pub(crate) fn commit_of(dir: &Path, rev: &str) -> Option<String> {
     out(
         dir,
         &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")],
@@ -81,7 +81,7 @@ pub fn commit_of(dir: &Path, rev: &str) -> Option<String> {
 /// Whether anything under any of `paths` differs between two commits: one
 /// git call that lets the per-path checks after it be skipped. Same commit,
 /// no call at all.
-pub fn any_changed(dir: &Path, a: &str, b: &str, paths: &[&str]) -> bool {
+pub(crate) fn any_changed(dir: &Path, a: &str, b: &str, paths: &[&str]) -> bool {
     if paths.is_empty() {
         return false;
     }
@@ -96,7 +96,7 @@ pub fn any_changed(dir: &Path, a: &str, b: &str, paths: &[&str]) -> bool {
 }
 
 /// Whether the repo runs a hook by this name (core.hooksPath respected).
-pub fn has_hook(dir: &Path, name: &str) -> bool {
+pub(crate) fn has_hook(dir: &Path, name: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
     out(dir, &["rev-parse", "--git-path", &format!("hooks/{name}")])
         .ok()
@@ -105,23 +105,23 @@ pub fn has_hook(dir: &Path, name: &str) -> bool {
         .is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-pub fn current_branch(dir: &Path) -> Option<String> {
+pub(crate) fn current_branch(dir: &Path) -> Option<String> {
     out(dir, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok()
 }
 
-pub fn ref_exists(dir: &Path, r: &str) -> bool {
+pub(crate) fn ref_exists(dir: &Path, r: &str) -> bool {
     ok(
         dir,
         &["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")],
     )
 }
 
-pub fn has_remote(dir: &Path, remote: &str) -> bool {
+pub(crate) fn has_remote(dir: &Path, remote: &str) -> bool {
     ok(dir, &["remote", "get-url", remote])
 }
 
 /// `origin/main` style default base: the remote's HEAD, else the main worktree's branch.
-pub fn default_base(dir: &Path) -> String {
+pub(crate) fn default_base(dir: &Path) -> String {
     use crate::memo::Dep;
     let g = dir.join(".git");
     let deps = [
@@ -150,16 +150,16 @@ fn find_default_base(dir: &Path) -> String {
     current_branch(dir).unwrap_or_else(|| "HEAD".into())
 }
 
-pub fn is_dirty(dir: &Path) -> Result<bool> {
+pub(crate) fn is_dirty(dir: &Path) -> Result<bool> {
     Ok(!out(dir, &["status", "--porcelain", "--untracked-files=normal"])?.is_empty())
 }
 
-pub fn count_commits(dir: &Path, range: &str) -> Option<u32> {
+pub(crate) fn count_commits(dir: &Path, range: &str) -> Option<u32> {
     out(dir, &["rev-list", "--count", range]).ok()?.parse().ok()
 }
 
 /// Splits `origin/main` into (`origin`, `main`) when the prefix is a remote.
-pub fn split_remote_ref(dir: &Path, r: &str) -> Option<(String, String)> {
+pub(crate) fn split_remote_ref(dir: &Path, r: &str) -> Option<(String, String)> {
     let (remote, branch) = r.split_once('/')?;
     has_remote(dir, remote).then(|| (remote.to_string(), branch.to_string()))
 }

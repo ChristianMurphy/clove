@@ -7,7 +7,9 @@
 //!   root. The golden worktree and each clone are subvolumes inside it.
 
 #[cfg(target_os = "linux")]
-pub mod btrfs;
+pub(crate) mod btrfs;
+#[cfg(test)]
+pub(crate) mod dir;
 #[cfg(target_os = "macos")]
 mod image;
 #[cfg(target_os = "linux")]
@@ -21,12 +23,13 @@ compile_error!("clove supports macOS and Linux");
 #[cfg(target_os = "linux")]
 pub(crate) use sys_linux::proc_info;
 #[cfg(target_os = "linux")]
-pub use sys_linux::{fs_type, is_mounted, users, users_of};
+pub(crate) use sys_linux::{is_mounted, users, users_of};
 #[cfg(target_os = "macos")]
 pub(crate) use sys_macos::proc_info;
 #[cfg(target_os = "macos")]
-pub use sys_macos::{detach, flush, fs_type, is_mounted, users, users_of};
+pub(crate) use sys_macos::{fs_type, is_mounted, users, users_of};
 
+use crate::layout::Layout;
 use crate::repo::Clove;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
@@ -41,17 +44,21 @@ pub enum Backend {
     Sparse,
     /// One btrfs image per repo; clones are subvolume snapshots (Linux).
     Btrfs,
+    /// Plain folders, copied; tests only (see `dir`).
+    #[cfg(test)]
+    Dir,
 }
 
 impl Backend {
-    #[cfg(target_os = "macos")]
     pub fn detect() -> Result<Self> {
-        image::detect()
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn detect() -> Result<Self> {
-        btrfs::detect()
+        #[cfg(test)]
+        if dir::chosen() {
+            return Ok(Self::Dir);
+        }
+        #[cfg(target_os = "macos")]
+        return image::detect();
+        #[cfg(target_os = "linux")]
+        return btrfs::detect();
     }
 
     /// The backend this OS uses, without probing tools. For cleanup paths
@@ -69,6 +76,8 @@ impl Backend {
             Self::Asif => "image.asif",
             Self::Sparse => "image.sparseimage",
             Self::Btrfs => "pool.btrfs",
+            #[cfg(test)]
+            Self::Dir => "tree",
         }
     }
 
@@ -81,6 +90,8 @@ impl Backend {
             Self::Sparse => Ok(&image::SPARSE),
             #[cfg(target_os = "linux")]
             Self::Btrfs => Ok(&btrfs::POOL),
+            #[cfg(test)]
+            Self::Dir => Ok(&dir::DIR),
             #[allow(unreachable_patterns)]
             other => bail!(
                 "this repo's golden image uses the {other:?} backend, which this OS can't open; \
@@ -113,7 +124,7 @@ impl Clove {
     /// Unmounts the repo's shared volume unless something uses it (`force`
     /// unmounts lazily). Errors on macOS, where each clone is its own volume.
     pub fn unmount_volume(&self, force: bool) -> Result<()> {
-        if !self.store()?.unmount_volume(self, force)? {
+        if !self.store()?.unmount_volume(&self.layout(), force)? {
             bail!("each clone is its own volume here; unmount clones by name");
         }
         Ok(())
@@ -124,7 +135,7 @@ impl Clove {
     pub fn missing_fstab_line(&self) -> Option<String> {
         #[cfg(target_os = "linux")]
         if self.shared_volume() {
-            let image = btrfs::image_path(self);
+            let image = btrfs::image_path(&self.layout());
             if btrfs::fstab_target(&image).is_none() {
                 return Some(btrfs::fstab_line(&image, &self.config.clone_root));
             }
@@ -143,86 +154,99 @@ impl Clove {
 
 /// What ops needs from a backend. Golden generations are numbered as in
 /// `golden/gen-N`; a clone is named, and `mount` is where its volume (macOS)
-/// or subvolume (btrfs) appears.
+/// or subvolume (btrfs) appears. A store sees only the repo's [`Layout`].
+///
+/// Callers delete `golden/gen-N`, `clones/<name>` and checkpoint folders
+/// themselves after the matching `*_drop`/`*_delete`, so a backend that keeps
+/// its storage inside them (macOS images) has nothing to delete there.
 pub(crate) trait Store: Sync {
     /// Directory holding the golden worktree (`<this>/<repo>`) while warming.
-    fn golden_mount(&self, c: &Clove) -> PathBuf;
+    fn golden_mount(&self, l: &Layout) -> PathBuf;
     /// Clears what an interrupted init or refresh left at the golden mount.
-    fn golden_reset(&self, c: &Clove) -> Result<()>;
+    fn golden_reset(&self, l: &Layout) -> Result<()>;
     /// Creates generation `g` empty (init).
-    fn golden_create(&self, c: &Clove, g: u32) -> Result<()>;
+    fn golden_create(&self, l: &Layout, g: u32) -> Result<()>;
     /// Makes generation `to` a writable copy of `from` (refresh).
-    fn golden_derive(&self, c: &Clove, from: u32, to: u32) -> Result<()>;
+    fn golden_derive(&self, l: &Layout, from: u32, to: u32) -> Result<()>;
     /// Makes generation `g` available at the golden mount.
-    fn golden_attach(&self, c: &Clove, g: u32) -> Result<()>;
+    fn golden_attach(&self, l: &Layout, g: u32) -> Result<()>;
     /// Freezes generation `g` after warming, so clones can be taken from it.
-    fn golden_seal(&self, c: &Clove, g: u32) -> Result<()>;
+    fn golden_seal(&self, l: &Layout, g: u32) -> Result<()>;
     /// Best-effort undo when init or refresh bails.
-    fn golden_abort(&self, c: &Clove);
+    fn golden_abort(&self, l: &Layout);
     /// True when an interrupted refresh left the golden image attached.
-    fn golden_stuck(&self, c: &Clove) -> bool;
+    fn golden_stuck(&self, l: &Layout) -> bool;
     /// Deletes generation `g`'s storage outside `golden/gen-N` (if any).
-    fn golden_drop(&self, c: &Clove, g: u32) -> Result<()>;
-    fn golden_bytes(&self, c: &Clove, g: u32) -> u64;
+    fn golden_drop(&self, l: &Layout, g: u32) -> Result<()>;
+    fn golden_bytes(&self, l: &Layout, g: u32) -> u64;
 
     /// O(1) copy of generation `g` for clone `name`.
-    fn clone_create(&self, c: &Clove, g: u32, name: &str, mount: &Path) -> Result<()>;
-    fn clone_attach(&self, c: &Clove, name: &str, mount: &Path) -> Result<()>;
-    fn clone_detach(&self, c: &Clove, name: &str, mount: &Path, force: bool) -> Result<()>;
+    fn clone_create(&self, l: &Layout, g: u32, name: &str, mount: &Path) -> Result<()>;
+    fn clone_attach(&self, l: &Layout, name: &str, mount: &Path) -> Result<()>;
+    fn clone_detach(&self, l: &Layout, name: &str, mount: &Path, force: bool) -> Result<()>;
     /// Deletes the clone's storage outside `clones/<name>` (if any).
-    fn clone_delete(&self, c: &Clove, name: &str, mount: &Path) -> Result<()>;
-    fn clone_attached(&self, c: &Clove, name: &str, mount: &Path) -> bool;
+    fn clone_delete(&self, l: &Layout, name: &str, mount: &Path) -> Result<()>;
+    fn clone_attached(&self, l: &Layout, name: &str, mount: &Path) -> bool;
     /// (bytes the clone references, bytes only it holds).
-    fn clone_bytes(&self, c: &Clove, name: &str, mount: &Path) -> (u64, u64);
+    fn clone_bytes(&self, l: &Layout, name: &str, mount: &Path) -> (u64, u64);
 
     /// Checkpoint `id` of clone `name`: an O(1), frozen copy of its storage as
     /// it is now, mounted or not. Writes still in the kernel are flushed first.
-    fn checkpoint_create(&self, c: &Clove, name: &str, mount: &Path, id: &str) -> Result<()>;
+    fn checkpoint_create(&self, l: &Layout, name: &str, mount: &Path, id: &str) -> Result<()>;
     /// Makes checkpoint `id` the clone's storage again and mounts it. The old
     /// storage is gone after. Refuses while the clone is busy, unless `force`.
-    fn checkpoint_restore(&self, c: &Clove, name: &str, mount: &Path, id: &str, force: bool) -> Result<()>;
+    fn checkpoint_restore(&self, l: &Layout, name: &str, mount: &Path, id: &str, force: bool) -> Result<()>;
+    /// A `checkpoint_restore` died after moving the clone's storage aside and
+    /// before putting the checkpoint's copy in its place: the clone has none.
+    fn rewind_interrupted(&self, _l: &Layout, _name: &str, _mount: &Path) -> bool {
+        false
+    }
+    /// Moves that storage back: the clone is as it was before the rewind.
+    fn rewind_undo(&self, _l: &Layout, _name: &str, _mount: &Path) -> Result<()> {
+        Ok(())
+    }
     /// Moves checkpoint storage from `from` to `to` (state dirs move separately).
-    fn checkpoint_rename(&self, c: &Clove, name: &str, from: &str, to: &str) -> Result<()>;
+    fn checkpoint_rename(&self, l: &Layout, name: &str, from: &str, to: &str) -> Result<()>;
     /// After clone `from` was renamed `to`: moves its checkpoints' storage
     /// that lives outside its state dir (which moved with it).
-    fn checkpoints_follow(&self, _c: &Clove, _from: &str, _to: &str) -> Result<()> {
+    fn checkpoints_follow(&self, _l: &Layout, _from: &str, _to: &str) -> Result<()> {
         Ok(())
     }
     /// Deletes the checkpoint's storage outside its state dir (if any).
-    fn checkpoint_delete(&self, c: &Clove, name: &str, id: &str) -> Result<()>;
+    fn checkpoint_delete(&self, l: &Layout, name: &str, id: &str) -> Result<()>;
     /// Bytes only this checkpoint holds: what dropping it frees.
-    fn checkpoint_bytes(&self, c: &Clove, name: &str, id: &str) -> u64;
+    fn checkpoint_bytes(&self, l: &Layout, name: &str, id: &str) -> u64;
     /// O(1) copy of clone `from`, as it is now, as the storage of clone `to`
     /// (not mounted yet). Like `clone_create`, from a clone instead of a golden.
-    fn clone_fork(&self, c: &Clove, from: &str, from_mount: &Path, to: &str, to_mount: &Path) -> Result<()>;
+    fn clone_fork(&self, l: &Layout, from: &str, from_mount: &Path, to: &str, to_mount: &Path) -> Result<()>;
 
     /// Spare: a copy of generation `g` made and mounted ahead of time, so
     /// `new` only moves it into place. Ok(false) when the backend has none.
-    fn spare_create(&self, _c: &Clove, _g: u32) -> Result<bool> {
+    fn spare_create(&self, _l: &Layout, _g: u32) -> Result<bool> {
         Ok(false)
     }
-    fn spare_attach(&self, _c: &Clove) -> Result<()> {
+    fn spare_attach(&self, _l: &Layout) -> Result<()> {
         Ok(())
     }
-    fn spare_attached(&self, _c: &Clove) -> bool {
+    fn spare_attached(&self, _l: &Layout) -> bool {
         false
     }
     /// Makes the spare clone `name`, mounted at `mount`. On error the spare
     /// stays where it was.
-    fn spare_claim(&self, _c: &Clove, _name: &str, _mount: &Path) -> Result<()> {
+    fn spare_claim(&self, _l: &Layout, _name: &str, _mount: &Path) -> Result<()> {
         bail!("this backend keeps no spare")
     }
     /// Detaches the spare and deletes its storage.
-    fn spare_discard(&self, _c: &Clove) -> Result<()> {
+    fn spare_discard(&self, _l: &Layout) -> Result<()> {
         Ok(())
     }
 
     /// Unmounts the volume all clones share, when the backend has one.
     /// Ok(false) when clones are mounted one by one (macOS).
-    fn unmount_volume(&self, c: &Clove, force: bool) -> Result<bool>;
+    fn unmount_volume(&self, l: &Layout, force: bool) -> Result<bool>;
 
     /// Releases repo-wide storage before `deinit` deletes the state folder.
-    fn deinit(&self, c: &Clove) -> Result<()>;
+    fn deinit(&self, l: &Layout) -> Result<()>;
 }
 
 /// A process with files (or its cwd) open on a volume.
@@ -250,7 +274,7 @@ pub(crate) struct ProcInfo {
 }
 
 /// A human name for a process holding a volume, from its full command line.
-pub fn describe(u: &VolumeUser) -> String {
+pub(crate) fn describe(u: &VolumeUser) -> String {
     let args = proc_info(u.pid)
         .and_then(|i| i.args)
         .map(|a| a.join(" "))
@@ -281,7 +305,7 @@ pub(crate) fn friendly_name(command: &str, args: &str) -> String {
 /// Stops every process using the volume: SIGTERM, then SIGKILL after `grace`.
 /// Only for volumes clove owns outright (the golden image while warming), where
 /// anything still running is a daemon a warm step started (bazel, gradle, turbo).
-pub fn stop_users(mount_point: &Path, grace: std::time::Duration) -> Vec<VolumeUser> {
+pub(crate) fn stop_users(mount_point: &Path, grace: std::time::Duration) -> Vec<VolumeUser> {
     let users = users(mount_point);
     stop(&users, grace);
     users
@@ -292,7 +316,7 @@ pub fn stop_users(mount_point: &Path, grace: std::time::Duration) -> Vec<VolumeU
 /// terminal or editor owns them, and they can't outlive the volume. Left
 /// alone, they hold a removed clone forever (and some spin once their files
 /// are gone). Stops them and returns them.
-pub fn stop_orphan_daemons(mount: &Path, grace: std::time::Duration) -> Vec<VolumeUser> {
+pub(crate) fn stop_orphan_daemons(mount: &Path, grace: std::time::Duration) -> Vec<VolumeUser> {
     let roots = [
         mount.to_path_buf(),
         mount.canonicalize().unwrap_or(mount.to_path_buf()),
@@ -313,7 +337,7 @@ pub(crate) fn proc_args(pid: i32) -> Option<Vec<String>> {
 }
 
 /// Every process: (pid, parent pid, executable).
-pub fn processes() -> Vec<(i32, i32, PathBuf)> {
+pub(crate) fn processes() -> Vec<(i32, i32, PathBuf)> {
     #[cfg(target_os = "linux")]
     {
         std::fs::read_dir("/proc")
@@ -349,7 +373,7 @@ fn parse_ps_line(l: &str) -> Option<(i32, i32, PathBuf)> {
 }
 
 /// Stops these processes: TERM, then KILL after `grace`.
-pub fn stop_processes(pids: &[i32], grace: std::time::Duration) {
+pub(crate) fn stop_processes(pids: &[i32], grace: std::time::Duration) {
     let users: Vec<VolumeUser> = pids
         .iter()
         .map(|&pid| VolumeUser {

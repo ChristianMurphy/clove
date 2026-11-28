@@ -240,6 +240,21 @@ fn checkpoint_rewind_fork() {
     assert_eq!(latest.to, "cp-1");
     assert_eq!(read(&wt.join("app.txt")), "hello\nx1\nwip\n");
 
+    // A rewind that died with the live image moved aside: gc puts it back.
+    c.unmount(&x.name, false).unwrap();
+    let image = std::fs::read_dir(c.clone_dir(&x.name))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.file_stem().is_some_and(|s| s == "image"))
+        .unwrap();
+    std::fs::rename(&image, image.with_extension("rewinding")).unwrap();
+    let put_back = format!("put back clone {}: a rewind was interrupted", x.name);
+    assert!(c.gc(false).unwrap().contains(&put_back));
+    assert!(c.gc(true).unwrap().contains(&put_back));
+    c.mount(&x.name).unwrap();
+    assert_eq!(read(&wt.join("app.txt")), "hello\nx1\nwip\n");
+
     // Fork three times from the mid-work state.
     let forks = c
         .fork(

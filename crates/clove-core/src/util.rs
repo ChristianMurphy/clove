@@ -9,7 +9,7 @@ use std::process::{Command, Output};
 /// Copy-on-write clone of a single file (or directory) with `clonefile(2)`.
 /// O(1) for a file, which is the whole point: an image clone costs one syscall.
 #[cfg(target_os = "macos")]
-pub fn clonefile(src: &Path, dst: &Path) -> Result<()> {
+pub(crate) fn clonefile(src: &Path, dst: &Path) -> Result<()> {
     let s = CString::new(src.as_os_str().as_bytes())?;
     let d = CString::new(dst.as_os_str().as_bytes())?;
     // SAFETY: both pointers are valid NUL-terminated strings for the call.
@@ -26,7 +26,7 @@ pub fn clonefile(src: &Path, dst: &Path) -> Result<()> {
 }
 
 /// Runs a command and returns trimmed stdout, failing with stderr on non-zero exit.
-pub fn run(cmd: &mut Command) -> Result<String> {
+pub(crate) fn run(cmd: &mut Command) -> Result<String> {
     let out = output(cmd)?;
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
@@ -47,7 +47,7 @@ pub fn output(cmd: &mut Command) -> Result<Output> {
     Ok(out)
 }
 
-pub fn describe(cmd: &Command) -> String {
+pub(crate) fn describe(cmd: &Command) -> String {
     let mut s = cmd.get_program().to_string_lossy().to_string();
     for a in cmd.get_args() {
         s.push(' ');
@@ -70,7 +70,7 @@ pub fn home() -> PathBuf {
 }
 
 /// Expands `~` and `{key}` placeholders.
-pub fn expand(template: &str, vars: &[(&str, &str)]) -> PathBuf {
+pub(crate) fn expand(template: &str, vars: &[(&str, &str)]) -> PathBuf {
     let mut s = template.to_string();
     if let Some(rest) = s.strip_prefix("~/") {
         s = format!("{}/{rest}", home().display());
@@ -82,7 +82,8 @@ pub fn expand(template: &str, vars: &[(&str, &str)]) -> PathBuf {
 }
 
 /// Allocated bytes on disk (what `du` reports), not the apparent size.
-pub fn allocated_bytes(path: &Path) -> u64 {
+#[cfg(target_os = "macos")]
+pub(crate) fn allocated_bytes(path: &Path) -> u64 {
     use std::os::unix::fs::MetadataExt;
     std::fs::metadata(path).map(|m| m.blocks() * 512).unwrap_or(0)
 }
@@ -90,7 +91,7 @@ pub fn allocated_bytes(path: &Path) -> u64 {
 /// Bytes of `path` not shared with any clone: what deleting it would free.
 /// Uses APFS's ATTR_CMNEXT_PRIVATESIZE; falls back to allocated size.
 #[cfg(target_os = "macos")]
-pub fn private_bytes(path: &Path) -> u64 {
+pub(crate) fn private_bytes(path: &Path) -> u64 {
     let Ok(c) = CString::new(path.as_os_str().as_bytes()) else {
         return 0;
     };
@@ -121,13 +122,6 @@ pub fn private_bytes(path: &Path) -> u64 {
     private.max(0) as u64
 }
 
-/// Linux has no per-file equivalent; the btrfs backend reads clone sizes from
-/// qgroups instead. Falls back to the allocated size.
-#[cfg(target_os = "linux")]
-pub fn private_bytes(path: &Path) -> u64 {
-    allocated_bytes(path)
-}
-
 pub fn now_unix() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -136,7 +130,7 @@ pub fn now_unix() -> u64 {
 }
 
 /// An env var set to anything but empty or `0`.
-pub fn env_flag(name: &str) -> bool {
+pub(crate) fn env_flag(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|v| !v.is_empty() && v != "0")
 }
 
@@ -144,12 +138,12 @@ pub fn env_flag(name: &str) -> bool {
 /// even with several clove processes writing it or after a crash. The parent
 /// must exist. A new file gets mode 0o666 minus the umask; an existing one
 /// keeps its permissions.
-pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
+pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     write_atomic_mode(path, data, 0o666)
 }
 
 /// [`write_atomic`], creating a new file with `mode` (minus the umask).
-pub fn write_atomic_mode(path: &Path, data: &[u8], mode: u32) -> Result<()> {
+pub(crate) fn write_atomic_mode(path: &Path, data: &[u8], mode: u32) -> Result<()> {
     use std::io::{ErrorKind, Write};
     use std::os::unix::fs::OpenOptionsExt;
     use std::sync::atomic::{AtomicU64, Ordering};

@@ -305,7 +305,7 @@ impl Clove {
             // a btrfs subvolume is a directory.
             std::fs::rename(&old_mount, &new_mount)
                 .with_context(|| format!("move {} to {}", old_mount.display(), new_mount.display()))?;
-            if !self.store()?.clone_attached(self, to, &new_mount) {
+            if !self.store()?.clone_attached(&self.layout(), to, &new_mount) {
                 bail!(
                     "the clone's volume did not follow its mount point to {}",
                     new_mount.display()

@@ -5,6 +5,7 @@ use crate::backend::Backend;
 use crate::config::Config;
 use crate::events::Timing;
 use crate::git;
+use crate::layout::Layout;
 use crate::util::{home, write_atomic};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -195,55 +196,53 @@ impl Clove {
     pub fn logs_dir(&self) -> PathBuf {
         self.state.join("logs")
     }
+    /// What a storage backend needs to know about this repo.
+    pub(crate) fn layout(&self) -> Layout {
+        Layout {
+            state: self.state.clone(),
+            configured_root: self.config.clone_root.clone(),
+            repo: self.name.clone(),
+            id: self.id.clone(),
+            image_size: self.config.image_size.clone(),
+        }
+    }
     pub fn golden_dir(&self) -> PathBuf {
-        self.state.join("golden")
+        self.layout().golden_dir()
     }
     pub fn golden_gen_dir(&self, generation: u32) -> PathBuf {
-        self.golden_dir().join(format!("gen-{generation}"))
+        self.layout().golden_gen_dir(generation)
     }
     pub fn golden_mount(&self) -> PathBuf {
-        self.state.join("mnt/golden")
+        self.layout().golden_mount()
     }
     pub fn golden_worktree(&self) -> PathBuf {
         self.golden_mount().join(&self.name)
     }
-    /// A clone made ahead of time (see `spare`): its image and record.
     pub fn spare_dir(&self) -> PathBuf {
-        self.state.join("spare")
+        self.layout().spare_dir()
     }
-    /// Next to the clones: a mount point can only be renamed within its
-    /// folder (EXDEV otherwise). Clone names never start with a dot.
     pub fn spare_mount(&self) -> PathBuf {
-        self.clone_root().join(".clove-spare")
+        self.layout().spare_mount()
     }
     pub fn clone_dir(&self, name: &str) -> PathBuf {
-        self.state.join("clones").join(name)
+        self.layout().clone_dir(name)
     }
-    /// A clone's checkpoints (see `checkpoint`): meta, git state, and on
-    /// macOS the frozen image, one folder each.
     pub fn checkpoints_dir(&self, name: &str) -> PathBuf {
-        self.clone_dir(name).join("checkpoints")
+        self.layout().checkpoints_dir(name)
     }
     pub fn checkpoint_dir(&self, name: &str, id: &str) -> PathBuf {
-        self.checkpoints_dir(name).join(id)
+        self.layout().checkpoint_dir(name, id)
     }
-    /// Where clones appear: `clone_root`, unless the repo's Linux volume was
-    /// mounted elsewhere (udisks picks /run/media/...), recorded in `state/mount`.
+    /// See [`Layout::clone_root`].
     pub fn clone_root(&self) -> PathBuf {
-        #[cfg(target_os = "linux")]
-        if let Some(p) = self.recorded_mount() {
-            return p;
-        }
-        self.config.clone_root.clone()
+        self.layout().clone_root()
     }
     #[cfg(target_os = "linux")]
     pub(crate) fn recorded_mount(&self) -> Option<PathBuf> {
-        let s = std::fs::read_to_string(self.state.join("mount")).ok()?;
-        let s = s.trim();
-        (!s.is_empty()).then(|| PathBuf::from(s))
+        self.layout().recorded_mount()
     }
     pub fn clone_mount(&self, name: &str) -> PathBuf {
-        self.clone_root().join(name)
+        self.layout().clone_mount(name)
     }
     /// The worktree sits one level inside the volume so the volume's own files
     /// (`.fseventsd`, `.Trashes`) stay out of `git status`, and the folder keeps
@@ -310,21 +309,7 @@ impl Clove {
     }
 
     pub fn clone_names(&self) -> Result<Vec<String>> {
-        let dir = self.state.join("clones");
-        let mut names = vec![];
-        match std::fs::read_dir(&dir) {
-            Ok(rd) => {
-                for e in rd.flatten() {
-                    if e.path().join("meta.json").exists() {
-                        names.push(e.file_name().to_string_lossy().to_string());
-                    }
-                }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-        names.sort();
-        Ok(names)
+        Ok(self.layout().clone_names()?)
     }
 }
 

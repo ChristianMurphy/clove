@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 
 /// What an answer depends on.
 #[derive(Debug, Clone)]
-pub enum Dep {
+pub(crate) enum Dep {
     /// A file, by mtime and size.
     File(PathBuf),
     /// A ref (`refs/heads/x`, `origin/main`, `HEAD`) of the repo whose git
@@ -66,16 +66,16 @@ fn stamp(deps: &[Dep]) -> Stamp {
 }
 
 /// How long a working-tree answer lasts without a watcher on the tree.
-pub const UNWATCHED_TTL: Duration = Duration::from_secs(30);
+pub(crate) const UNWATCHED_TTL: Duration = Duration::from_secs(30);
 /// With one, as a safety net for events the watcher could not attribute.
-pub const WATCHED_TTL: Duration = Duration::from_secs(300);
+pub(crate) const WATCHED_TTL: Duration = Duration::from_secs(300);
 /// A tree that keeps changing (a build writing outside ignored dirs) is still
 /// asked about at most this often.
-pub const MIN_RECHECK: Duration = Duration::from_secs(5);
+pub(crate) const MIN_RECHECK: Duration = Duration::from_secs(5);
 /// Same, for a tree already known to have changes: more edits can't make it
 /// look any different (going clean takes a commit, stash or reset, which the
 /// index stamp catches), so agents editing in many clones stay cheap.
-pub const DIRTY_RECHECK: Duration = Duration::from_secs(60);
+pub(crate) const DIRTY_RECHECK: Duration = Duration::from_secs(60);
 
 struct Entry {
     /// Working tree this answer reads, if any: what invalidation matches on.
@@ -97,13 +97,17 @@ static WATCHED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::defau
 /// `compute`'s answer for `key`, reused while `deps` are unchanged. Files are
 /// stamped after computing, so git's own index refresh does not make the
 /// next call miss.
-pub fn get<T: Clone + Send + 'static>(key: &str, deps: &[Dep], compute: impl FnOnce() -> T) -> T {
+pub(crate) fn get<T: Clone + Send + 'static>(key: &str, deps: &[Dep], compute: impl FnOnce() -> T) -> T {
     lookup(key, None, deps, |_| MIN_RECHECK, compute)
 }
 
 /// `compute`'s answer for `key`, reused for `max_age`: for numbers that drift
 /// slowly and are only shown, like disk usage.
-pub fn get_aged<T: Clone + Send + 'static>(key: &str, max_age: Duration, compute: impl FnOnce() -> T) -> T {
+pub(crate) fn get_aged<T: Clone + Send + 'static>(
+    key: &str,
+    max_age: Duration,
+    compute: impl FnOnce() -> T,
+) -> T {
     let hit = || aged_hit::<T>(key, max_age);
     if let Some(v) = hit() {
         return v;
@@ -137,7 +141,7 @@ pub fn get_aged<T: Clone + Send + 'static>(key: &str, max_age: Duration, compute
 /// on, an expired or missing answer is the saved one, if any, while a new one
 /// is worked out in the background: sizes are only shown, and measuring a
 /// dozen images takes a few hundred milliseconds.
-pub fn get_aged_saved<T>(
+pub(crate) fn get_aged_saved<T>(
     key: &str,
     tree: &Path,
     max_age: Duration,
@@ -174,10 +178,11 @@ fn aged_hit<T: Clone + 'static>(key: &str, max_age: Duration) -> Option<T> {
 }
 
 /// How long disk usage figures are reused.
-pub const SIZE_TTL: Duration = Duration::from_secs(60);
+pub(crate) const SIZE_TTL: Duration = Duration::from_secs(60);
 
 /// Like [`get`] for answers that read the working tree at `tree`.
-pub fn get_tree<T: Clone + Send + 'static>(
+#[cfg(test)]
+pub(crate) fn get_tree<T: Clone + Send + 'static>(
     key: &str,
     tree: &Path,
     deps: &[Dep],
@@ -186,8 +191,9 @@ pub fn get_tree<T: Clone + Send + 'static>(
     lookup(key, Some(tree), deps, |_| MIN_RECHECK, compute)
 }
 
-/// [`get_tree`] where the answer says how soon edits are worth a recheck.
-pub fn get_tree_by<T: Clone + Send + 'static>(
+/// Like [`get`] for answers that read the working tree at `tree`, where the
+/// answer says how soon edits are worth a recheck.
+pub(crate) fn get_tree_by<T: Clone + Send + 'static>(
     key: &str,
     tree: &Path,
     deps: &[Dep],
@@ -246,7 +252,7 @@ fn lookup<T: Clone + Send + 'static>(
 
 /// An answer from [`get_tree_saved`].
 #[derive(Debug, Clone)]
-pub struct Saved<T> {
+pub(crate) struct Saved<T> {
     /// None while the first answer is being worked out.
     pub value: Option<T>,
     /// Being asked again in the background: `value` may be out of date.
@@ -262,14 +268,14 @@ pub fn serve_saved(on: bool) {
     SERVE_SAVED.store(on, Ordering::Relaxed);
 }
 
-pub fn serving_saved() -> bool {
+pub(crate) fn serving_saved() -> bool {
     SERVE_SAVED.load(Ordering::Relaxed)
 }
 
 /// Like [`get_tree_by`], and the answer is saved to disk. With
 /// [`serve_saved`] on and `saved_ok`, a miss returns the saved answer, if its
 /// deps still match, and works out a new one in the background.
-pub fn get_tree_saved<T>(
+pub(crate) fn get_tree_saved<T>(
     key: &str,
     tree: &Path,
     deps: &[Dep],
@@ -479,7 +485,7 @@ mod background {
 
 /// Something changed at `path`: answers about a tree holding it are recomputed
 /// on their next use (no sooner than `MIN_RECHECK` after the last time).
-pub fn invalidate_under(path: &Path) {
+pub(crate) fn invalidate_under(path: &Path) {
     let mut m = MEMO.lock().unwrap_or_else(|e| e.into_inner());
     for e in m.values_mut() {
         if e.tree.as_deref().is_some_and(|t| path.starts_with(t)) {
@@ -489,7 +495,7 @@ pub fn invalidate_under(path: &Path) {
 }
 
 /// Forgets answers about the tree at `path`: before acting on it, ask git.
-pub fn forget_tree(path: &Path) {
+pub(crate) fn forget_tree(path: &Path) {
     let mut m = MEMO.lock().unwrap_or_else(|e| e.into_inner());
     m.retain(|_, e| e.tree.as_deref() != Some(path));
 }
@@ -499,7 +505,7 @@ pub fn clear() {
     MEMO.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
-pub fn set_watched(trees: impl IntoIterator<Item = PathBuf>) {
+pub(crate) fn set_watched(trees: impl IntoIterator<Item = PathBuf>) {
     *WATCHED.lock().unwrap_or_else(|e| e.into_inner()) = trees.into_iter().collect();
 }
 
@@ -511,7 +517,7 @@ fn is_watched(tree: &Path) -> bool {
 /// `origin/main` means `refs/remotes/origin/main`, `main` `refs/heads/main`.
 /// Repos on the reftable backend can't be read this way: the table list's
 /// stamp stands in, which changes whenever any ref does.
-pub fn ref_value(common_dir: &Path, name: &str) -> Option<String> {
+pub(crate) fn ref_value(common_dir: &Path, name: &str) -> Option<String> {
     let full = if name == "HEAD" || name.starts_with("refs/") {
         name.to_string()
     } else if name.contains('/') {
@@ -539,7 +545,7 @@ pub fn ref_value(common_dir: &Path, name: &str) -> Option<String> {
 
 /// The commit `name` points at, when the ref files say it plainly (not on
 /// reftable, not symbolic).
-pub fn ref_sha(common_dir: &Path, name: &str) -> Option<String> {
+pub(crate) fn ref_sha(common_dir: &Path, name: &str) -> Option<String> {
     ref_value(common_dir, name).filter(|v| v.len() >= 40 && v.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
