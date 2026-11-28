@@ -7,7 +7,7 @@
 //!   root. The golden worktree and each clone are subvolumes inside it.
 
 #[cfg(target_os = "linux")]
-pub mod btrfs;
+pub(crate) mod btrfs;
 #[cfg(test)]
 pub(crate) mod dir;
 #[cfg(target_os = "macos")]
@@ -23,11 +23,11 @@ compile_error!("clove supports macOS and Linux");
 #[cfg(target_os = "linux")]
 pub(crate) use sys_linux::proc_info;
 #[cfg(target_os = "linux")]
-pub use sys_linux::{fs_type, is_mounted, users, users_of};
+pub(crate) use sys_linux::{is_mounted, users, users_of};
 #[cfg(target_os = "macos")]
 pub(crate) use sys_macos::proc_info;
 #[cfg(target_os = "macos")]
-pub use sys_macos::{detach, flush, fs_type, is_mounted, users, users_of};
+pub(crate) use sys_macos::{fs_type, is_mounted, users, users_of};
 
 use crate::layout::Layout;
 use crate::repo::Clove;
@@ -265,7 +265,7 @@ pub(crate) struct ProcInfo {
 }
 
 /// A human name for a process holding a volume, from its full command line.
-pub fn describe(u: &VolumeUser) -> String {
+pub(crate) fn describe(u: &VolumeUser) -> String {
     let args = proc_info(u.pid)
         .and_then(|i| i.args)
         .map(|a| a.join(" "))
@@ -296,7 +296,7 @@ pub(crate) fn friendly_name(command: &str, args: &str) -> String {
 /// Stops every process using the volume: SIGTERM, then SIGKILL after `grace`.
 /// Only for volumes clove owns outright (the golden image while warming), where
 /// anything still running is a daemon a warm step started (bazel, gradle, turbo).
-pub fn stop_users(mount_point: &Path, grace: std::time::Duration) -> Vec<VolumeUser> {
+pub(crate) fn stop_users(mount_point: &Path, grace: std::time::Duration) -> Vec<VolumeUser> {
     let users = users(mount_point);
     stop(&users, grace);
     users
@@ -307,7 +307,7 @@ pub fn stop_users(mount_point: &Path, grace: std::time::Duration) -> Vec<VolumeU
 /// terminal or editor owns them, and they can't outlive the volume. Left
 /// alone, they hold a removed clone forever (and some spin once their files
 /// are gone). Stops them and returns them.
-pub fn stop_orphan_daemons(mount: &Path, grace: std::time::Duration) -> Vec<VolumeUser> {
+pub(crate) fn stop_orphan_daemons(mount: &Path, grace: std::time::Duration) -> Vec<VolumeUser> {
     let roots = [
         mount.to_path_buf(),
         mount.canonicalize().unwrap_or(mount.to_path_buf()),
@@ -328,7 +328,7 @@ pub(crate) fn proc_args(pid: i32) -> Option<Vec<String>> {
 }
 
 /// Every process: (pid, parent pid, executable).
-pub fn processes() -> Vec<(i32, i32, PathBuf)> {
+pub(crate) fn processes() -> Vec<(i32, i32, PathBuf)> {
     #[cfg(target_os = "linux")]
     {
         std::fs::read_dir("/proc")
@@ -364,7 +364,7 @@ fn parse_ps_line(l: &str) -> Option<(i32, i32, PathBuf)> {
 }
 
 /// Stops these processes: TERM, then KILL after `grace`.
-pub fn stop_processes(pids: &[i32], grace: std::time::Duration) {
+pub(crate) fn stop_processes(pids: &[i32], grace: std::time::Duration) {
     let users: Vec<VolumeUser> = pids
         .iter()
         .map(|&pid| VolumeUser {

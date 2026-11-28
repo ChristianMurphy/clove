@@ -35,7 +35,6 @@ pub(crate) use mount::stop_daemons;
 pub(crate) use registration::{admin_registration_matches, drop_admin_registration, lock_reason};
 pub(crate) use remove::kept_branch;
 pub use remove::{PENDING_FILE, Removal, RemoveOptions};
-pub use setup::CLONE_ENV_FILE;
 pub use status::{BranchCandidate, Freshness, GoldenStatus, RepoStatus, RepoSummary};
 
 impl Clove {

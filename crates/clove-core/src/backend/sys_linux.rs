@@ -26,22 +26,6 @@ pub(crate) fn fs_used_bytes(path: &Path) -> Option<u64> {
     statfs(path).map(|st| (st.f_blocks as u64).saturating_sub(st.f_bfree as u64) * st.f_bsize as u64)
 }
 
-/// Filesystem type name of the volume holding `path` ("btrfs", "ext4", ...).
-pub fn fs_type(path: &Path) -> Option<String> {
-    let name = match fs_magic(path)? {
-        BTRFS_MAGIC => "btrfs",
-        0xEF53 => "ext4",
-        0x5846_5342 => "xfs",
-        0x0102_1994 => "tmpfs",
-        0x794C_7630 => "overlay",
-        0x2FC1_2FC1 => "zfs",
-        0x6969 => "nfs",
-        0x6573_5546 => "fuse",
-        other => return Some(format!("0x{other:x}")),
-    };
-    Some(name.into())
-}
-
 /// (mount point, source device) from /proc/self/mountinfo, octal escapes undone.
 fn mounts() -> Vec<(PathBuf, String)> {
     let Ok(s) = std::fs::read_to_string("/proc/self/mountinfo") else {
