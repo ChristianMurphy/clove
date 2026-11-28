@@ -196,6 +196,15 @@ pub(crate) trait Store: Sync {
     /// Makes checkpoint `id` the clone's storage again and mounts it. The old
     /// storage is gone after. Refuses while the clone is busy, unless `force`.
     fn checkpoint_restore(&self, l: &Layout, name: &str, mount: &Path, id: &str, force: bool) -> Result<()>;
+    /// A `checkpoint_restore` died after moving the clone's storage aside and
+    /// before putting the checkpoint's copy in its place: the clone has none.
+    fn rewind_interrupted(&self, _l: &Layout, _name: &str, _mount: &Path) -> bool {
+        false
+    }
+    /// Moves that storage back: the clone is as it was before the rewind.
+    fn rewind_undo(&self, _l: &Layout, _name: &str, _mount: &Path) -> Result<()> {
+        Ok(())
+    }
     /// Moves checkpoint storage from `from` to `to` (state dirs move separately).
     fn checkpoint_rename(&self, l: &Layout, name: &str, from: &str, to: &str) -> Result<()>;
     /// After clone `from` was renamed `to`: moves its checkpoints' storage

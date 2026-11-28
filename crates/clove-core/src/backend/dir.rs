@@ -97,6 +97,10 @@ impl Dir {
         tree(l.clone_dir(name))
     }
 
+    fn aside(l: &Layout, name: &str) -> PathBuf {
+        l.clone_dir(name).join("tree.rewinding")
+    }
+
     /// The clone's files wherever they are now: at its mount or put away.
     fn live(l: &Layout, name: &str, mount: &Path) -> PathBuf {
         if attached(mount) {
@@ -197,14 +201,26 @@ impl Store for Dir {
         copy(&Self::live(l, name, mount), &tree(l.checkpoint_dir(name, id)))
     }
 
+    // As macOS does it: the live tree goes aside until the copy is in place.
     fn checkpoint_restore(&self, l: &Layout, name: &str, mount: &Path, id: &str, _force: bool) -> Result<()> {
         let saved = tree(l.checkpoint_dir(name, id));
         if !saved.is_dir() {
             bail!("checkpoint {id} has no tree at {}", saved.display());
         }
-        detach(mount, &Self::clone_tree(l, name))?;
-        copy(&saved, &Self::clone_tree(l, name))?;
-        attach(&Self::clone_tree(l, name), mount)
+        let (live, aside) = (Self::clone_tree(l, name), Self::aside(l, name));
+        detach(mount, &live)?;
+        std::fs::rename(&live, &aside)?;
+        copy(&saved, &live)?;
+        std::fs::remove_dir_all(&aside)?;
+        attach(&live, mount)
+    }
+
+    fn rewind_interrupted(&self, l: &Layout, name: &str, mount: &Path) -> bool {
+        !attached(mount) && !Self::clone_tree(l, name).exists() && Self::aside(l, name).is_dir()
+    }
+
+    fn rewind_undo(&self, l: &Layout, name: &str, _mount: &Path) -> Result<()> {
+        Ok(std::fs::rename(Self::aside(l, name), Self::clone_tree(l, name))?)
     }
 
     fn checkpoint_rename(&self, _l: &Layout, _name: &str, _from: &str, _to: &str) -> Result<()> {

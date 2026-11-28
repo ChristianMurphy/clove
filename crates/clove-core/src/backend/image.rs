@@ -202,6 +202,17 @@ impl Store for Image {
         Ok(())
     }
 
+    fn rewind_interrupted(&self, l: &Layout, name: &str, _mount: &Path) -> bool {
+        let live = self.clone_image(l, name);
+        !live.exists() && live.with_extension("rewinding").is_file()
+    }
+
+    fn rewind_undo(&self, l: &Layout, name: &str, _mount: &Path) -> Result<()> {
+        let live = self.clone_image(l, name);
+        let aside = live.with_extension("rewinding");
+        std::fs::rename(&aside, &live).with_context(|| format!("move {} back", aside.display()))
+    }
+
     fn checkpoint_rename(&self, _l: &Layout, _name: &str, _from: &str, _to: &str) -> Result<()> {
         Ok(())
     }

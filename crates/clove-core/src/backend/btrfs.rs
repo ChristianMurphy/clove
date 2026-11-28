@@ -663,6 +663,18 @@ impl Store for Pool {
         Ok(())
     }
 
+    fn rewind_interrupted(&self, l: &Layout, name: &str, mount: &Path) -> bool {
+        is_mounted(&l.clone_root())
+            && !mount.exists()
+            && is_subvolume(&Self::checkpoint(l, name, ".rewinding"))
+    }
+
+    fn rewind_undo(&self, l: &Layout, name: &str, mount: &Path) -> Result<()> {
+        Self::attach(l)?;
+        let aside = Self::checkpoint(l, name, ".rewinding");
+        std::fs::rename(&aside, mount).with_context(|| format!("move {} back", aside.display()))
+    }
+
     fn checkpoint_rename(&self, l: &Layout, name: &str, from: &str, to: &str) -> Result<()> {
         Self::attach(l)?;
         let to = Self::checkpoint(l, name, to);

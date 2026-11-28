@@ -63,6 +63,15 @@ impl Clove {
         }
         let names = self.clone_names()?;
         let store = self.store()?;
+        for n in &names {
+            let mount = self.clone_mount(n);
+            if store.rewind_interrupted(&self.layout(), n, &mount) {
+                actions.push(format!("put back clone {n}: a rewind was interrupted"));
+                if apply {
+                    store.rewind_undo(&self.layout(), n, &mount)?;
+                }
+            }
+        }
         // Not just `names`: a clone may be mid-creation (no meta.json yet), or
         // made while the lock is released below. Check progress before meta:
         // a creator writes meta.json before it lets go of the lock.

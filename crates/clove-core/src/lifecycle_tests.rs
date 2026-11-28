@@ -281,6 +281,25 @@ fn gc_finishes_what_interrupted_operations_left() {
 }
 
 #[test]
+fn gc_puts_back_a_clone_an_interrupted_rewind_left_aside() {
+    let (_t, c) = repo();
+    let info = new(&c, "rw");
+    std::fs::write(info.path.join("a.txt"), "kept").unwrap();
+    c.unmount("rw", false).unwrap();
+    // A rewind that died between moving the clone's storage aside and
+    // putting the checkpoint's copy in its place.
+    let dir = c.clone_dir("rw");
+    std::fs::rename(dir.join("tree"), dir.join("tree.rewinding")).unwrap();
+
+    let want = "put back clone rw: a rewind was interrupted".to_string();
+    assert!(c.gc(false).unwrap().contains(&want));
+    assert!(c.gc(true).unwrap().contains(&want));
+    let wt = c.mount("rw").unwrap();
+    assert_eq!(std::fs::read_to_string(wt.join("a.txt")).unwrap(), "kept");
+    assert_eq!(c.gc(false).unwrap(), Vec::<String>::new());
+}
+
+#[test]
 fn abort_by_request_removes_a_finished_clone() {
     let (_t, c) = repo();
     let opts = NewOptions {
