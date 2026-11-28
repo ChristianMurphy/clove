@@ -198,7 +198,7 @@ cargo run --release -p clove-core --example bench_new   # time clove new + rm, s
 
 Benchmarks and today's numbers: [docs/benchmarks.md](docs/benchmarks.md).
 
-Rules for changes, for people and coding agents: [AGENTS.md](AGENTS.md).
+Rules for changes, for people and coding agents: [AGENTS.md](AGENTS.md). Building each part, code style, and adding a toolchain, agent, app or backend: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Releasing and signing: [RELEASING.md](RELEASING.md).
 

@@ -70,7 +70,7 @@ fn list(ctx: &Ctx, clone: Option<&str>, all: bool) -> Result<()> {
         let mut t = Table::new(&["  AGENT", "LINK", "ACTIVE", "SESSION", "ID"]);
         for l in list {
             let s = &l.session;
-            let glyph = sessions::source(&s.source).map_or("?", |x| x.glyph);
+            let glyph = sessions::source(&s.source).map_or("?", |x| x.glyph());
             let agent = if s.kind.is_some() {
                 format!("  {glyph} subagent")
             } else {
@@ -130,7 +130,7 @@ fn show(ctx: &Ctx, id: &str, last: Option<usize>, full: bool) -> Result<()> {
         return output::emit(&t.range(from, total)?);
     }
     let when = |at: u64| clove_core::util::human_age(clove_core::util::now_unix().saturating_sub(at));
-    let label = sessions::source(&s.source).map_or("agent", |x| x.label);
+    let label = sessions::source(&s.source).map_or("agent", |x| x.label());
     eprintln!(
         "{}  {}",
         paint(BOLD, &s.title),

@@ -10,17 +10,6 @@ use clove_core::opencode::{self, managed_repo};
 use clove_core::{Clove, NewOptions, RemoveOptions, git};
 use std::path::{Path, PathBuf};
 
-const CLAUDE_HOOKS: &str = r#"{
-  "hooks": {
-    "WorktreeCreate": [
-      { "hooks": [{ "type": "command", "command": "clove hook worktree-create" }] }
-    ],
-    "WorktreeRemove": [
-      { "hooks": [{ "type": "command", "command": "clove hook worktree-remove" }] }
-    ]
-  }
-}"#;
-
 fn read_input() -> Result<serde_json::Value> {
     let mut buf = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)?;
@@ -38,33 +27,15 @@ fn required(input: &serde_json::Value, key: &str) -> Result<PathBuf> {
 pub fn hook(a: &HookArgs) -> Result<()> {
     let r = TermReporter::new(false);
     match &a.action {
-        HookAction::Claude => {
-            println!("{CLAUDE_HOOKS}");
-            eprintln!(
-                "{}",
-                paint(
-                    DIM,
-                    "merge into ~/.claude/settings.json (or .claude/settings.json in a repo); \
-                     `claude --worktree <name>` and subagent worktrees then become clove clones"
-                )
-            );
-        }
-        HookAction::Opencode | HookAction::Pi => {
-            let (body, location) = match a.action {
-                HookAction::Opencode => (
-                    clove_core::agents::OPENCODE_PLUGIN,
-                    "~/.config/opencode/plugins/clove.js (or .opencode/plugins/clove.js in a repo)",
-                ),
-                _ => (
-                    clove_core::agents::PI_EXTENSION,
-                    "~/.pi/agent/extensions/clove.js (or .pi/extensions/clove.js in a repo)",
-                ),
+        HookAction::Claude | HookAction::Opencode | HookAction::Pi => {
+            let id = match a.action {
+                HookAction::Claude => "claude",
+                HookAction::Opencode => "opencode",
+                _ => "pi",
             };
+            let (body, hint) = clove_core::agents::snippet(id).context("no snippet for this agent")?;
             print!("{body}");
-            eprintln!(
-                "{}",
-                paint(DIM, format!("save to {location}, or run `clove agents install`"))
-            );
+            eprintln!("{}", paint(DIM, hint));
         }
         HookAction::WorktreeCreate => {
             let input = read_input()?;

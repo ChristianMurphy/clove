@@ -128,7 +128,7 @@ export type Stopped = {
   removed: string[];
 };
 
-/** An agent clove reads sessions from (`clove_core::sessions::SESSION_SOURCES`). */
+/** An agent clove reads sessions from (`clove_core::sessions::sources`). */
 export type SessionSourceInfo = {
   id: string;
   label: string;

@@ -690,6 +690,26 @@ mod tests {
         "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: \"x\")\n";
 
     #[test]
+    fn every_toolchain_is_documented() {
+        let docs = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/configuration.md"
+        ))
+        .unwrap();
+        let line = docs
+            .lines()
+            .find(|l| l.starts_with("- `tool` names the toolchain"))
+            .expect("docs/configuration.md lists the toolchains");
+        for t in TOOLCHAINS {
+            assert!(
+                line.contains(&format!("`{}`", t.id)),
+                "add `{}` to docs/configuration.md",
+                t.id
+            );
+        }
+    }
+
+    #[test]
     fn every_toolchain_has_a_fixture() {
         for t in TOOLCHAINS {
             assert!(FIXTURES.iter().any(|(id, _)| *id == t.id), "{}", t.id);

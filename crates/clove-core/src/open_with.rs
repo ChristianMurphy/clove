@@ -1,67 +1,101 @@
 //! The "Open in" targets: editors, terminals and the file manager. macOS
-//! opens app bundles with `open -a`; Linux runs each app's command.
+//! opens app bundles with `open -a`; Linux runs each app's command. One
+//! entry per app in [`APPS`]; the file manager is `finder` on every platform.
 
 use anyhow::{Result, bail};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-struct App {
-    id: &'static str,
-    /// Bundle name under /Applications.
-    mac: Option<&'static str>,
-    /// Commands to look for on PATH, first found wins.
-    linux: &'static [&'static str],
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppKind {
+    Terminal,
+    Editor,
 }
 
-const APPS: &[App] = &[
+#[derive(Debug, Serialize)]
+pub struct App {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub kind: AppKind,
+    /// Bundle name under /Applications.
+    #[serde(skip)]
+    pub mac: Option<&'static str>,
+    /// Commands to look for on PATH, first found wins.
+    #[serde(skip)]
+    pub linux: &'static [&'static str],
+}
+
+pub const APPS: &[App] = &[
     // On Linux, "terminal" is the desktop's default terminal (see `default_terminal`).
     App {
         id: "terminal",
+        label: "Terminal",
+        kind: AppKind::Terminal,
         mac: Some("Terminal"),
         linux: &[],
     },
     App {
         id: "ghostty",
+        label: "Ghostty",
+        kind: AppKind::Terminal,
         mac: Some("Ghostty"),
         linux: &["ghostty"],
     },
     App {
         id: "iterm",
+        label: "iTerm",
+        kind: AppKind::Terminal,
         mac: Some("iTerm"),
         linux: &[],
     },
     App {
         id: "warp",
+        label: "Warp",
+        kind: AppKind::Terminal,
         mac: Some("Warp"),
         linux: &["warp-terminal"],
     },
     App {
         id: "kitty",
+        label: "kitty",
+        kind: AppKind::Terminal,
         mac: None,
         linux: &["kitty"],
     },
     App {
         id: "alacritty",
+        label: "Alacritty",
+        kind: AppKind::Terminal,
         mac: None,
         linux: &["alacritty"],
     },
     App {
         id: "wezterm",
+        label: "WezTerm",
+        kind: AppKind::Terminal,
         mac: None,
         linux: &["wezterm"],
     },
     App {
         id: "vscode",
+        label: "VS Code",
+        kind: AppKind::Editor,
         mac: Some("Visual Studio Code"),
         linux: &["code"],
     },
     App {
         id: "cursor",
+        label: "Cursor",
+        kind: AppKind::Editor,
         mac: Some("Cursor"),
         linux: &["cursor"],
     },
     App {
         id: "zed",
+        label: "Zed",
+        kind: AppKind::Editor,
         mac: Some("Zed"),
         linux: &["zed", "zeditor"],
     },
@@ -91,7 +125,7 @@ pub fn open(path: &Path, id: &str) -> Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("{id} isn't a macOS app"))?;
             cmd.args(["-a", bundle]);
         }
-        clove_core::util::output(cmd.arg(path))?;
+        crate::util::output(cmd.arg(path))?;
         return Ok(());
     }
     if id == "finder" {
@@ -99,7 +133,7 @@ pub fn open(path: &Path, id: &str) -> Result<()> {
     }
     let a = app(id)?;
     let bin = locate(a).ok_or_else(|| anyhow::anyhow!("{id} isn't installed"))?;
-    if TERMINALS.contains(&id) {
+    if a.kind == AppKind::Terminal {
         launch(&mut terminal(&bin, path, None))
     } else {
         launch(Command::new(&bin).arg(path))
@@ -122,7 +156,7 @@ pub fn run_in_terminal(id: &str, dir: &Path, script: &Path) -> Result<()> {
             "iterm" => cmd.args(["-a", "iTerm"]).arg(script),
             _ => cmd.args(["-a", "Terminal"]).arg(script),
         };
-        clove_core::util::output(&mut cmd)?;
+        crate::util::output(&mut cmd)?;
         return Ok(());
     }
     let bin = app(id)
@@ -134,23 +168,13 @@ pub fn run_in_terminal(id: &str, dir: &Path, script: &Path) -> Result<()> {
     launch(&mut terminal(&bin, dir, Some(script)))
 }
 
-const TERMINALS: &[&str] = &[
-    "terminal",
-    "ghostty",
-    "iterm",
-    "warp",
-    "kitty",
-    "alacritty",
-    "wezterm",
-];
-
 fn locate(a: &App) -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         let name = format!("{}.app", a.mac?);
         let found = [
             PathBuf::from("/Applications"),
             PathBuf::from("/System/Applications/Utilities"),
-            clove_core::util::home().join("Applications"),
+            crate::util::home().join("Applications"),
         ]
         .iter()
         .any(|d| d.join(&name).exists());
@@ -159,7 +183,7 @@ fn locate(a: &App) -> Option<PathBuf> {
     if a.id == "terminal" {
         return default_terminal();
     }
-    a.linux.iter().find_map(|b| clove_core::util::which(b))
+    a.linux.iter().find_map(|b| crate::util::which(b))
 }
 
 /// $TERMINAL, then Debian's x-terminal-emulator, then the usual desktops' own.
@@ -178,7 +202,7 @@ fn default_terminal() -> Option<PathBuf> {
             "tilix",
             "xterm",
         ])
-        .find_map(clove_core::util::which)
+        .find_map(crate::util::which)
 }
 
 /// A terminal command that starts in `dir`, running `script` when given.

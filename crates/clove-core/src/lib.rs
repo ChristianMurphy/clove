@@ -27,6 +27,7 @@ mod lifecycle_tests;
 pub mod lineage;
 pub mod memo;
 pub(crate) mod names;
+pub mod open_with;
 pub mod opencode;
 pub(crate) mod ops;
 pub mod patch;

@@ -1,13 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Bot, CircleDot, MessagesSquare, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
-import agyMark from "@/assets/agents/agy.svg";
-import claudeMark from "@/assets/agents/claude.svg";
-import codexMark from "@/assets/agents/codex.svg";
-import piMark from "@/assets/agents/pi.svg";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { markFor } from "@/lib/agent-marks";
 import { since, tildify } from "@/lib/format";
 import { APP_LABELS, usePrefs } from "@/lib/prefs";
 import { resumeSession, useRepoList, useSessions } from "@/lib/queries";
@@ -23,21 +20,9 @@ export function useOpenSessions(root: string) {
   };
 }
 
-/**
- * Each source's official mark (assets/agents/SOURCES.md), by its id in
- * clove's SESSION_SOURCES; others get a bot. `mono` marks take the text
- * colour (OpenAI's Blossom is black or white only); `scale` makes up for
- * the empty margin some files carry.
- */
-const MARKS: Record<string, { src: string; mono?: boolean; scale?: number }> = {
-  claude: { src: claudeMark },
-  codex: { src: codexMark, mono: true, scale: 1.6 },
-  pi: { src: piMark, scale: 1.4 },
-  agy: { src: agyMark },
-};
-
+/** A session source's official mark; others get a bot. */
 export function SourceIcon({ source, className }: { source: string; className?: string }) {
-  const m = MARKS[source];
+  const m = markFor(source);
   if (!m) return <Bot className={cn("size-3.5 shrink-0", className)} />;
   const box = cn("inline-block size-3.5 shrink-0", className);
   if (m.mono) {
