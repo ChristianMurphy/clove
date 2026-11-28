@@ -15,7 +15,7 @@ use super::sys_linux::{
 };
 use super::{Backend, Store};
 use crate::error::Refusal;
-use crate::repo::Clove;
+use crate::layout::Layout;
 use crate::util::{run, which};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
@@ -438,29 +438,29 @@ pub fn qgroup_bytes(path: &Path) -> Option<(u64, u64)> {
 /// The btrfs backend: one image per repo, snapshots for everything else.
 pub(super) struct Pool;
 
-pub fn image_path(c: &Clove) -> PathBuf {
-    c.state.join(Backend::Btrfs.file_name())
+pub(crate) fn image_path(l: &Layout) -> PathBuf {
+    l.state.join(Backend::Btrfs.file_name())
 }
 
 impl Pool {
-    fn golden(c: &Clove) -> PathBuf {
-        c.clone_root().join(GOLDEN)
+    fn golden(l: &Layout) -> PathBuf {
+        l.clone_root().join(GOLDEN)
     }
-    fn generation(c: &Clove, g: u32) -> PathBuf {
-        c.clone_root().join(GENS).join(format!("gen-{g}"))
+    fn generation(l: &Layout, g: u32) -> PathBuf {
+        l.clone_root().join(GENS).join(format!("gen-{g}"))
     }
 
     /// Mounts the repo's image if needed, and records where clones live.
-    fn attach(c: &Clove) -> Result<()> {
-        if is_mounted(&c.clone_root()) {
+    fn attach(l: &Layout) -> Result<()> {
+        if is_mounted(&l.clone_root()) {
             return Ok(());
         }
-        let image = image_path(c);
+        let image = image_path(l);
         if !image.exists() {
             bail!("{} is missing; run `clove init`", image.display());
         }
-        let want = &c.config.clone_root;
-        if c.recorded_mount().is_none_or(|r| r == *want)
+        let want = &l.configured_root;
+        if l.recorded_mount().is_none_or(|r| r == *want)
             && !is_mounted(want)
             && std::fs::read_dir(want).is_ok_and(|mut d| d.next().is_some())
         {
@@ -470,7 +470,7 @@ impl Pool {
             );
         }
         let at = attach(&image, want)?;
-        match c.recorded_mount() {
+        match l.recorded_mount() {
             Some(r) if r != at => {
                 let _ = detach(&at, false);
                 bail!(
@@ -481,12 +481,12 @@ impl Pool {
                 )
             }
             Some(_) => Ok(()),
-            None => crate::util::write_atomic(&c.state.join("mount"), at.to_string_lossy().as_bytes()),
+            None => crate::util::write_atomic(&l.state.join("mount"), at.to_string_lossy().as_bytes()),
         }
     }
 
-    fn checkpoint(c: &Clove, name: &str, id: &str) -> PathBuf {
-        c.clone_root().join(CHECKPOINTS).join(name).join(id)
+    fn checkpoint(l: &Layout, name: &str, id: &str) -> PathBuf {
+        l.clone_root().join(CHECKPOINTS).join(name).join(id)
     }
 
     fn delete_if_present(path: &Path) -> Result<()> {
@@ -498,97 +498,93 @@ impl Pool {
 }
 
 impl Store for Pool {
-    fn golden_mount(&self, c: &Clove) -> PathBuf {
-        Self::golden(c)
+    fn golden_mount(&self, l: &Layout) -> PathBuf {
+        Self::golden(l)
     }
 
-    fn golden_reset(&self, _c: &Clove) -> Result<()> {
+    fn golden_reset(&self, _l: &Layout) -> Result<()> {
         // golden_create and golden_derive rebuild .clove-golden from scratch.
         Ok(())
     }
 
-    fn golden_create(&self, c: &Clove, _g: u32) -> Result<()> {
-        let image = image_path(c);
+    fn golden_create(&self, l: &Layout, _g: u32) -> Result<()> {
+        let image = image_path(l);
         if !image.exists() {
-            std::fs::create_dir_all(&c.state)?;
-            create_image(
-                &image,
-                parse_size(&c.config.image_size)?,
-                &format!("clove-{}", c.id),
-            )?;
+            std::fs::create_dir_all(&l.state)?;
+            create_image(&image, parse_size(&l.image_size)?, &format!("clove-{}", l.id))?;
         }
-        Self::attach(c)?;
+        Self::attach(l)?;
         // Leftovers of an interrupted init.
-        if let Ok(rd) = std::fs::read_dir(c.clone_root().join(GENS)) {
+        if let Ok(rd) = std::fs::read_dir(l.clone_root().join(GENS)) {
             for e in rd.flatten() {
                 Self::delete_if_present(&e.path())?;
             }
         }
-        Self::delete_if_present(&Self::golden(c))?;
-        subvolume_create(&Self::golden(c))
+        Self::delete_if_present(&Self::golden(l))?;
+        subvolume_create(&Self::golden(l))
     }
 
-    fn golden_derive(&self, c: &Clove, from: u32, _to: u32) -> Result<()> {
-        Self::attach(c)?;
-        let src = Self::generation(c, from);
+    fn golden_derive(&self, l: &Layout, from: u32, _to: u32) -> Result<()> {
+        Self::attach(l)?;
+        let src = Self::generation(l, from);
         if !is_subvolume(&src) {
             bail!("golden generation {from} is missing from {}", src.display());
         }
-        Self::delete_if_present(&Self::golden(c))?;
-        snapshot(&src, &Self::golden(c), false)
+        Self::delete_if_present(&Self::golden(l))?;
+        snapshot(&src, &Self::golden(l), false)
     }
 
-    fn golden_attach(&self, c: &Clove, _g: u32) -> Result<()> {
-        Self::attach(c)
+    fn golden_attach(&self, l: &Layout, _g: u32) -> Result<()> {
+        Self::attach(l)
     }
 
-    fn golden_seal(&self, c: &Clove, g: u32) -> Result<()> {
-        let dst = Self::generation(c, g);
+    fn golden_seal(&self, l: &Layout, g: u32) -> Result<()> {
+        let dst = Self::generation(l, g);
         std::fs::create_dir_all(dst.parent().context("gens dir")?)?;
         Self::delete_if_present(&dst)?;
-        snapshot(&Self::golden(c), &dst, true)
+        snapshot(&Self::golden(l), &dst, true)
     }
 
-    fn golden_abort(&self, _c: &Clove) {}
+    fn golden_abort(&self, _l: &Layout) {}
 
-    fn golden_stuck(&self, _c: &Clove) -> bool {
+    fn golden_stuck(&self, _l: &Layout) -> bool {
         false
     }
 
-    fn golden_drop(&self, c: &Clove, g: u32) -> Result<()> {
-        if !is_mounted(&c.clone_root()) {
+    fn golden_drop(&self, l: &Layout, g: u32) -> Result<()> {
+        if !is_mounted(&l.clone_root()) {
             return Ok(());
         }
-        Self::delete_if_present(&Self::generation(c, g))
+        Self::delete_if_present(&Self::generation(l, g))
     }
 
-    fn golden_bytes(&self, c: &Clove, _g: u32) -> u64 {
+    fn golden_bytes(&self, l: &Layout, _g: u32) -> u64 {
         // squota charges warm-step writes to whichever subvolume made them, which
         // refresh replaces; so: what the volume uses, minus the clones' own bytes.
-        let root = c.clone_root();
+        let root = l.clone_root();
         let Some(used) = is_mounted(&root).then(|| fs_used_bytes(&root)).flatten() else {
             return 0;
         };
-        let clones: u64 = c
+        let clones: u64 = l
             .clone_names()
             .unwrap_or_default()
             .iter()
-            .filter_map(|n| qgroup_bytes(&c.clone_mount(n)).map(|(_, own)| own))
+            .filter_map(|n| qgroup_bytes(&l.clone_mount(n)).map(|(_, own)| own))
             .sum();
         used.saturating_sub(clones)
     }
 
-    fn clone_create(&self, c: &Clove, g: u32, _name: &str, mount: &Path) -> Result<()> {
-        Self::attach(c)?;
-        let src = Self::generation(c, g);
+    fn clone_create(&self, l: &Layout, g: u32, _name: &str, mount: &Path) -> Result<()> {
+        Self::attach(l)?;
+        let src = Self::generation(l, g);
         if !is_subvolume(&src) {
             bail!("golden generation {g} is missing from {}", src.display());
         }
-        if mount.parent() != Some(c.clone_root().as_path()) {
+        if mount.parent() != Some(l.clone_root().as_path()) {
             bail!(
                 "{} is outside the repo's volume at {}",
                 mount.display(),
-                c.clone_root().display()
+                l.clone_root().display()
             );
         }
         // `new` checked it's empty; a snapshot needs the name free.
@@ -598,15 +594,15 @@ impl Store for Pool {
         snapshot(&src, mount, false)
     }
 
-    fn clone_attach(&self, c: &Clove, _name: &str, mount: &Path) -> Result<()> {
-        Self::attach(c)?;
+    fn clone_attach(&self, l: &Layout, _name: &str, mount: &Path) -> Result<()> {
+        Self::attach(l)?;
         if !is_subvolume(mount) {
             bail!("{} is missing from the repo's volume", mount.display());
         }
         Ok(())
     }
 
-    fn clone_detach(&self, _c: &Clove, _name: &str, mount: &Path, force: bool) -> Result<()> {
+    fn clone_detach(&self, _l: &Layout, _name: &str, mount: &Path, force: bool) -> Result<()> {
         // Clones share the repo's mount; nothing to unmount on its own.
         // Busy check by path: each subvolume has its own st_dev.
         if !force && mount.is_dir() {
@@ -618,24 +614,24 @@ impl Store for Pool {
         Ok(())
     }
 
-    fn clone_delete(&self, c: &Clove, _name: &str, mount: &Path) -> Result<()> {
-        if image_path(c).exists() {
-            Self::attach(c)?;
+    fn clone_delete(&self, l: &Layout, _name: &str, mount: &Path) -> Result<()> {
+        if image_path(l).exists() {
+            Self::attach(l)?;
         }
         Self::delete_if_present(mount)
     }
 
-    fn clone_attached(&self, c: &Clove, _name: &str, mount: &Path) -> bool {
-        is_mounted(&c.clone_root()) && mount.is_dir()
+    fn clone_attached(&self, l: &Layout, _name: &str, mount: &Path) -> bool {
+        is_mounted(&l.clone_root()) && mount.is_dir()
     }
 
-    fn clone_bytes(&self, _c: &Clove, _name: &str, mount: &Path) -> (u64, u64) {
+    fn clone_bytes(&self, _l: &Layout, _name: &str, mount: &Path) -> (u64, u64) {
         qgroup_bytes(mount).unwrap_or((0, 0))
     }
 
-    fn checkpoint_create(&self, c: &Clove, name: &str, mount: &Path, id: &str) -> Result<()> {
-        Self::attach(c)?;
-        let dst = Self::checkpoint(c, name, id);
+    fn checkpoint_create(&self, l: &Layout, name: &str, mount: &Path, id: &str) -> Result<()> {
+        Self::attach(l)?;
+        let dst = Self::checkpoint(l, name, id);
         std::fs::create_dir_all(dst.parent().context("checkpoints dir")?)?;
         // A snapshot flushes the subvolume's pending writes first.
         snapshot(mount, &dst, true)
@@ -644,9 +640,9 @@ impl Store for Pool {
     // Rename the live subvolume aside, snapshot the checkpoint into its place,
     // delete the old one. Processes inside keep the old files until they
     // close them; `force` only skips the busy check.
-    fn checkpoint_restore(&self, c: &Clove, name: &str, mount: &Path, id: &str, force: bool) -> Result<()> {
-        Self::attach(c)?;
-        let saved = Self::checkpoint(c, name, id);
+    fn checkpoint_restore(&self, l: &Layout, name: &str, mount: &Path, id: &str, force: bool) -> Result<()> {
+        Self::attach(l)?;
+        let saved = Self::checkpoint(l, name, id);
         if !is_subvolume(&saved) {
             bail!("checkpoint {id} is missing from {}", saved.display());
         }
@@ -656,7 +652,7 @@ impl Store for Pool {
                 return Err(Refusal::Busy { users: who }.into());
             }
         }
-        let aside = Self::checkpoint(c, name, ".rewinding");
+        let aside = Self::checkpoint(l, name, ".rewinding");
         Self::delete_if_present(&aside)?;
         std::fs::rename(mount, &aside).with_context(|| format!("move {} aside", mount.display()))?;
         if let Err(e) = snapshot(&saved, mount, false) {
@@ -667,28 +663,28 @@ impl Store for Pool {
         Ok(())
     }
 
-    fn checkpoint_rename(&self, c: &Clove, name: &str, from: &str, to: &str) -> Result<()> {
-        Self::attach(c)?;
-        let to = Self::checkpoint(c, name, to);
+    fn checkpoint_rename(&self, l: &Layout, name: &str, from: &str, to: &str) -> Result<()> {
+        Self::attach(l)?;
+        let to = Self::checkpoint(l, name, to);
         Self::delete_if_present(&to)?;
-        std::fs::rename(Self::checkpoint(c, name, from), &to)?;
+        std::fs::rename(Self::checkpoint(l, name, from), &to)?;
         Ok(())
     }
 
-    fn checkpoints_follow(&self, c: &Clove, from: &str, to: &str) -> Result<()> {
-        Self::attach(c)?;
-        let dir = |n: &str| c.clone_root().join(CHECKPOINTS).join(n);
+    fn checkpoints_follow(&self, l: &Layout, from: &str, to: &str) -> Result<()> {
+        Self::attach(l)?;
+        let dir = |n: &str| l.clone_root().join(CHECKPOINTS).join(n);
         if dir(from).exists() {
             std::fs::rename(dir(from), dir(to))?;
         }
         Ok(())
     }
 
-    fn checkpoint_delete(&self, c: &Clove, name: &str, id: &str) -> Result<()> {
-        if image_path(c).exists() {
-            Self::attach(c)?;
+    fn checkpoint_delete(&self, l: &Layout, name: &str, id: &str) -> Result<()> {
+        if image_path(l).exists() {
+            Self::attach(l)?;
         }
-        let path = Self::checkpoint(c, name, id);
+        let path = Self::checkpoint(l, name, id);
         Self::delete_if_present(&path)?;
         if let Some(dir) = path.parent() {
             let _ = std::fs::remove_dir(dir);
@@ -696,27 +692,27 @@ impl Store for Pool {
         Ok(())
     }
 
-    fn checkpoint_bytes(&self, c: &Clove, name: &str, id: &str) -> u64 {
-        qgroup_bytes(&Self::checkpoint(c, name, id)).map_or(0, |(_, own)| own)
+    fn checkpoint_bytes(&self, l: &Layout, name: &str, id: &str) -> u64 {
+        qgroup_bytes(&Self::checkpoint(l, name, id)).map_or(0, |(_, own)| own)
     }
 
     fn clone_fork(
         &self,
-        c: &Clove,
+        l: &Layout,
         _from: &str,
         from_mount: &Path,
         _to: &str,
         to_mount: &Path,
     ) -> Result<()> {
-        Self::attach(c)?;
+        Self::attach(l)?;
         if !is_subvolume(from_mount) {
             bail!("{} is missing from the repo's volume", from_mount.display());
         }
-        if to_mount.parent() != Some(c.clone_root().as_path()) {
+        if to_mount.parent() != Some(l.clone_root().as_path()) {
             bail!(
                 "{} is outside the repo's volume at {}",
                 to_mount.display(),
-                c.clone_root().display()
+                l.clone_root().display()
             );
         }
         if to_mount.is_dir() {
@@ -725,8 +721,8 @@ impl Store for Pool {
         snapshot(from_mount, to_mount, false)
     }
 
-    fn unmount_volume(&self, c: &Clove, force: bool) -> Result<bool> {
-        let at = c.clone_root();
+    fn unmount_volume(&self, l: &Layout, force: bool) -> Result<bool> {
+        let at = l.clone_root();
         if !is_mounted(&at) {
             return Ok(true);
         }
@@ -740,8 +736,8 @@ impl Store for Pool {
         Ok(true)
     }
 
-    fn deinit(&self, c: &Clove) -> Result<()> {
-        let at = c.clone_root();
+    fn deinit(&self, l: &Layout) -> Result<()> {
+        let at = l.clone_root();
         detach(&at, true)?;
         let _ = std::fs::remove_dir(&at);
         Ok(())

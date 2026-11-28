@@ -420,7 +420,7 @@ fn fstab(c: &Clove) -> Option<Check> {
     if !c.shared_volume() {
         return None;
     }
-    let image = backend::btrfs::image_path(c);
+    let image = backend::btrfs::image_path(&c.layout());
     let fix = Some(format!(
         "echo '{}' | sudo tee -a /etc/fstab",
         backend::btrfs::fstab_line(&image, &c.config.clone_root)

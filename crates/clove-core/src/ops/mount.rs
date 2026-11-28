@@ -12,7 +12,10 @@ impl Clove {
     pub fn mount(&self, name: &str) -> Result<PathBuf> {
         let record = self.require_record()?;
         let meta = self.clone_meta(name)?.ok_or_else(|| self.no_clone(name))?;
-        record.backend.store()?.clone_attach(self, name, &meta.mount)?;
+        record
+            .backend
+            .store()?
+            .clone_attach(&self.layout(), name, &meta.mount)?;
         // Clones made before these existed get them on their next mount.
         let _ = self.write_clone_env(&meta.path, name);
         let admin = self.clone_admin(name);
@@ -30,7 +33,8 @@ impl Clove {
             );
         }
         stop_daemons(&meta.path, &meta.mount);
-        self.store()?.clone_detach(self, name, &meta.mount, force)
+        self.store()?
+            .clone_detach(&self.layout(), name, &meta.mount, force)
     }
 }
 

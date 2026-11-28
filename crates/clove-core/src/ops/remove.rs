@@ -81,7 +81,7 @@ impl Clove {
             .filter(|h| !h.is_empty());
         stop_daemons(&meta.path, &meta.mount);
         timed(r, &mut timings, "unmount", || {
-            store.clone_detach(self, name, &meta.mount, opts.force)
+            store.clone_detach(&self.layout(), name, &meta.mount, opts.force)
         })?;
         let _lock = match lock {
             Some(lock) => lock,
@@ -90,7 +90,7 @@ impl Clove {
         timed(r, &mut timings, "delete image", || {
             drop_admin_registration(&self.clone_admin(name), &meta.path)?;
             self.forget_checkpoints(name);
-            store.clone_delete(self, name, &meta.mount)?;
+            store.clone_delete(&self.layout(), name, &meta.mount)?;
             std::fs::remove_dir_all(self.clone_dir(name))?;
             let _ = std::fs::remove_dir(&meta.mount);
             Ok(())
@@ -129,7 +129,7 @@ impl Clove {
     pub fn require_clean_clone(&self, name: &str) -> Result<()> {
         let meta = self.clone_meta(name)?.ok_or_else(|| self.no_clone(name))?;
         let dirty = (|| -> Result<bool> {
-            if !self.store()?.clone_attached(self, name, &meta.mount) {
+            if !self.store()?.clone_attached(&self.layout(), name, &meta.mount) {
                 self.mount(name)?;
             }
             meta.path.join(".git").symlink_metadata()?;
@@ -212,8 +212,8 @@ impl Clove {
 
         let mount = self.clone_mount(name);
         let store = self.store()?;
-        store.clone_detach(self, name, &mount, true)?;
-        store.clone_delete(self, name, &mount)?;
+        store.clone_detach(&self.layout(), name, &mount, true)?;
+        store.clone_delete(&self.layout(), name, &mount)?;
         drop_admin_registration(&self.clone_admin(name), &self.clone_worktree(name))?;
         remove_reservation_dir(&self.clone_dir(name))?;
         // A mount directory with unexpected contents must not be removed recursively.
@@ -228,7 +228,7 @@ impl Clove {
         let meta = self.clone_meta(name)?.ok_or_else(|| self.no_clone(name))?;
         // Before the check, which mounts an unmounted clone to inspect it:
         // nothing can be using one that was unmounted.
-        let attached = self.store()?.clone_attached(self, name, &meta.mount);
+        let attached = self.store()?.clone_attached(&self.layout(), name, &meta.mount);
         self.ensure_removable(name, opts)?;
         if !opts.force && attached {
             stop_daemons(&meta.path, &meta.mount);
@@ -282,7 +282,7 @@ impl Clove {
             };
             let attached = self
                 .store()
-                .is_ok_and(|s| s.clone_attached(self, &name, &meta.mount));
+                .is_ok_and(|s| s.clone_attached(&self.layout(), &name, &meta.mount));
             if attached {
                 // fsmonitor too: git restarts it whenever anyone runs git there.
                 stop_daemons(&meta.path, &meta.mount);

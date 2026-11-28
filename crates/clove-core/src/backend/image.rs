@@ -3,7 +3,7 @@
 
 use super::sys_macos::{detach, flush, is_mounted};
 use super::{Backend, Store};
-use crate::repo::Clove;
+use crate::layout::Layout;
 use crate::util::{allocated_bytes, clonefile, private_bytes, run};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
@@ -28,28 +28,28 @@ pub(super) fn detect() -> Result<Backend> {
 pub(super) struct Image(Backend);
 
 impl Image {
-    fn golden_image(&self, c: &Clove, g: u32) -> PathBuf {
-        c.golden_gen_dir(g).join(self.0.file_name())
+    fn golden_image(&self, l: &Layout, g: u32) -> PathBuf {
+        l.golden_gen_dir(g).join(self.0.file_name())
     }
 
-    fn clone_image(&self, c: &Clove, name: &str) -> PathBuf {
-        c.clone_dir(name).join(self.0.file_name())
+    fn clone_image(&self, l: &Layout, name: &str) -> PathBuf {
+        l.clone_dir(name).join(self.0.file_name())
     }
 
-    fn checkpoint_image(&self, c: &Clove, name: &str, id: &str) -> PathBuf {
-        c.checkpoint_dir(name, id).join(self.0.file_name())
+    fn checkpoint_image(&self, l: &Layout, name: &str, id: &str) -> PathBuf {
+        l.checkpoint_dir(name, id).join(self.0.file_name())
     }
 
     /// The clone's image file, complete: flushed first when it is mounted.
-    fn settled_clone_image(&self, c: &Clove, name: &str, mount: &Path) -> Result<PathBuf> {
+    fn settled_clone_image(&self, l: &Layout, name: &str, mount: &Path) -> Result<PathBuf> {
         if is_mounted(mount) {
             flush(mount)?;
         }
-        Ok(self.clone_image(c, name))
+        Ok(self.clone_image(l, name))
     }
 
-    fn spare_image(&self, c: &Clove) -> PathBuf {
-        c.spare_dir().join(self.0.file_name())
+    fn spare_image(&self, l: &Layout) -> PathBuf {
+        l.spare_dir().join(self.0.file_name())
     }
 
     fn create(&self, path: &Path, size: &str, volume_name: &str) -> Result<()> {
@@ -105,84 +105,84 @@ impl Image {
 }
 
 impl Store for Image {
-    fn golden_mount(&self, c: &Clove) -> PathBuf {
-        c.golden_mount()
+    fn golden_mount(&self, l: &Layout) -> PathBuf {
+        l.golden_mount()
     }
 
-    fn golden_reset(&self, c: &Clove) -> Result<()> {
-        detach(&c.golden_mount(), true)
+    fn golden_reset(&self, l: &Layout) -> Result<()> {
+        detach(&l.golden_mount(), true)
     }
 
-    fn golden_create(&self, c: &Clove, g: u32) -> Result<()> {
+    fn golden_create(&self, l: &Layout, g: u32) -> Result<()> {
         self.create(
-            &self.golden_image(c, g),
-            &c.config.image_size,
-            &format!("{}-clove", c.name),
+            &self.golden_image(l, g),
+            &l.image_size,
+            &format!("{}-clove", l.repo),
         )
     }
 
-    fn golden_derive(&self, c: &Clove, from: u32, to: u32) -> Result<()> {
-        clonefile(&self.golden_image(c, from), &self.golden_image(c, to))
+    fn golden_derive(&self, l: &Layout, from: u32, to: u32) -> Result<()> {
+        clonefile(&self.golden_image(l, from), &self.golden_image(l, to))
     }
 
-    fn golden_attach(&self, c: &Clove, g: u32) -> Result<()> {
-        self.attach(&self.golden_image(c, g), &c.golden_mount())
+    fn golden_attach(&self, l: &Layout, g: u32) -> Result<()> {
+        self.attach(&self.golden_image(l, g), &l.golden_mount())
     }
 
-    fn golden_seal(&self, c: &Clove, _g: u32) -> Result<()> {
-        detach(&c.golden_mount(), false)
+    fn golden_seal(&self, l: &Layout, _g: u32) -> Result<()> {
+        detach(&l.golden_mount(), false)
     }
 
-    fn golden_abort(&self, c: &Clove) {
-        let _ = detach(&c.golden_mount(), true);
+    fn golden_abort(&self, l: &Layout) {
+        let _ = detach(&l.golden_mount(), true);
     }
 
-    fn golden_stuck(&self, c: &Clove) -> bool {
-        is_mounted(&c.golden_mount())
+    fn golden_stuck(&self, l: &Layout) -> bool {
+        is_mounted(&l.golden_mount())
     }
 
-    fn golden_drop(&self, _c: &Clove, _g: u32) -> Result<()> {
+    fn golden_drop(&self, _l: &Layout, _g: u32) -> Result<()> {
         Ok(())
     }
 
-    fn golden_bytes(&self, c: &Clove, g: u32) -> u64 {
-        allocated_bytes(&self.golden_image(c, g))
+    fn golden_bytes(&self, l: &Layout, g: u32) -> u64 {
+        allocated_bytes(&self.golden_image(l, g))
     }
 
-    fn clone_create(&self, c: &Clove, g: u32, name: &str, _mount: &Path) -> Result<()> {
-        clonefile(&self.golden_image(c, g), &self.clone_image(c, name))
+    fn clone_create(&self, l: &Layout, g: u32, name: &str, _mount: &Path) -> Result<()> {
+        clonefile(&self.golden_image(l, g), &self.clone_image(l, name))
     }
 
-    fn clone_attach(&self, c: &Clove, name: &str, mount: &Path) -> Result<()> {
-        self.attach(&self.clone_image(c, name), mount)
+    fn clone_attach(&self, l: &Layout, name: &str, mount: &Path) -> Result<()> {
+        self.attach(&self.clone_image(l, name), mount)
     }
 
-    fn clone_detach(&self, _c: &Clove, _name: &str, mount: &Path, force: bool) -> Result<()> {
+    fn clone_detach(&self, _l: &Layout, _name: &str, mount: &Path, force: bool) -> Result<()> {
         detach(mount, force)
     }
 
-    fn clone_delete(&self, _c: &Clove, _name: &str, _mount: &Path) -> Result<()> {
+    fn clone_delete(&self, _l: &Layout, _name: &str, _mount: &Path) -> Result<()> {
         Ok(())
     }
 
-    fn clone_attached(&self, _c: &Clove, _name: &str, mount: &Path) -> bool {
+    fn clone_attached(&self, _l: &Layout, _name: &str, mount: &Path) -> bool {
         is_mounted(mount)
     }
 
-    fn clone_bytes(&self, c: &Clove, name: &str, _mount: &Path) -> (u64, u64) {
-        let image = self.clone_image(c, name);
+    fn clone_bytes(&self, l: &Layout, name: &str, _mount: &Path) -> (u64, u64) {
+        let image = self.clone_image(l, name);
         (allocated_bytes(&image), private_bytes(&image))
     }
 
-    fn checkpoint_create(&self, c: &Clove, name: &str, mount: &Path, id: &str) -> Result<()> {
-        let live = self.settled_clone_image(c, name, mount)?;
-        clonefile(&live, &self.checkpoint_image(c, name, id))
+    fn checkpoint_create(&self, l: &Layout, name: &str, mount: &Path, id: &str) -> Result<()> {
+        let live = self.settled_clone_image(l, name, mount)?;
+        clonefile(&live, &self.checkpoint_image(l, name, id))
     }
 
     // One image per clone: swap the image file while it is detached. The old
     // one stays aside until the checkpoint's copy is mounted, then goes.
-    fn checkpoint_restore(&self, c: &Clove, name: &str, mount: &Path, id: &str, force: bool) -> Result<()> {
-        let (live, saved) = (self.clone_image(c, name), self.checkpoint_image(c, name, id));
+    fn checkpoint_restore(&self, l: &Layout, name: &str, mount: &Path, id: &str, force: bool) -> Result<()> {
+        let (live, saved) = (self.clone_image(l, name), self.checkpoint_image(l, name, id));
         if !saved.is_file() {
             bail!("checkpoint {id} has no image at {}", saved.display());
         }
@@ -202,72 +202,79 @@ impl Store for Image {
         Ok(())
     }
 
-    fn checkpoint_rename(&self, _c: &Clove, _name: &str, _from: &str, _to: &str) -> Result<()> {
+    fn checkpoint_rename(&self, _l: &Layout, _name: &str, _from: &str, _to: &str) -> Result<()> {
         Ok(())
     }
 
-    fn checkpoint_delete(&self, _c: &Clove, _name: &str, _id: &str) -> Result<()> {
+    fn checkpoint_delete(&self, _l: &Layout, _name: &str, _id: &str) -> Result<()> {
         Ok(())
     }
 
-    fn checkpoint_bytes(&self, c: &Clove, name: &str, id: &str) -> u64 {
-        private_bytes(&self.checkpoint_image(c, name, id))
+    fn checkpoint_bytes(&self, l: &Layout, name: &str, id: &str) -> u64 {
+        private_bytes(&self.checkpoint_image(l, name, id))
     }
 
-    fn clone_fork(&self, c: &Clove, from: &str, from_mount: &Path, to: &str, _to_mount: &Path) -> Result<()> {
-        let live = self.settled_clone_image(c, from, from_mount)?;
-        clonefile(&live, &self.clone_image(c, to))
+    fn clone_fork(
+        &self,
+        l: &Layout,
+        from: &str,
+        from_mount: &Path,
+        to: &str,
+        _to_mount: &Path,
+    ) -> Result<()> {
+        let live = self.settled_clone_image(l, from, from_mount)?;
+        clonefile(&live, &self.clone_image(l, to))
     }
 
-    fn spare_create(&self, c: &Clove, g: u32) -> Result<bool> {
-        std::fs::create_dir_all(c.spare_dir())?;
-        clonefile(&self.golden_image(c, g), &self.spare_image(c))?;
+    fn spare_create(&self, l: &Layout, g: u32) -> Result<bool> {
+        std::fs::create_dir_all(l.spare_dir())?;
+        clonefile(&self.golden_image(l, g), &self.spare_image(l))?;
         Ok(true)
     }
 
-    fn spare_attach(&self, c: &Clove) -> Result<()> {
-        self.attach(&self.spare_image(c), &c.spare_mount())
+    fn spare_attach(&self, l: &Layout) -> Result<()> {
+        self.attach(&self.spare_image(l), &l.spare_mount())
     }
 
-    fn spare_attached(&self, c: &Clove) -> bool {
-        is_mounted(&c.spare_mount()) && self.spare_image(c).is_file()
+    fn spare_attached(&self, l: &Layout) -> bool {
+        is_mounted(&l.spare_mount()) && self.spare_image(l).is_file()
     }
 
     // APFS lets a mounted volume's mount point be renamed, and the mount
     // table follows: the clone is mounted at its path without a new mount.
-    fn spare_claim(&self, c: &Clove, name: &str, mount: &Path) -> Result<()> {
-        let (image, to) = (self.spare_image(c), self.clone_image(c, name));
+    fn spare_claim(&self, l: &Layout, name: &str, mount: &Path) -> Result<()> {
+        let (image, to) = (self.spare_image(l), self.clone_image(l, name));
         if let Some(parent) = mount.parent() {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::rename(&image, &to).with_context(|| format!("move {}", image.display()))?;
-        let moved = std::fs::rename(c.spare_mount(), mount)
+        let moved = std::fs::rename(l.spare_mount(), mount)
             .with_context(|| format!("move the spare's mount point to {}", mount.display()));
         if moved.is_ok() && is_mounted(mount) {
             return Ok(());
         }
         if moved.is_ok() {
-            let _ = std::fs::rename(mount, c.spare_mount());
+            let _ = std::fs::rename(mount, l.spare_mount());
         }
         let _ = std::fs::rename(&to, &image);
         moved?;
         bail!("the mount did not follow its renamed mount point")
     }
 
-    fn spare_discard(&self, c: &Clove) -> Result<()> {
-        detach(&c.spare_mount(), true)?;
-        let _ = std::fs::remove_dir(c.spare_mount());
-        match std::fs::remove_file(self.spare_image(c)) {
+    fn spare_discard(&self, l: &Layout) -> Result<()> {
+        detach(&l.spare_mount(), true)?;
+        let _ = std::fs::remove_dir(l.spare_mount());
+        match std::fs::remove_file(self.spare_image(l)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
         }
     }
 
-    fn unmount_volume(&self, _c: &Clove, _force: bool) -> Result<bool> {
+    fn unmount_volume(&self, _l: &Layout, _force: bool) -> Result<bool> {
         Ok(false)
     }
 
-    fn deinit(&self, _c: &Clove) -> Result<()> {
+    fn deinit(&self, _l: &Layout) -> Result<()> {
         Ok(())
     }
 }

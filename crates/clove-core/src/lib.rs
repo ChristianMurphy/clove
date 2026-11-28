@@ -21,6 +21,7 @@ pub mod error;
 pub mod events;
 pub mod git;
 pub mod history;
+mod layout;
 pub mod lineage;
 pub mod memo;
 pub mod names;

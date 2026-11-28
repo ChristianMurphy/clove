@@ -149,7 +149,7 @@ impl Clove {
             bail!("`{name}` has no checkpoint `{id}` (`clove checkpoints {name}`)");
         }
         let _lock = self.lock()?;
-        self.store()?.checkpoint_delete(self, name, id)?;
+        self.store()?.checkpoint_delete(&self.layout(), name, id)?;
         std::fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()))?;
         self.delete_checkpoint_ref(name, id);
         Ok(())
@@ -185,7 +185,7 @@ impl Clove {
             bail!("a git command is running in `{name}` (index.lock); try again when it's done");
         }
         // Before saving anything: a busy clone would fail the unmount anyway.
-        if !opts.force && store.clone_attached(self, name, &meta.mount) {
+        if !opts.force && store.clone_attached(&self.layout(), name, &meta.mount) {
             stop_daemons(&meta.path, &meta.mount);
             let who = crate::backend::users(&meta.mount);
             if !who.is_empty() {
@@ -199,7 +199,7 @@ impl Clove {
         }
         stop_daemons(&meta.path, &meta.mount);
         let restored = timed(r, &mut timings, "restore image", || {
-            store.checkpoint_restore(self, name, &meta.mount, &target.id, opts.force)
+            store.checkpoint_restore(&self.layout(), name, &meta.mount, &target.id, opts.force)
         });
         if let Err(e) = restored {
             if save {
@@ -210,7 +210,7 @@ impl Clove {
         let branch_moved = timed(r, &mut timings, "restore git", || self.restore_git(name, &target))?;
         if save {
             let _ = self.forget_checkpoint(name, BEFORE_REWIND);
-            store.checkpoint_rename(self, name, SAVING, BEFORE_REWIND)?;
+            store.checkpoint_rename(&self.layout(), name, SAVING, BEFORE_REWIND)?;
             let (from, to) = (
                 self.checkpoint_dir(name, SAVING),
                 self.checkpoint_dir(name, BEFORE_REWIND),
@@ -312,8 +312,8 @@ impl Clove {
         }
 
         let undo = |p: &Plan| {
-            let _ = store.clone_detach(self, &p.name, &p.mount, true);
-            let _ = store.clone_delete(self, &p.name, &p.mount);
+            let _ = store.clone_detach(&self.layout(), &p.name, &p.mount, true);
+            let _ = store.clone_delete(&self.layout(), &p.name, &p.mount);
             let _ = drop_admin_registration(&self.clone_admin(&p.name), &p.wt);
             let _ = std::fs::remove_dir(&p.mount);
             let _ = std::fs::remove_dir_all(self.clone_dir(&p.name));
@@ -337,7 +337,7 @@ impl Clove {
             timed(r, &mut timings, "copy image", || {
                 for p in &plans {
                     creating.push(self.reserve_clone(&p.name, None)?);
-                    store.clone_fork(self, from, &src.mount, &p.name, &p.mount)?;
+                    store.clone_fork(&self.layout(), from, &src.mount, &p.name, &p.mount)?;
                 }
                 Ok(())
             })
@@ -355,7 +355,7 @@ impl Clove {
             std::thread::scope(|s| {
                 let handles: Vec<_> = plans
                     .iter()
-                    .map(|p| s.spawn(|| store.clone_attach(self, &p.name, &p.mount)))
+                    .map(|p| s.spawn(|| store.clone_attach(&self.layout(), &p.name, &p.mount)))
                     .collect();
                 handles
                     .into_iter()
@@ -506,7 +506,7 @@ impl Clove {
                 None => Some(head_file.trim().to_string()).filter(|h| !h.is_empty()),
             };
             timed(r, timings, "freeze image", || {
-                store.checkpoint_create(self, name, &meta.mount, id)
+                store.checkpoint_create(&self.layout(), name, &meta.mount, id)
             })?;
             let cp = CheckpointMeta {
                 id: id.to_string(),
@@ -527,7 +527,7 @@ impl Clove {
             Ok(cp)
         })();
         if made.is_err() {
-            let _ = store.checkpoint_delete(self, name, id);
+            let _ = store.checkpoint_delete(&self.layout(), name, id);
             let _ = std::fs::remove_dir_all(&dir);
         }
         made
@@ -587,7 +587,7 @@ impl Clove {
     fn checkpoint_info(&self, meta: CheckpointMeta) -> CheckpointInfo {
         let own_bytes = self
             .store()
-            .map_or(0, |s| s.checkpoint_bytes(self, &meta.clone, &meta.id));
+            .map_or(0, |s| s.checkpoint_bytes(&self.layout(), &meta.clone, &meta.id));
         CheckpointInfo { meta, own_bytes }
     }
 
@@ -607,7 +607,7 @@ impl Clove {
         if !dir.exists() {
             return Ok(());
         }
-        self.store()?.checkpoint_delete(self, name, id)?;
+        self.store()?.checkpoint_delete(&self.layout(), name, id)?;
         std::fs::remove_dir_all(&dir)?;
         self.delete_checkpoint_ref(name, id);
         Ok(())
@@ -628,7 +628,7 @@ impl Clove {
     /// moved with it) name it, their storage and refs follow. Best effort.
     pub(crate) fn checkpoints_follow(&self, from: &str, to: &str) {
         if let Ok(s) = self.store() {
-            let _ = s.checkpoints_follow(self, from, to);
+            let _ = s.checkpoints_follow(&self.layout(), from, to);
         }
         for mut m in self.checkpoint_metas(to) {
             let id = m.id.clone();

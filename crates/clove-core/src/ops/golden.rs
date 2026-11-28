@@ -6,13 +6,13 @@ use super::setup::step_hash;
 use crate::backend::{self, Backend, Store};
 use crate::events::{Event, Reporter, Timing, timed};
 use crate::git;
+use crate::layout::Layout;
 use crate::repo::{Clove, GoldenMeta, RepoRecord, write_json};
 use crate::steps::{StepRun, run_step};
 use crate::util::{FileLock, now_unix};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 
 #[derive(Debug, Clone, Default)]
 pub struct RefreshOptions {
@@ -21,16 +21,16 @@ pub struct RefreshOptions {
 }
 
 /// Unmounts the golden image when an operation bails halfway.
-struct GoldenGuard<'a> {
-    clove: &'a Clove,
+struct GoldenGuard {
+    layout: Layout,
     store: &'static dyn Store,
     armed: bool,
 }
 
-impl Drop for GoldenGuard<'_> {
+impl Drop for GoldenGuard {
     fn drop(&mut self) {
         if self.armed {
-            self.store.golden_abort(self.clove);
+            self.store.golden_abort(&self.layout);
         }
     }
 }
@@ -75,7 +75,7 @@ impl Clove {
         // Time Machine would back up every image; they are caches. tmutil can
         // take 10s+, so don't hold init (and its progress UI) on it.
         #[cfg(target_os = "macos")]
-        if let Ok(mut child) = Command::new("tmutil")
+        if let Ok(mut child) = std::process::Command::new("tmutil")
             .arg("addexclusion")
             .arg(&self.state)
             .stdout(std::process::Stdio::null())
@@ -89,16 +89,18 @@ impl Clove {
         let gen_dir = self.golden_gen_dir(generation);
         let _ = std::fs::remove_dir_all(self.golden_dir());
         std::fs::create_dir_all(&gen_dir)?;
-        store.golden_reset(self)?;
+        store.golden_reset(&self.layout())?;
 
         timed(r, &mut timings, "create image", || {
-            store.golden_create(self, generation)
+            store.golden_create(&self.layout(), generation)
         })?;
-        timed(r, &mut timings, "mount", || store.golden_attach(self, generation))?;
+        timed(r, &mut timings, "mount", || {
+            store.golden_attach(&self.layout(), generation)
+        })?;
         // After attach: on Linux, udisks decides where the volume mounts.
-        let mount = store.golden_mount(self);
+        let mount = store.golden_mount(&self.layout());
         let mut guard = GoldenGuard {
-            clove: self,
+            layout: self.layout(),
             store,
             armed: true,
         };
@@ -174,17 +176,19 @@ impl Clove {
         std::fs::create_dir_all(&next_dir)?;
         let mut timings = vec![];
         let store = record.backend.store()?;
-        let mount = store.golden_mount(self);
+        let mount = store.golden_mount(&self.layout());
         let wt = mount.join(&self.name);
-        store.golden_reset(self)?;
+        store.golden_reset(&self.layout())?;
 
         let result = (|| -> Result<GoldenMeta> {
             timed(r, &mut timings, "clone golden", || {
-                store.golden_derive(self, cur, next)
+                store.golden_derive(&self.layout(), cur, next)
             })?;
-            timed(r, &mut timings, "mount", || store.golden_attach(self, next))?;
+            timed(r, &mut timings, "mount", || {
+                store.golden_attach(&self.layout(), next)
+            })?;
             let mut guard = GoldenGuard {
-                clove: self,
+                layout: self.layout(),
                 store,
                 armed: true,
             };
@@ -212,7 +216,7 @@ impl Clove {
                 Ok(GoldenMeta { timings, ..meta })
             }
             Err(e) => {
-                let _ = store.golden_drop(self, next);
+                let _ = store.golden_drop(&self.layout(), next);
                 let _ = std::fs::remove_dir_all(&next_dir);
                 let _ = self.restore_golden_admin(&record.golden_admin, &wt, &cur_dir);
                 Err(e)
@@ -222,7 +226,7 @@ impl Clove {
 
     /// Unmounts (or seals) the golden volume, stopping daemons the warm steps left behind.
     fn unmount_golden(&self, r: &dyn Reporter, store: &dyn Store, generation: u32) -> Result<()> {
-        let mount = store.golden_mount(self);
+        let mount = store.golden_mount(&self.layout());
         // Name them before stopping them: `java` alone says little.
         let names: Vec<String> = backend::users(&mount).iter().map(backend::describe).collect();
         let stopped = backend::stop_users(&mount, std::time::Duration::from_secs(10));
@@ -236,7 +240,7 @@ impl Clove {
                 ),
             });
         }
-        store.golden_seal(self, generation)
+        store.golden_seal(&self.layout(), generation)
     }
 
     fn prune_generations(&self, store: &dyn Store, keep: u32) {
@@ -245,7 +249,7 @@ impl Clove {
                 let n = e.file_name().to_string_lossy().to_string();
                 if n.starts_with("gen-") && n != format!("gen-{keep}") {
                     if let Ok(g) = n[4..].parse::<u32>() {
-                        let _ = store.golden_drop(self, g);
+                        let _ = store.golden_drop(&self.layout(), g);
                     }
                     let _ = std::fs::remove_dir_all(e.path());
                 }
@@ -411,11 +415,11 @@ impl Clove {
             if backend::is_mounted(&self.spare_mount()) {
                 bail!("a spare clone is being made; try again in a few seconds");
             }
-            store.golden_reset(self)?;
+            store.golden_reset(&self.layout())?;
             if let Some(rec) = self.record()? {
                 let _ = std::fs::remove_dir_all(self.admin_dir(&rec.golden_admin));
             }
-            store.deinit(self)?;
+            store.deinit(&self.layout())?;
             std::fs::remove_dir_all(&self.state)?;
             // The clones folder clove made; only removed when empty.
             let _ = std::fs::remove_dir(&self.config.clone_root);

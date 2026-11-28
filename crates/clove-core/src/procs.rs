@@ -79,7 +79,7 @@ impl Clove {
             let Some(meta) = self.clone_meta(&n)? else {
                 bail!("no clone named `{n}`");
             };
-            if store.clone_attached(self, &n, &meta.mount) {
+            if store.clone_attached(&self.layout(), &n, &meta.mount) {
                 mounts.push((n.clone(), meta.mount));
             }
             out.insert(n, vec![]);

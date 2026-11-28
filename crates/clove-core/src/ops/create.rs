@@ -92,8 +92,8 @@ impl Clove {
         let mut timings = vec![];
         let store = record.backend.store()?;
         let cleanup = |e: anyhow::Error| -> anyhow::Error {
-            let _ = store.clone_detach(self, &name, &mount, true);
-            let _ = store.clone_delete(self, &name, &mount);
+            let _ = store.clone_detach(&self.layout(), &name, &mount, true);
+            let _ = store.clone_delete(&self.layout(), &name, &mount);
             let _ = drop_admin_registration(&self.admin_dir(&admin), &wt);
             let _ = std::fs::remove_dir(&mount);
             let _ = std::fs::remove_dir_all(&dir);
@@ -130,7 +130,7 @@ impl Clove {
                 });
             } else {
                 timed(r, &mut timings, "clone image", || {
-                    store.clone_create(self, generation, &name, &mount)
+                    store.clone_create(&self.layout(), generation, &name, &mount)
                 })
                 .inspect_err(|_| {
                     // A failed create can leave someone else's subvolume at the mount path.
@@ -157,7 +157,9 @@ impl Clove {
             let a = if claimed {
                 Ok(())
             } else {
-                timed(r, &mut t, "mount", || store.clone_attach(self, &name, &mount))
+                timed(r, &mut t, "mount", || {
+                    store.clone_attach(&self.layout(), &name, &mount)
+                })
             };
             (fetch.join().unwrap_or_default(), a.map(|_| t))
         });

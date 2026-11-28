@@ -84,7 +84,7 @@ impl Clove {
         let store = self.record().ok().flatten().and_then(|r| r.backend.store().ok());
         let mounted = names
             .iter()
-            .filter(|n| store.is_some_and(|s| s.clone_attached(self, n, &self.clone_mount(n))))
+            .filter(|n| store.is_some_and(|s| s.clone_attached(&self.layout(), n, &self.clone_mount(n))))
             .count();
         let fresh = self.freshness().ok().flatten();
         RepoSummary {
@@ -221,7 +221,7 @@ impl Clove {
     fn info_with(&self, name: &str, status: bool, saved_ok: bool) -> Result<CloneInfo> {
         let meta = self.clone_meta(name)?.ok_or_else(|| self.no_clone(name))?;
         let store = self.require_record()?.backend.store()?;
-        let mounted = store.clone_attached(self, name, &meta.mount);
+        let mounted = store.clone_attached(&self.layout(), name, &meta.mount);
         let head_file = std::fs::read_to_string(self.clone_admin(name).join("HEAD")).unwrap_or_default();
         let head_file = head_file.trim();
         let (branch, head) = match head_file.strip_prefix("ref: refs/heads/") {
@@ -284,14 +284,13 @@ impl Clove {
         }
         let key = format!("clone-bytes:{}:{name}", self.root.display());
         let (image_bytes, own_bytes) = if crate::memo::serving_saved() {
-            // Measured in the background, where `self` can't go.
-            let (root, owned, mount) = (self.root.clone(), name.to_string(), meta.mount.clone());
+            let (layout, owned, mount) = (self.layout(), name.to_string(), meta.mount.clone());
             crate::memo::get_aged_saved(&key, &self.clone_dir(name), crate::memo::SIZE_TTL, move || {
-                Clove::open(&root).map_or((0, 0), |c| store.clone_bytes(&c, &owned, &mount))
+                store.clone_bytes(&layout, &owned, &mount)
             })
         } else {
             crate::memo::get_aged(&key, crate::memo::SIZE_TTL, || {
-                store.clone_bytes(self, name, &meta.mount)
+                store.clone_bytes(&self.layout(), name, &meta.mount)
             })
         };
         let issue = self.clone_issue(name, &meta.path, mounted);
@@ -476,7 +475,7 @@ impl Clove {
                         crate::memo::get_aged(
                             &format!("golden-bytes:{}:{}", self.root.display(), meta.generation),
                             crate::memo::SIZE_TTL,
-                            || s.golden_bytes(self, meta.generation),
+                            || s.golden_bytes(&self.layout(), meta.generation),
                         )
                     });
                 Some(GoldenStatus {

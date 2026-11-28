@@ -25,7 +25,7 @@ impl Clove {
     /// the new one is on the clone's branch, or when detached the commit it was
     /// made at, with the index read from it, so any difference shows as a change.
     fn relink_clone(&self, name: &str, meta: &CloneMeta) -> Result<()> {
-        if !self.store()?.clone_attached(self, name, &meta.mount) {
+        if !self.store()?.clone_attached(&self.layout(), name, &meta.mount) {
             self.mount(name)?;
         }
         let admin = self.clone_admin(name);
@@ -78,8 +78,8 @@ impl Clove {
                 if !live(&n) {
                     actions.push(format!("remove half-created clone {n}"));
                     if apply {
-                        let _ = store.clone_detach(self, &n, &self.clone_mount(&n), true);
-                        let _ = store.clone_delete(self, &n, &self.clone_mount(&n));
+                        let _ = store.clone_detach(&self.layout(), &n, &self.clone_mount(&n), true);
+                        let _ = store.clone_delete(&self.layout(), &n, &self.clone_mount(&n));
                         std::fs::remove_dir_all(e.path())?;
                     }
                 }
@@ -102,7 +102,7 @@ impl Clove {
             let Ok(Some(meta)) = self.clone_meta(n) else {
                 continue;
             };
-            let mounted = store.clone_attached(self, n, &meta.mount);
+            let mounted = store.clone_attached(&self.layout(), n, &meta.mount);
             if let Some(issue) = self.clone_issue(n, &meta.path, mounted) {
                 // A mounted worktree with nothing in it has nothing to lose.
                 // Anything else may hold work, and goes only as `rm` would let it.
@@ -123,10 +123,10 @@ impl Clove {
                     actions.push(format!("kept clone {n}: {e:#}"));
                     continue;
                 }
-                let _ = store.clone_detach(self, n, &meta.mount, true);
+                let _ = store.clone_detach(&self.layout(), n, &meta.mount, true);
                 let _ = std::fs::remove_dir_all(self.clone_admin(n));
                 self.forget_checkpoints(n);
-                let _ = store.clone_delete(self, n, &meta.mount);
+                let _ = store.clone_delete(&self.layout(), n, &meta.mount);
                 let _ = std::fs::remove_dir_all(self.clone_dir(n));
                 let _ = std::fs::remove_dir(&meta.mount);
             }
@@ -168,7 +168,8 @@ impl Clove {
                 continue;
             };
             let known = live(&clone);
-            if ppid != 1 || (known && store.clone_attached(self, &clone, &self.clone_mount(&clone))) {
+            if ppid != 1 || (known && store.clone_attached(&self.layout(), &clone, &self.clone_mount(&clone)))
+            {
                 continue;
             }
             let what = exe
@@ -197,12 +198,12 @@ impl Clove {
             }
             _ => {}
         }
-        if store.golden_stuck(self)
+        if store.golden_stuck(&self.layout())
             && let Ok(lock) = FileLock::try_acquire(&self.state.join("refresh.lock"))
         {
             actions.push("unmount golden image left mounted by an interrupted refresh".into());
             if apply {
-                store.golden_reset(self)?;
+                store.golden_reset(&self.layout())?;
             }
             drop(lock);
         }
@@ -215,7 +216,7 @@ impl Clove {
                     actions.push(format!("remove old golden {n}"));
                     if apply {
                         if let Ok(g) = n[4..].parse::<u32>() {
-                            store.golden_drop(self, g)?;
+                            store.golden_drop(&self.layout(), g)?;
                         }
                         std::fs::remove_dir_all(e.path())?;
                     }
