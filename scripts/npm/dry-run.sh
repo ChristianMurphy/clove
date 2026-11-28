@@ -36,7 +36,7 @@ echo "== installed"
 got="$(prefix/bin/clove --version)"
 echo "clove --version: $got"
 [[ "$got" == *"$v"* ]] || { echo "expected $v" >&2; exit 1; }
-installed="prefix/lib/node_modules/@pierre-borckmans/clove-$native/bin/clove"
+installed="prefix/lib/node_modules/@pborck/clove-$native/bin/clove"
 tar -xzOf "assets/clove-$tag-$target.tar.gz" "clove-$tag-$target/clove" | cmp - "$installed"
 echo "binary identical to the release tarball's"
 if [[ "$native" == darwin-* ]]; then
@@ -45,7 +45,7 @@ if [[ "$native" == darwin-* ]]; then
 fi
 
 echo "== launcher without its platform package"
-rm -rf "prefix/lib/node_modules/@pierre-borckmans/clove-$native"
+rm -rf "prefix/lib/node_modules/@pborck/clove-$native"
 if prefix/bin/clove --version 2>err.txt; then
   echo "expected a failure" >&2
   exit 1

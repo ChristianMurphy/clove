@@ -66,7 +66,7 @@ for (const { target, os, cpu } of targets) {
   fs.copyFileSync(path.join(root, "LICENSE"), path.join(dir, "LICENSE"));
   write(path.join(dir, "package.json"), {
     name: `${scope}/${pkg}`,
-    description: `The clove CLI for ${os} ${cpu}. Install @pierre-borckmans/clove instead.`,
+    description: `The clove CLI for ${os} ${cpu}. Install @pborck/clove instead.`,
     ...common,
     os: [os],
     cpu: [cpu],

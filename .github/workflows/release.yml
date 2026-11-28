@@ -1,7 +1,7 @@
 name: release
 # Push a tag like v0.2.0: builds the CLI for macOS and Linux, publishes a
 # GitHub release with checksums, and updates the formula in
-# pierre-borckmans/homebrew-tap and, once NPM_TOKEN is set, the npm
+# pierre-borckmans/homebrew-tap and, once NPM_PUBLISH is set, the npm
 # packages. The tag sets the version: every build stamps it into Cargo.toml
 # first (scripts/ci/set-version.sh), so a release needs no version bump on main.
 #
@@ -26,12 +26,10 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       on: ${{ steps.check.outputs.on }}
-      npm: ${{ steps.check.outputs.npm }}
     steps:
       - id: check
         run: |
           echo "on=${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_API_KEY != '' }}" >> "$GITHUB_OUTPUT"
-          echo "npm=${{ secrets.NPM_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: signing
@@ -311,9 +309,11 @@ jobs:
 
   npm:
     # Packs the released tarballs, so the macOS binaries keep their signature.
-    # Skipped until the NPM_TOKEN secret exists.
-    needs: [signing, release]
-    if: needs.signing.outputs.npm == 'true'
+    # Publishes through npm trusted publishing (OIDC, no token). Off until the
+    # NPM_PUBLISH repo variable is "true", since trusted publishing only works
+    # for packages that already exist (see RELEASING.md).
+    needs: [release]
+    if: vars.NPM_PUBLISH == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -323,7 +323,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@11.6.2
       - name: Assemble the packages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -332,8 +332,6 @@ jobs:
             -p 'clove-v*.tar.gz' -p checksums.txt
           node scripts/npm/assemble.mjs "$GITHUB_REF_NAME" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/npm"
       - name: Publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           v="${GITHUB_REF_NAME#v}"
           tag=latest

@@ -18,7 +18,7 @@ try {
 } catch {
   console.error(
     `clove: ${pkg} is not installed. npm skips it when optional dependencies are\n` +
-      `omitted (--omit=optional), or on Linux without glibc. Reinstall @pierre-borckmans/clove.`,
+      `omitted (--omit=optional), or on Linux without glibc. Reinstall @pborck/clove.`,
   );
   process.exit(1);
 }

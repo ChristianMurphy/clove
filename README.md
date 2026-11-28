@@ -54,7 +54,7 @@ chmod +x clove-app-v<version>-x86_64.AppImage         # anywhere else; needs lib
 
 Without Homebrew:
 
-- **npm:** `npm i -g @pierre-borckmans/clove`, or `npx @pierre-borckmans/clove`. Same binaries as the releases; `clove upgrade` only handles Homebrew, so upgrade with npm.
+- **npm:** `npm i -g @pborck/clove`, or `npx @pborck/clove`. Same binaries as the releases; `clove upgrade` only handles Homebrew, so upgrade with npm.
 - **Prebuilt binaries** for macOS and Linux are on the [releases page](https://github.com/pierre-borckmans/clove/releases). The macOS ones are signed and notarized.
 - **From source:** `cargo install --git https://github.com/pierre-borckmans/clove clove-cli`
 
