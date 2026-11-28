@@ -1,0 +1,33 @@
+name: pr-docs
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+permissions:
+  pull-requests: read
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: feat PRs update the docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.pull_request.title }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          case "$TITLE" in
+            feat:*|feat\(*|feat!:*) ;;
+            *) echo "not a feat: PR"; exit 0 ;;
+          esac
+          case ",$LABELS," in
+            *,no-docs,*) echo "labelled no-docs"; exit 0 ;;
+          esac
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          if grep -qE '^(README\.md|docs/|site/)' <<<"$files"; then
+            echo "docs updated:"
+            grep -E '^(README\.md|docs/|site/)' <<<"$files"
+            exit 0
+          fi
+          echo "::error::A feat: PR must update README.md, docs/ or site/ (see AGENTS.md), or carry the no-docs label."
+          exit 1
