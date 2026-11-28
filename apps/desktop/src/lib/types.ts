@@ -92,6 +92,40 @@ export type CloneInfo = {
   checkpoints?: number;
 };
 
+/** A process using a clone (`clove_core::CloneProcess`). */
+export type CloneProcess = {
+  pid: number;
+  ppid: number;
+  /** Program name: `zsh`, `node`, `claude`. */
+  command: string;
+  /** What it is in words: `git fsmonitor`, else the command. */
+  label: string;
+  /** Command line, home as `~`; empty for another user's process. */
+  args: string;
+  /** The app it runs under: `Ghostty`, `Visual Studio Code`, `Rex`. Null: none (a daemon). */
+  app: string | null;
+  /** A tool between it and the app: `claude`, `tmux`, `ssh`. */
+  via: string | null;
+  /** TCP ports it listens on. */
+  ports: number[];
+  age_secs: number | null;
+  /** Why clove won't stop it (clove itself, another user's); null: it may. */
+  keep: string | null;
+};
+
+/** Processes by clone name; an unmounted clone has none. */
+export type CloneProcesses = Record<string, CloneProcess[]>;
+
+/** What stopping processes did (`clove_core::Stopped`). */
+export type Stopped = {
+  stopped: number[];
+  /** Still running after 3s (only without kill). */
+  running: number[];
+  refused: { pid: number; reason: string }[];
+  /** Clones that waited for these to exit, removed now. */
+  removed: string[];
+};
+
 /** A frozen copy of a clone (`clove_core::CheckpointInfo`). */
 export type Checkpoint = {
   id: string;

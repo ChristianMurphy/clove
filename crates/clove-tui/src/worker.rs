@@ -165,6 +165,17 @@ pub fn load_checkpoints(tx: Sender<Msg>, root: PathBuf, name: String) {
     });
 }
 
+/// The processes using each mounted clone of the repo: one scan for all.
+pub fn load_procs(tx: Sender<Msg>, root: PathBuf) {
+    std::thread::spawn(move || {
+        let result = guarded(|| {
+            let c = Clove::open(&root).map_err(|e| format!("{e:#}"))?;
+            c.processes(&[]).map_err(|e| format!("{e:#}"))
+        });
+        let _ = tx.send(Msg::Procs { root, result });
+    });
+}
+
 /// The processes a "volume is busy" refusal names (`backend::busy_error`).
 pub fn busy_users(err: &str) -> Option<Vec<String>> {
     let rest = &err[err.find("the volume is busy: ")? + "the volume is busy: ".len()..];
@@ -350,6 +361,10 @@ fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Res
             };
             c.rewind(&name, &opts, r).map(Outcome::Rewound).map_err(e)
         }
+        Task::StopProcs { name, pids, kill } => c
+            .stop_processes(&name, pids.as_deref(), kill)
+            .map(Outcome::Stopped)
+            .map_err(e),
         Task::Fork { from, name } => {
             let opts = clove_core::ForkOptions {
                 names: vec![name],

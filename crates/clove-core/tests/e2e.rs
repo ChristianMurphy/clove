@@ -246,6 +246,43 @@ fn full_lifecycle() {
     let clone_ms = a.timings.iter().find(|t| t.step == "clone image").unwrap().ms;
     assert!(clone_ms < 1000.0, "clone image took {clone_ms}ms");
 
+    // ps: a process inside the clone shows up, with no app over it; stop ends it
+    let mut held = Command::new("/bin/sleep")
+        .arg("60")
+        .current_dir(&a.path)
+        .spawn()
+        .unwrap();
+    let pid = held.id() as i32;
+    let reaper = std::thread::spawn(move || held.wait());
+    let mut outside = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+    let procs = c.processes(&[]).unwrap();
+    let sleep = procs["feat-a"]
+        .iter()
+        .find(|p| p.pid == pid)
+        .expect("sleep listed");
+    assert_eq!(sleep.command, "sleep");
+    assert_eq!(sleep.args, "sleep 60");
+    assert_eq!(sleep.keep, None);
+    assert!(sleep.age_secs.is_some());
+    let stopped = c
+        .stop_processes("feat-a", Some(&[pid, outside.id() as i32]), false)
+        .unwrap();
+    assert_eq!(stopped.stopped, vec![pid]);
+    // Not using the clone: never signalled.
+    assert_eq!(stopped.refused.len(), 1);
+    assert!(
+        outside.try_wait().unwrap().is_none(),
+        "the other sleep still runs"
+    );
+    let _ = outside.kill();
+    let _ = outside.wait();
+    let _ = reaper.join();
+    assert!(
+        c.processes(&["feat-a".into()]).unwrap()["feat-a"]
+            .iter()
+            .all(|p| p.pid != pid)
+    );
+
     // a commit in the clone is visible from the main checkout
     std::fs::write(a.path.join("app.txt"), "changed\n").unwrap();
     sh(&a.path, "git commit -qam change");

@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
   Check,
@@ -54,15 +55,17 @@ import {
   useClones,
   useMountToggle,
   usePrCheck,
+  useProcesses,
   usePrs,
   useRepoConfig,
   useRepoList,
 } from "@/lib/queries";
-import type { CloneInfo, MergeCheck } from "@/lib/types";
+import type { CloneInfo, CloneProcess, MergeCheck } from "@/lib/types";
 import { setBulbs, setUi, useUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { Empty } from "./empty";
 import { PointerMenu } from "./pointer-menu";
+import { holders, InUse } from "./processes";
 import { Shortcut } from "./shortcut";
 import { StatusDot } from "./status-dot";
 
@@ -97,6 +100,7 @@ export function CloneList({
   const openDiff = useOpenDiff(root);
   const { data: prs } = usePrs(root);
   usePrCheck(root);
+  const { data: procs } = useProcesses(root);
 
   const { openBulbs, closedBulbs } = useUi();
   const openList = openBulbs[root];
@@ -341,6 +345,7 @@ export function CloneList({
               busy={removing.has(c.name)}
               stale={goldenGeneration !== null && c.golden_generation < goldenGeneration}
               check={prs?.get(c.name)}
+              procs={procs?.[c.name]}
               onPick={(range) => (range ? pickRange(i) : togglePick(i))}
               onSelect={(e) => {
                 if (e.metaKey || e.ctrlKey) togglePick(i);
@@ -471,6 +476,7 @@ function CloneRow({
   busy,
   stale,
   check,
+  procs,
   onPick,
   onSelect,
 }: {
@@ -488,6 +494,8 @@ function CloneRow({
   busy: boolean;
   stale: boolean;
   check?: MergeCheck;
+  /** The processes using it, from the last scan. */
+  procs?: CloneProcess[];
   onPick: (range: boolean) => void;
   onSelect: (e: MouseEvent) => void;
 }) {
@@ -578,10 +586,21 @@ function CloneRow({
                 {c.checkpoints}
               </button>
             )}
-            {c.removing_when_free && (
-              <span className="shrink-0 rounded-full bg-foreground/[0.06] px-1.5 text-[11px] leading-[18px] text-muted-foreground">
-                removing when free
-              </span>
+            {c.removing_when_free ? (
+              <button
+                type="button"
+                title={procs?.length ? `Waits for ${holders(procs)} to exit: show them` : "Goes once nothing uses it"}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setUi({ processes: { root, clone: c.name } });
+                }}
+                className="min-w-0 truncate rounded-full bg-foreground/[0.06] px-1.5 text-[11px] leading-[18px] text-muted-foreground hover:bg-foreground/[0.1] hover:text-foreground"
+              >
+                removing when free{procs?.length ? ` · waits on ${holders(procs)}` : ""}
+              </button>
+            ) : (
+              c.mounted && <InUse root={root} name={c.name} procs={procs} />
             )}
             {c.issue && (
               <span className="flex shrink-0 items-center gap-1 rounded-full bg-amber/12 px-1.5 text-[11px] leading-[18px] text-amber">
@@ -885,6 +904,11 @@ export function CloneMenuItems({ clone: c, root }: { clone: CloneInfo; root: str
         )
       )}
       <DropdownMenuSeparator />
+      {c.mounted && (
+        <DropdownMenuItem onSelect={() => setUi({ processes: { root, clone: c.name } })}>
+          <Activity /> Processes…
+        </DropdownMenuItem>
+      )}
       <DropdownMenuItem onSelect={() => void checkpointNow(qc, root, c.name)}>
         <History /> Checkpoint
       </DropdownMenuItem>

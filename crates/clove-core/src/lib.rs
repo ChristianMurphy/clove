@@ -25,6 +25,7 @@ pub mod opencode;
 pub mod ops;
 pub mod patch;
 pub mod preview;
+pub mod procs;
 pub mod prune;
 pub mod rename;
 pub mod repo;
@@ -52,6 +53,7 @@ pub use ops::{
     RepoSummary,
 };
 pub use preview::{InitPreview, PreviewStep};
+pub use procs::{CloneProcess, Stopped};
 pub use prune::{Checks, Cleanup, MergeCheck, Pr, PrState, PrWatch, PruneCache, Verdict, WorktreeCheck};
 pub use rename::{BranchChoice, RenameOptions, RenamePlan, Renamed};
 pub use repo::{CloneInfo, CloneMeta, Clove, GoldenMeta, RepoRecord, known_repos, state_home};

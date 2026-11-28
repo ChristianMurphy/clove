@@ -87,6 +87,9 @@ or to another agent. `clove rm` refuses uncommitted changes; if a process
 still uses the clone it is removed as soon as nothing does. Don't pass
 `--force` unless the user asked to discard changes.
 
+`clove ps <clone>` lists what uses a clone (pid, program, the app it runs
+in, ports). Don't stop processes you didn't start (`--stop`) unless asked.
+
 ## Merged PRs and missing clones
 
 `clove prune` lists clones whose PR merged and removes them on confirmation

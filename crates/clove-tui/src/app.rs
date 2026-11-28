@@ -64,6 +64,10 @@ pub enum Effect {
         root: PathBuf,
         name: String,
     },
+    /// Scan the processes using the repo's mounted clones.
+    LoadProcs {
+        root: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -86,6 +90,11 @@ pub const PENDING_RELOAD_MS: u64 = 500;
 /// service's cache, and GitHub is asked only when no check is five minutes old
 /// (no service running).
 pub const PR_CHECK_MS: u64 = 60 * 1000;
+/// How often the processes using clones are scanned (one lsof, ~130ms on
+/// macOS) while the main view shows and the terminal has focus.
+pub const PROCS_MS: u64 = 10_000;
+/// The same while the processes list is open.
+pub const PROCS_OPEN_MS: u64 = 3000;
 /// How often an open TUI looks for a new clove (the check itself is cached hourly).
 pub const UPGRADE_CHECK_MS: u64 = 60 * 60 * 1000;
 const DOUBLE_CLICK_MS: u64 = 400;
@@ -175,6 +184,13 @@ pub struct App {
     pub upgraded_to: Option<String>,
     /// Fork lineages opened or closed by hand, per repo.
     pub folds: HashMap<PathBuf, Folds>,
+    /// The processes using each mounted clone, per repo, from the last scan.
+    pub procs: HashMap<PathBuf, Procs>,
+    /// When the current repo's processes were last scanned; None: scan now.
+    pub procs_ms: Option<u64>,
+    pub procs_loading: bool,
+    /// The terminal has focus (terminals that don't say count as focused).
+    pub focused: bool,
 }
 
 impl App {
@@ -232,6 +248,10 @@ impl App {
             seen_removal: HashMap::new(),
             settings_height: 10,
             folds: HashMap::new(),
+            procs: HashMap::new(),
+            procs_ms: None,
+            procs_loading: false,
+            focused: true,
         }
     }
 
@@ -414,6 +434,27 @@ impl App {
             && self
                 .loaded_ms
                 .is_none_or(|t| self.now_ms.saturating_sub(t) >= every)
+    }
+
+    /// Time to scan processes again: the main view or the processes list
+    /// shows, the terminal has focus, and a clone is mounted. Paused otherwise.
+    pub fn needs_procs(&self) -> bool {
+        let every = match &self.modal {
+            None => PROCS_MS,
+            Some(Modal::Procs(_)) => PROCS_OPEN_MS,
+            Some(_) => return false,
+        };
+        self.focused
+            && !self.procs_loading
+            && self.current().is_some_and(|d| d.clones.iter().any(|c| c.mounted))
+            && self
+                .procs_ms
+                .is_none_or(|t| self.now_ms.saturating_sub(t) >= every)
+    }
+
+    /// The processes using clone `name` of the current repo, once scanned.
+    pub fn procs_of(&self, name: &str) -> Option<&Vec<clove_core::CloneProcess>> {
+        self.procs.get(&self.repo()?.root)?.get(name)
     }
 
     // ---- branch completion ------------------------------------------------
@@ -827,6 +868,32 @@ impl App {
                 self.pending_select = Some(d.clone.name.clone());
                 Ok(s)
             }
+            Ok(Outcome::Stopped(st)) => {
+                let n = st.stopped.len();
+                let mut s = format!("stopped {n} process{}", if n == 1 { "" } else { "es" });
+                if !st.removed.is_empty() {
+                    s.push_str(&format!("; removed {}", st.removed.join(", ")));
+                }
+                toasts.push((if n > 0 { ToastKind::Ok } else { ToastKind::Info }, s.clone()));
+                if !st.running.is_empty() {
+                    toasts.push((
+                        ToastKind::Warn,
+                        format!(
+                            "{} still running: x on it, then k forces",
+                            st.running
+                                .iter()
+                                .map(|p| format!("pid {p}"))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                    ));
+                }
+                for r in &st.refused {
+                    toasts.push((ToastKind::Info, format!("kept pid {}: {}", r.pid, r.reason)));
+                }
+                self.procs_ms = None;
+                Ok(s)
+            }
             Ok(Outcome::Removed) => {
                 let s = match job.forks().len() {
                     0 => format!("removed {}", job.subject()),
@@ -1190,6 +1257,36 @@ impl App {
                 }
                 vec![]
             }
+            Msg::Procs { root, result } => {
+                self.procs_loading = false;
+                if self.repo().is_some_and(|r| r.root == root) {
+                    self.procs_ms = Some(self.now_ms);
+                }
+                match result {
+                    Ok(p) => {
+                        self.procs.insert(root, p);
+                    }
+                    // Not worth a toast every few seconds; the next scan retries.
+                    Err(_) => {
+                        self.procs.remove(&root);
+                    }
+                }
+                if let Some(Modal::Procs(v)) = &mut self.modal {
+                    let n = self
+                        .procs
+                        .get(
+                            &self
+                                .repos
+                                .get(self.repo_idx)
+                                .map(|r| r.root.clone())
+                                .unwrap_or_default(),
+                        )
+                        .and_then(|p| p.get(&v.name))
+                        .map_or(0, Vec::len);
+                    v.cursor = v.cursor.min(n.saturating_sub(1));
+                }
+                vec![]
+            }
             Msg::Checkpoints { root, name, result } => {
                 if let Some(Modal::Rewind(v)) = &mut self.modal
                     && v.name == name
@@ -1296,6 +1393,14 @@ impl App {
             self.tip_hidden = true;
         }
         match ev {
+            TermEvent::FocusGained => {
+                self.focused = true;
+                vec![]
+            }
+            TermEvent::FocusLost => {
+                self.focused = false;
+                vec![]
+            }
             TermEvent::Key(k) if k.kind != KeyEventKind::Release => self.on_key(k),
             TermEvent::Mouse(m) => self.on_mouse(m),
             TermEvent::Paste(s) => {
@@ -1440,6 +1545,7 @@ impl App {
             KeyCode::Char('r') if ctrl => {
                 // A manual reload asks git again instead of trusting the memo.
                 clove_core::memo::clear();
+                self.procs_ms = None;
                 return vec![Effect::Load, Effect::CheckPrs { force: true }];
             }
             KeyCode::Char('n') | KeyCode::Char('a') => return self.open_new(),
@@ -1458,6 +1564,7 @@ impl App {
             KeyCode::Char('c') if self.selected_clone().is_some() => return self.checkpoint_selected(),
             KeyCode::Char('c') => self.open_adopt(),
             KeyCode::Char('b') => return self.open_rewind(),
+            KeyCode::Char('p') => return self.open_procs(),
             KeyCode::Char('f') => return self.open_fork(),
             KeyCode::Left => self.fork_key(false),
             KeyCode::Right => self.fork_key(true),
@@ -1700,6 +1807,96 @@ impl App {
             return vec![];
         }
         self.spawn(Task::Checkpoint { name: c.name }, After::Nothing)
+    }
+
+    /// `p`: the processes using the selected clone, to stop them.
+    fn open_procs(&mut self) -> Vec<Effect> {
+        let Some(c) = self.selected_clone().cloned() else {
+            return vec![];
+        };
+        if !c.mounted {
+            self.toast(
+                ToastKind::Info,
+                format!("{} is unmounted: nothing runs in it", c.name),
+            );
+            return vec![];
+        }
+        self.modal = Some(Modal::Procs(ProcsView {
+            name: c.name,
+            cursor: 0,
+            confirm: None,
+            focus_cancel: false,
+        }));
+        // Fresh as it opens.
+        self.procs_ms = None;
+        vec![]
+    }
+
+    fn procs_key(&mut self, mut v: ProcsView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
+        let list: Vec<clove_core::CloneProcess> = self.procs_of(&v.name).cloned().unwrap_or_default();
+        if let Some(pids) = v.confirm.clone() {
+            let go = |app: &mut Self, v: ProcsView, kill: bool| {
+                let task = Task::StopProcs {
+                    name: v.name.clone(),
+                    pids: pids.clone(),
+                    kill,
+                };
+                let fx = app.spawn(task, After::Nothing);
+                let back = ProcsView {
+                    confirm: None,
+                    focus_cancel: false,
+                    ..v
+                };
+                (Some(Modal::Procs(back)), fx)
+            };
+            return match k.code {
+                KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('q') => {
+                    v.confirm = None;
+                    (Some(Modal::Procs(v)), vec![])
+                }
+                KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Tab
+                | KeyCode::BackTab
+                | KeyCode::Up
+                | KeyCode::Down => {
+                    v.focus_cancel = !v.focus_cancel;
+                    (Some(Modal::Procs(v)), vec![])
+                }
+                KeyCode::Enter | KeyCode::Char(' ') if v.focus_cancel => {
+                    v.confirm = None;
+                    v.focus_cancel = false;
+                    (Some(Modal::Procs(v)), vec![])
+                }
+                KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Char('y') => go(self, v, false),
+                KeyCode::Char('k') => go(self, v, true),
+                _ => (Some(Modal::Procs(v)), vec![]),
+            };
+        }
+        let n = list.len();
+        match k.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('p') => return (None, vec![]),
+            KeyCode::Up | KeyCode::Char('k') => v.cursor = v.cursor.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => v.cursor = (v.cursor + 1).min(n.saturating_sub(1)),
+            KeyCode::Home => v.cursor = 0,
+            KeyCode::End => v.cursor = n.saturating_sub(1),
+            KeyCode::Char('r') if k.modifiers.contains(KeyModifiers::CONTROL) => self.procs_ms = None,
+            KeyCode::Enter | KeyCode::Char('x') | KeyCode::Delete => {
+                if let Some(p) = list.get(v.cursor) {
+                    match &p.keep {
+                        Some(why) => {
+                            self.toast(ToastKind::Info, format!("clove won't stop {}: {why}", p.label))
+                        }
+                        None => v.confirm = Some(Some(vec![p.pid])),
+                    }
+                }
+            }
+            KeyCode::Char('X') | KeyCode::Char('a') if list.iter().any(|p| p.keep.is_none()) => {
+                v.confirm = Some(None);
+            }
+            _ => {}
+        }
+        (Some(Modal::Procs(v)), vec![])
     }
 
     /// `b`: pick a checkpoint of the selected clone to rewind it to.
@@ -2401,6 +2598,7 @@ impl App {
             Modal::Remove(f) => self.remove_form_key(f, k),
             Modal::Adopt(f) => self.adopt_key(f, k),
             Modal::Rewind(v) => self.rewind_key(v, k),
+            Modal::Procs(v) => self.procs_key(v, k),
             Modal::Fork(f) => self.fork_key_input(f, k),
             Modal::Rename(f) => self.rename_key(f, k),
             Modal::Gc(g) => self.gc_key(g, k),
@@ -3216,6 +3414,7 @@ fn job_title(t: &Task) -> String {
         Task::Rewind { name, .. } => format!("rewind {name}"),
         Task::Fork { from, .. } => format!("fork {from}"),
         Task::Rename { name, .. } => format!("rename {name}"),
+        Task::StopProcs { name, .. } => format!("stop processes in {name}"),
         Task::RemoveWorktree { name, .. } => format!("remove worktree {name}"),
         Task::Adopt { name, .. } => format!("adopt {name}"),
         Task::Mount { name } => format!("mount {name}"),

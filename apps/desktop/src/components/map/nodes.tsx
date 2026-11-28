@@ -18,6 +18,8 @@ export type MapCtx = {
   newest: number;
   current: number | undefined;
   prOf: (clone: string) => Pr | null | undefined;
+  /** How many processes use a clone, from the last scan. */
+  inUse: (clone: string) => number;
   /** The picked clone's name. */
   picked: string | undefined;
   pickedWorktree: string | undefined;

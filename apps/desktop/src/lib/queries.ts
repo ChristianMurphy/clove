@@ -1,11 +1,12 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
+import { useWindowActive } from "@/hooks/use-window-active";
 import { api } from "./api";
 import { listen } from "./bridge";
 import { startOp } from "./ops";
 import { APP_LABELS } from "./prefs";
-import type { AppId, Layer, Removed, RepoRef } from "./types";
+import type { AppId, CloneProcess, Layer, Removed, RepoRef } from "./types";
 import { setUi } from "./ui";
 
 export const keys = {
@@ -22,6 +23,7 @@ export const keys = {
   cleanup: (root: string) => ["cleanup", root] as const,
   diff: (root: string, name: string) => ["diff", root, name] as const,
   checkpoints: (root: string, name: string) => ["checkpoints", root, name] as const,
+  processes: (root: string) => ["processes", root] as const,
   config: (root: string) => ["config", root] as const,
   prs: (root: string) => ["prs", root] as const,
   service: ["service"] as const,
@@ -60,6 +62,69 @@ export function useRepoChanges() {
     });
     return () => void un.then((f) => f());
   }, [qc]);
+}
+
+/**
+ * Process scans. Each is one lsof (~130ms of CPU on macOS, whatever the
+ * number of clones), so they run only while the window is in front: fast
+ * while a list of processes is on screen, slow for the "in use" markers.
+ */
+export const PROCS_FAST_MS = 4000;
+export const PROCS_SLOW_MS = 20_000;
+
+/**
+ * The processes using each clone of `root`. `fast` while a list of them
+ * shows; markers poll slowly. Paused while the window is hidden or in the
+ * background; refetched as it comes back, and after a stop.
+ */
+export function useProcesses(root: string | undefined, fast = false) {
+  const active = useWindowActive();
+  return useQuery({
+    queryKey: keys.processes(root ?? ""),
+    queryFn: () => api.processes(root as string),
+    enabled: !!root,
+    refetchInterval: active ? (fast ? PROCS_FAST_MS : PROCS_SLOW_MS) : false,
+    staleTime: 1000,
+  });
+}
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : w.endsWith("s") ? "es" : "s"}`;
+
+/** Stops processes using a clone and says how it went; `pids` null: all it may. */
+export async function stopProcesses(
+  qc: QueryClient,
+  root: string,
+  name: string,
+  pids: number[] | null,
+  kill = false,
+  procs: CloneProcess[] = [],
+) {
+  const label = (pid: number) => procs.find((p) => p.pid === pid)?.label ?? `pid ${pid}`;
+  try {
+    const res = await api.stopProcesses(root, name, pids, kill);
+    if (res.stopped.length) {
+      toast.success(
+        res.stopped.length === 1
+          ? `Stopped ${label(res.stopped[0])}`
+          : `Stopped ${plural(res.stopped.length, "process")}`,
+        {
+          description: res.removed.length ? `${res.removed.join(", ")} removed: nothing used it any more.` : undefined,
+        },
+      );
+    }
+    if (res.running.length) {
+      toast.warning(`${res.running.map(label).join(", ")} still running`, {
+        description: "It ignored the request to quit.",
+        duration: 15_000,
+        action: { label: "Force stop", onClick: () => void stopProcesses(qc, root, name, res.running, true, procs) },
+      });
+    }
+    for (const r of res.refused) toast.info(`Kept ${label(r.pid)}`, { description: r.reason });
+  } catch (e) {
+    toast.error(`Couldn't stop processes in ${name}`, { description: String(e) });
+  }
+  void qc.invalidateQueries({ queryKey: keys.processes(root) });
+  void qc.invalidateQueries({ queryKey: keys.clones(root) });
 }
 
 /** Git repos clove could manage, scanned from the usual code folders. */

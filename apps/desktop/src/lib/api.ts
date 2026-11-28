@@ -8,6 +8,7 @@ import type {
   Cleanup,
   CloneDiff,
   CloneInfo,
+  CloneProcesses,
   Discovered,
   InitPreview,
   Layer,
@@ -25,6 +26,7 @@ import type {
   RepoSummary,
   ShellStatus,
   Step,
+  Stopped,
   Upgraded,
   UpgradeState,
 } from "./types";
@@ -90,6 +92,11 @@ export const api = {
   checkpoint: (root: string, name: string, label: string | null = null) =>
     invoke<Checkpoint>("checkpoint_clone", { root, name, label }),
   dropCheckpoint: (root: string, name: string, id: string) => invoke<null>("drop_checkpoint", { root, name, id }),
+  /** Processes using each clone of the repo: one scan for all of them. */
+  processes: (root: string) => invoke<CloneProcesses>("clone_processes", { root }),
+  /** Stops processes using a clone; pids null: every one clove may stop. */
+  stopProcesses: (root: string, name: string, pids: number[] | null, kill = false) =>
+    invoke<Stopped>("stop_processes", { root, name, pids, kill }),
   shellStatus: () => invoke<ShellStatus>("shell_status"),
   shellInstall: () => invoke<ShellStatus>("shell_install"),
   startOp: (op: OpRequest) => invoke<string>("start_op", { op }),

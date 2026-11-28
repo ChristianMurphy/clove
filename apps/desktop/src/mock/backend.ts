@@ -10,6 +10,7 @@ import type {
   Checkpoint,
   Cleanup,
   CloneInfo,
+  CloneProcess,
   CloveEvent,
   Discovered,
   FieldKind,
@@ -86,6 +87,67 @@ function mockCheckpoint(root: string, name: string, label: string | null, auto =
 const MOCK_BUSY: Record<string, string> = {
   "feat-onboarding-checklist": "zsh (pid 48213), node (pid 48390)",
 };
+/** Who uses each mock clone (by `root\0name`), for the process lists. */
+const mockProc = (
+  pid: number,
+  label: string,
+  app: string | null,
+  via: string | null,
+  args: string,
+  ports: number[] = [],
+  age = 1800,
+  keep: string | null = null,
+): CloneProcess => ({
+  pid,
+  ppid: 1,
+  command: label.split(" ")[0],
+  label,
+  args,
+  app,
+  via,
+  ports,
+  age_secs: age,
+  keep,
+});
+const procs = new Map<string, CloneProcess[]>([
+  [
+    "/Users/ada/src/mono\0feat-onboarding-checklist",
+    [
+      mockProc(48213, "zsh", "Ghostty", "claude", "zsh", [], 50 * 60),
+      mockProc(
+        48390,
+        "node",
+        "Ghostty",
+        "claude",
+        "node ~/src/mono.clove/feat-onboarding-checklist/mono/node_modules/.bin/vite dev",
+        [5173],
+        42 * 60,
+      ),
+    ],
+  ],
+  [
+    "/Users/ada/src/mono\0fix-cache-stampede",
+    [mockProc(61022, "git fsmonitor", null, null, "git fsmonitor--daemon run --detach --ipc-threads=8", [], 38 * 60)],
+  ],
+  ["/Users/ada/src/mono\0review-pr-1432", [mockProc(39117, "zsh", "Rex", null, "zsh -l", [], 21 * 60)]],
+  [
+    "/Users/ada/src/mono\0feat-billing-v2",
+    [
+      mockProc(
+        52844,
+        "Code Helper (Plugin)",
+        "Visual Studio Code",
+        null,
+        "Code Helper (Plugin) --type=utility",
+        [],
+        2 * 3600,
+      ),
+      mockProc(52990, "cargo", "Visual Studio Code", null, "cargo watch -x run", [8080], 3600),
+      mockProc(50101, "clove", "Terminal", null, "clove", [], 2 * 3600, "clove itself"),
+    ],
+  ],
+]);
+
 let serviceOn = true;
 let agentsState: "installed" | "outdated" | "missing" = "missing";
 let shellOn = false;
@@ -976,6 +1038,35 @@ const commands: Record<string, (a: Args) => unknown> = {
     };
   },
   clone_file: () => "",
+  clone_processes: (a) => {
+    const root = a.root as string;
+    return Object.fromEntries(
+      get(root).clones.map((c) => [c.name, c.mounted ? (procs.get(`${root}\0${c.name}`) ?? []) : []]),
+    );
+  },
+  stop_processes: async (a) => {
+    const root = a.root as string;
+    const name = a.name as string;
+    const key = `${root}\0${name}`;
+    const list = procs.get(key) ?? [];
+    const want = (a.pids as number[] | null) ?? list.map((p) => p.pid);
+    const refused = want
+      .map((pid) => ({ pid, p: list.find((x) => x.pid === pid) }))
+      .filter(({ p }) => !p || p.keep)
+      .map(({ pid, p }) => ({ pid, reason: p?.keep ?? `not using ${name}` }));
+    const stopped = want.filter((pid) => !refused.some((r) => r.pid === pid));
+    await sleep(600);
+    procs.set(
+      key,
+      list.filter((p) => !stopped.includes(p.pid)),
+    );
+    // A removal waiting on them goes now, as clove's does.
+    const r = get(root);
+    const c = r.clones.find((x) => x.name === name);
+    const removed = c?.removing_when_free && !procs.get(key)?.length ? [name] : [];
+    if (removed.length) r.clones = r.clones.filter((x) => x.name !== name);
+    return { stopped, running: [], refused, removed };
+  },
   list_checkpoints: (a) => {
     cloneOf(a.root as string, a.name as string);
     return cpsOf(a.root as string, a.name as string).map((cp) => ({

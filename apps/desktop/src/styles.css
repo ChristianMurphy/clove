@@ -729,6 +729,12 @@ html:active-view-transition-type(fade)::view-transition-new(page) {
   stroke: color-mix(in oklab, var(--faint-foreground) calc(70% - var(--layer, 0) * 15%), transparent);
   stroke-dasharray: 3 2;
 }
+/* A clone some process uses: a small dot at its shoulder. */
+.map-in-use {
+  fill: var(--bottle);
+  stroke: var(--background);
+  stroke-width: 1.5;
+}
 .map-skin-count rect {
   fill: var(--background);
   stroke: color-mix(in oklab, var(--bottle) 45%, transparent);

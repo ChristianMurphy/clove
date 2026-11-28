@@ -634,6 +634,12 @@ function Clove({ m, leaving, ctx, parts }: { m: SceneNode; leaving: boolean; ctx
         </g>
       )}
       <circle r={SYMBOL} className="map-clone-halo" style={pull ? pullTint(pull.strain) : undefined} />
+      {c.mounted && ctx.inUse(c.name) > 0 && (
+        // Something runs in it: a small live dot at its shoulder.
+        <circle className="map-in-use" cx={-13} cy={-13} r={3.5}>
+          <title>{`In use by ${ctx.inUse(c.name)} process${ctx.inUse(c.name) === 1 ? "" : "es"}`}</title>
+        </circle>
+      )}
       {count > 3 && (
         <g className="map-skin-count" transform="translate(21 21)">
           <rect x={-8} y={-6.5} width={16} height={13} rx={6.5} />

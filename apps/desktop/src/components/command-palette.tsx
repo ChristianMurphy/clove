@@ -8,6 +8,7 @@ import {
   Check,
   Code,
   Copy,
+  Cpu,
   FolderOpen,
   FolderPlus,
   GitBranch,
@@ -208,6 +209,14 @@ function RootPage({ go, close }: { go: (p: Page) => void; close: () => void }) {
         <CommandItem onSelect={run(() => setUi({ activity: true }))}>
           <Activity /> Show recent activity
         </CommandItem>
+        {current && (
+          <CommandItem
+            value="processes in use running shells servers ports stop kill"
+            onSelect={run(() => setUi({ processes: { root: current.root, clone: null } }))}
+          >
+            <Cpu /> Processes using {current.name}'s clones…
+          </CommandItem>
+        )}
         <CommandItem value="open with editor terminal preferences" onSelect={() => go({ kind: "apps" })}>
           <Settings2 /> Open clones with…
           <CommandShortcut className="tracking-normal">
@@ -279,6 +288,14 @@ function ClonePage({ repo, clone: c, close }: { repo: RepoSummary; clone: CloneI
       <CommandItem onSelect={run(() => void copyPath(c.path))}>
         <Copy /> Copy path
       </CommandItem>
+      {c.mounted && (
+        <CommandItem
+          value="processes in use running shells servers ports stop kill"
+          onSelect={run(() => setUi({ processes: { root: repo.root, clone: c.name } }))}
+        >
+          <Cpu /> Processes using it…
+        </CommandItem>
+      )}
       <CommandItem onSelect={run(() => mount.mutate({ name: c.name, mounted: c.mounted }))}>
         {c.mounted ? <Unplug /> : <HardDrive />} {c.mounted ? "Unmount" : "Mount"}
       </CommandItem>
