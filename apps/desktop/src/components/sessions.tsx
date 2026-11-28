@@ -127,17 +127,17 @@ export function SessionRow({
   compact,
   onOpen,
   selected,
-  depth = 0,
+  guides = { depth: 0, rails: [], last: true, kids: false },
 }: {
   link: SessionLink;
   compact?: boolean;
   onOpen: (id: string) => void;
   selected?: boolean;
-  /** In the page's list: how deep under its parent session it sits. */
-  depth?: number;
+  /** In the page's list: where it sits in the tree. */
+  guides?: Guides;
 }) {
   const open = () => l.can_read && onOpen(l.id);
-  if (selected !== undefined) return <ListRow link={l} open={open} selected={selected} depth={depth} />;
+  if (selected !== undefined) return <ListRow link={l} open={open} selected={selected} guides={guides} />;
   return (
     <li
       aria-current={selected || undefined}
@@ -222,54 +222,58 @@ function ListRow({
   link: l,
   open,
   selected,
-  depth,
+  guides,
 }: {
   link: SessionLink;
   open: () => void;
   selected: boolean;
-  depth: number;
+  guides: Guides;
 }) {
+  const { depth } = guides;
   // Nested under its parent: the parent's name would only repeat the row above.
   const what = depth
     ? "subagent"
     : `${l.kind ? `${l.source_label} subagent` : l.source_label}${l.parent_title ? ` of ${l.parent_title}` : ""}`;
   return (
     <li
-      style={{ marginLeft: depth * 18 }}
       aria-current={selected || undefined}
-      className={cn(
-        "group relative flex flex-col gap-0.5 rounded-md px-2.5 py-2",
-        depth > 0 &&
-          "before:absolute before:top-0 before:bottom-0 before:-left-[9px] before:border-l before:border-border",
-        l.can_read ? "cursor-pointer hover:bg-foreground/[0.04]" : "opacity-60",
-        selected && "bg-foreground/[0.07] hover:bg-foreground/[0.07]",
-      )}
+      className={cn("group relative", l.can_read && "cursor-pointer")}
       onClick={open}
       onKeyDown={(e) => e.key === "Enter" && open()}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="flex text-muted-foreground">
-          <SourceIcon source={l.source} />
-        </span>
-        <span className="line-clamp-2 min-w-0 flex-1 text-[12.5px] leading-snug font-medium">{l.title}</span>
-        <span className="shrink-0 text-[11px] text-faint tabular-nums">{ago(l.last_at)}</span>
-      </div>
-      <div className="flex min-w-0 items-center gap-1.5 pl-[22px] text-[11px] text-faint">
-        <span
-          className={cn(
-            "shrink-0 rounded-full px-1.5 text-[10.5px] leading-[16px]",
-            RANK[l.strength] >= RANK.strong
-              ? "bg-bottle-soft text-bottle"
-              : "bg-foreground/[0.05] text-muted-foreground",
-          )}
-        >
-          {LINK_LABEL[l.strength]}
-        </span>
-        <LiveBadge live={l.live} />
-        <span className="min-w-0 truncate">{what}</span>
-        <span className="ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-aria-[current]:opacity-100">
-          <ResumeButton s={l} small />
-        </span>
+      <TreeGuides {...guides} />
+      <div
+        style={{ marginLeft: depth * INDENT }}
+        className={cn(
+          "flex flex-col gap-0.5 rounded-md px-2.5 py-2",
+          l.can_read ? "group-hover:bg-foreground/[0.04]" : "opacity-60",
+          selected && "bg-foreground/[0.07] group-hover:bg-foreground/[0.07]",
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex text-muted-foreground">
+            <SourceIcon source={l.source} />
+          </span>
+          <span className="line-clamp-2 min-w-0 flex-1 text-[12.5px] leading-snug font-medium">{l.title}</span>
+          <span className="shrink-0 text-[11px] text-faint tabular-nums">{ago(l.last_at)}</span>
+        </div>
+        <div className="flex min-w-0 items-center gap-1.5 pl-[22px] text-[11px] text-faint">
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-1.5 text-[10.5px] leading-[16px]",
+              RANK[l.strength] >= RANK.strong
+                ? "bg-bottle-soft text-bottle"
+                : "bg-foreground/[0.05] text-muted-foreground",
+            )}
+          >
+            {LINK_LABEL[l.strength]}
+          </span>
+          <LiveBadge live={l.live} />
+          <span className="min-w-0 truncate">{what}</span>
+          <span className="ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-aria-[current]:opacity-100">
+            <ResumeButton s={l} small />
+          </span>
+        </div>
       </div>
     </li>
   );
@@ -277,19 +281,113 @@ function ListRow({
 
 /**
  * Sessions as a tree, newest first at each level: subagents under the session
- * that spawned them when it is linked too, else at the top.
+ * that spawned them. `rails` says, per level above the row, whether a line
+ * runs on past it (that ancestor has later siblings); `last` closes the row's
+ * own elbow; `kids` starts a line down to its subagents.
  */
-export function sessionTree(links: SessionLink[]): { link: SessionLink; depth: number }[] {
+export type Guides = { depth: number; rails: boolean[]; last: boolean; kids: boolean };
+export type TreeRow =
+  | ({ kind: "session"; link: SessionLink } & Guides)
+  /** A parent that isn't linked itself (it ran elsewhere), shown for its subagents. */
+  | ({ kind: "parent"; id: string; title: string; source: string } & Guides);
+
+export function sessionTree(links: SessionLink[]): TreeRow[] {
   const ids = new Set(links.map((l) => l.id));
   const kids = new Map<string, SessionLink[]>();
-  for (const l of links) if (l.parent && ids.has(l.parent)) kids.set(l.parent, [...(kids.get(l.parent) ?? []), l]);
-  const out: { link: SessionLink; depth: number }[] = [];
-  const walk = (l: SessionLink, depth: number) => {
-    out.push({ link: l, depth });
-    for (const k of kids.get(l.id) ?? []) walk(k, depth + 1);
+  for (const l of links) if (l.parent) kids.set(l.parent, [...(kids.get(l.parent) ?? []), l]);
+  const out: TreeRow[] = [];
+  const walk = (l: SessionLink, depth: number, rails: boolean[], last: boolean) => {
+    const ks = kids.get(l.id) ?? [];
+    out.push({ kind: "session", link: l, depth, rails, last, kids: ks.length > 0 });
+    ks.forEach((k, i) => {
+      walk(k, depth + 1, depth ? [...rails, !last] : [], i === ks.length - 1);
+    });
   };
-  for (const l of links) if (!(l.parent && ids.has(l.parent))) walk(l, 0);
+  const seen = new Set<string>();
+  for (const l of links) {
+    if (!l.parent) walk(l, 0, [], true);
+    else if (!ids.has(l.parent) && !seen.has(l.parent)) {
+      // The first of its subagents places the parent; all of them nest under it.
+      seen.add(l.parent);
+      const ks = kids.get(l.parent) ?? [];
+      const title = l.parent_title ?? "Parent session";
+      out.push({ kind: "parent", id: l.parent, title, source: l.source, depth: 0, rails: [], last: true, kids: true });
+      ks.forEach((k, i) => {
+        walk(k, 1, [], i === ks.length - 1);
+      });
+    }
+  }
   return out;
+}
+
+/** Indent per level, and where a row's icon sits: its centre and its top line. */
+const INDENT = 20;
+const ICON_X = 17;
+const ICON_Y = 17;
+
+/** The tree's lines for one row: rails from above, its elbow, a line down to its kids. */
+function TreeGuides({ depth, rails, last, kids }: Guides) {
+  const line = "pointer-events-none absolute border-tree";
+  const parentX = (depth - 1) * INDENT + ICON_X;
+  return (
+    <>
+      {rails.map((on, i) =>
+        on ? (
+          <span key={i} className={cn(line, "top-0 bottom-0 border-l")} style={{ left: i * INDENT + ICON_X }} />
+        ) : null,
+      )}
+      {depth > 0 && (
+        <>
+          <span
+            className={cn(line, "top-0 rounded-bl-md border-b border-l")}
+            style={{ left: parentX, height: ICON_Y, width: depth * INDENT + 6 - parentX }}
+          />
+          {!last && <span className={cn(line, "bottom-0 border-l")} style={{ left: parentX, top: ICON_Y }} />}
+        </>
+      )}
+      {kids && (
+        <span className={cn(line, "bottom-0 border-l")} style={{ left: depth * INDENT + ICON_X, top: ICON_Y + 9 }} />
+      )}
+    </>
+  );
+}
+
+/** An unlinked parent in the sessions page's list: dimmed, but it opens. */
+export function ParentRow({
+  row,
+  onOpen,
+  selected,
+}: {
+  row: Extract<TreeRow, { kind: "parent" }>;
+  onOpen: (id: string) => void;
+  selected: boolean;
+}) {
+  return (
+    <li
+      aria-current={selected || undefined}
+      className="group relative cursor-pointer"
+      onClick={() => onOpen(row.id)}
+      onKeyDown={(e) => e.key === "Enter" && onOpen(row.id)}
+    >
+      <TreeGuides {...row} />
+      <div
+        className={cn(
+          "flex flex-col gap-0.5 rounded-md px-2.5 py-2 group-hover:bg-foreground/[0.04]",
+          selected && "bg-foreground/[0.07] group-hover:bg-foreground/[0.07]",
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex opacity-60">
+            <SourceIcon source={row.source} />
+          </span>
+          <span className="line-clamp-2 min-w-0 flex-1 text-[12.5px] leading-snug text-muted-foreground">
+            {row.title}
+          </span>
+        </div>
+        <div className="pl-[22px] text-[11px] text-faint">parent session, ran outside this clone</div>
+      </div>
+    </li>
+  );
 }
 
 /** A clone's agent sessions as a details section (map drawer). */

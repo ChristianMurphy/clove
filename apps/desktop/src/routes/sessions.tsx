@@ -3,7 +3,7 @@ import { ArrowLeft, MessagesSquare } from "lucide-react";
 import { PaneHeader } from "@/components/app-shell";
 import { Conversation } from "@/components/conversation";
 import { Empty } from "@/components/empty";
-import { SessionRow, sessionTree } from "@/components/sessions";
+import { ParentRow, SessionRow, sessionTree } from "@/components/sessions";
 import { Shortcut } from "@/components/shortcut";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -57,9 +57,19 @@ export function SessionsPage() {
           </div>
           <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-3">
             {isLoading && <Skeleton className="mx-2 h-4 w-48" />}
-            {sessionTree(links).map(({ link: l, depth }) => (
-              <SessionRow key={`${l.source}:${l.id}`} link={l} onOpen={open} selected={l.id === shown} depth={depth} />
-            ))}
+            {sessionTree(links).map((r) =>
+              r.kind === "parent" ? (
+                <ParentRow key={`parent:${r.id}`} row={r} onOpen={open} selected={r.id === shown} />
+              ) : (
+                <SessionRow
+                  key={`${r.link.source}:${r.link.id}`}
+                  link={r.link}
+                  onOpen={open}
+                  selected={r.link.id === shown}
+                  guides={r}
+                />
+              ),
+            )}
           </ul>
         </aside>
         <main className="flex min-w-0 flex-1 flex-col">

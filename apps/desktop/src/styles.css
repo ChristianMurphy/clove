@@ -1262,3 +1262,8 @@ button.conv-path:hover > code {
   overflow-y: auto;
   font-size: 11.5px;
 }
+
+/* The sessions list's tree lines. */
+.border-tree {
+  border-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+}

@@ -221,6 +221,7 @@ pub fn run() {
             commands::init_preview,
             commands::installed_apps,
             commands::open_in,
+            commands::open_url,
             commands::copy_text,
             commands::resolve_in_terminal,
             commands::repo_config,

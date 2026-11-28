@@ -984,6 +984,10 @@ const commands: Record<string, (a: Args) => unknown> = {
   },
   installed_apps: (): AppId[] => ["terminal", "ghostty", "vscode", "cursor", "zed"],
   open_in: () => null,
+  open_url: (a) => {
+    window.open(a.url as string, "_blank");
+    return null;
+  },
   copy_text: (a) => navigator.clipboard?.writeText(a.text as string).catch(() => undefined) ?? null,
   start_op: (a) => startOp(a.op as OpRequest),
   upgrade_status: () => mockUpgrade(),

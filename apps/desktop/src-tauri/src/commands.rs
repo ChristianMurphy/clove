@@ -318,6 +318,26 @@ pub async fn installed_apps() -> CmdResult<Vec<String>> {
     block(|| Ok(crate::apps::installed())).await
 }
 
+/// Opens a web link in the default browser. Only http(s): links come from
+/// agent logs, so other schemes (file:, app handlers) are refused.
+#[tauri::command]
+pub async fn open_url(url: String) -> CmdResult<()> {
+    block(move || {
+        let lower = url.to_ascii_lowercase();
+        if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+            anyhow::bail!("not a web link: {url}");
+        }
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        clove_core::util::output(Command::new(opener).arg(&url))?;
+        Ok(())
+    })
+    .await
+}
+
 /// Opens a folder in an editor, a terminal, or the file manager (`finder`).
 #[tauri::command]
 pub async fn open_in(path: PathBuf, app: String) -> CmdResult<()> {

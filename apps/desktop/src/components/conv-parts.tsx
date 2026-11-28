@@ -19,6 +19,7 @@ import {
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTheme } from "@/hooks/use-theme";
@@ -95,7 +96,17 @@ const MD: Components = {
     const local = href && !/^[a-z]+:/i.test(href) && !href.startsWith("#") ? href : null;
     if (local) return <MdLocalLink href={local}>{children}</MdLocalLink>;
     return (
-      <a href={href} target="_blank" rel="noreferrer">
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        // The webview doesn't follow target=_blank: the system browser does.
+        onClick={(e) => {
+          if (!href || !/^https?:/i.test(href)) return;
+          e.preventDefault();
+          api.openUrl(href).catch((err) => toast.error("Couldn't open the link", { description: String(err) }));
+        }}
+      >
         {children}
       </a>
     );

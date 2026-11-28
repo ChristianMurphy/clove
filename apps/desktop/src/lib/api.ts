@@ -130,6 +130,7 @@ export const api = {
   startUpgrade: (appOnly = false) => invoke<null>("start_upgrade", { appOnly }),
   restartApp: () => invoke<null>("restart_app"),
   openRelease: (url: string) => invoke<null>("open_release", { url }),
+  openUrl: (url: string) => invoke<null>("open_url", { url }),
   openMain: (route?: string, action?: string) => invoke<void>("open_main", { route, action }),
   hidePopover: () => invoke<void>("hide_popover"),
   quit: () => invoke<void>("quit"),
