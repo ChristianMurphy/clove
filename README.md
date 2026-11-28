@@ -149,6 +149,7 @@ More in [internals](docs/internals.md).
 - **Renames clones:** `clove rename` moves the folder, the image and the branch when it was named after the clone. → [Renaming a clone](docs/commands.md#renaming-a-clone)
 - **Brings clones up to date:** `clove update` rebases onto the latest base and reruns only the setup steps that changed; conflicts stop cleanly, with `--continue` or `--abort`. → [Updating a clone](docs/commands.md#updating-a-clone)
 - **Works next to plain git worktrees:** lists them, removes them safely, or adopts them as clones. → [Plain git worktrees](docs/commands.md#plain-git-worktrees)
+- **Flags PRs that need attention:** failing checks, requested changes, open review threads and conflicts show on the clone in the TUI and the app, `clove prs` lists them with the agent session that owns each clone, and Claude Code and Pi are told on their next prompt or tool call. → [PRs that need attention](docs/commands.md#prs-that-need-attention)
 - **Cleans up after merged PRs,** squash merges included, by hand or automatically, with a history to get any branch back. → [Cleaning up](docs/cleanup.md)
 - **Built for coding agents:** one command teaches Claude Code, Codex, OpenCode and Pi to use clones. Claude Code and OpenCode use clones for native worktrees in repos clove manages. OpenCode and Pi also get `clove_new`, `clove_list` and `clove_remove` tools. → [Coding agents](docs/agents.md)
 - **Stays fresh on its own:** incremental refreshes, only when a step's inputs change on the base. → [Staying fresh](docs/freshness.md)

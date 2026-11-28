@@ -1400,7 +1400,10 @@ fn changes_tip(app: &App, c: &CloneInfo, base: &str) -> Option<Tip> {
     if let Some(pr) = pr
         && pr.state == clove_core::PrState::Open
     {
-        out.push(format!("#{}: open PR", pr.number));
+        match &pr.attention {
+            Some(a) => out.push(format!("#{}!: PR needs attention: {}", pr.number, a.summary)),
+            None => out.push(format!("#{}: open PR", pr.number)),
+        }
     }
     if out.is_empty() {
         return None;
@@ -1563,7 +1566,8 @@ fn changes<'a>(app: &App, c: &CloneInfo, w: usize) -> Vec<Span<'a>> {
             parts.push((p.to_string(), style));
         }
     }
-    // The last PR check: a merged clone says so first, an open PR goes last.
+    // The last PR check: a merged clone says so first, an open PR goes last
+    // unless it needs attention.
     if let Some(pr) = app
         .current()
         .and_then(|d| d.prs.get(&c.name))
@@ -1571,6 +1575,11 @@ fn changes<'a>(app: &App, c: &CloneInfo, w: usize) -> Vec<Span<'a>> {
     {
         match pr.state {
             clove_core::PrState::Merged => parts.insert(0, ("merged".into(), fg(SAGE))),
+            // Needs attention: the number leads, red with a bang, so a narrow cell keeps it.
+            clove_core::PrState::Open if pr.attention.is_some() => parts.insert(
+                0,
+                (format!("#{}!", pr.number), fg(RED).add_modifier(Modifier::BOLD)),
+            ),
             clove_core::PrState::Open => parts.push((format!("#{}", pr.number), muted())),
             clove_core::PrState::Closed => {}
         }
@@ -1809,6 +1818,31 @@ fn draw_detail(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
     if let Some(h) = &c.head {
         tips.add(lines.len(), 1, Some(Tip::new(h.clone())));
         lines.push(kv("head", vec![Span::styled(fmt::short_commit(h), muted())]));
+    }
+    if let Some(pr) = app
+        .current()
+        .and_then(|d| d.prs.get(&c.name))
+        .and_then(|m| m.pr.as_ref())
+        .filter(|p| p.state == clove_core::PrState::Open)
+    {
+        let num = format!("#{}", pr.number);
+        let line = match &pr.attention {
+            Some(a) => {
+                let (shown, t) = cut(&a.summary, vw.saturating_sub(num.len() + 3));
+                tips.add(lines.len(), 3, t);
+                vec![
+                    Span::styled(num, fg(RED).add_modifier(Modifier::BOLD)),
+                    sep(),
+                    Span::styled(shown, fg(RED)),
+                ]
+            }
+            None => {
+                let (shown, t) = cut(&pr.title, vw.saturating_sub(num.len() + 3));
+                tips.add(lines.len(), 3, t);
+                vec![Span::raw(num), sep(), Span::styled(shown, muted())]
+            }
+        };
+        lines.push(kv("pr", line));
     }
     let mut status = if let Some(j) = app.busy(&c.name) {
         vec![Span::styled(

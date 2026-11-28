@@ -7,6 +7,7 @@ import type {
   GoldenStatus,
   MergeCheck,
   OtherWorktree,
+  Pr,
   RepoStatus,
   Step,
   WorktreeCheck,
@@ -65,7 +66,7 @@ function check(
   branch: string | null,
   verdict: MergeCheck["verdict"],
   reason: string,
-  pr: { number: number; state: "open" | "merged" | "closed" } | null,
+  pr: { number: number; state: "open" | "merged" | "closed"; attention?: Pr["attention"] } | null,
   ownMb: number,
 ): MergeCheck {
   return {
@@ -373,7 +374,21 @@ export function seed(): Map<string, MockRepo> {
     ],
     prs: [
       check("chore-bump-vite", "chore/bump-vite", "prune", "PR #1428 merged", { number: 1428, state: "merged" }, 22),
-      check("fix-cache-stampede", "fix/cache-stampede", "keep", "PR #1441 open", { number: 1441, state: "open" }, 96),
+      check(
+        "fix-cache-stampede",
+        "fix/cache-stampede",
+        "keep",
+        "PR #1441 open",
+        {
+          number: 1441,
+          state: "open",
+          attention: {
+            reasons: [{ kind: "checks_failing", jobs: ["rust-linux"] }, { kind: "changes_requested" }],
+            summary: "CI failing in rust-linux; review requests changes",
+          },
+        },
+        96,
+      ),
       check(
         "feat-billing-v2",
         "feat/billing-v2",

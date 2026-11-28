@@ -96,3 +96,24 @@ for (const [host, load] of [["opencode", loadOpenCode], ["pi", loadPi]]) {
     ]);
   });
 }
+
+test("pi: PR attention becomes a message, only when clove has news", async () => {
+  const handlers = [];
+  let news = "clove: PR #42 for this clone needs attention: CI failing in rust-linux.";
+  const pi = {
+    on: (event, fn) => { if (event === "before_agent_start") handlers.push(fn); },
+    registerTool: () => {},
+    exec: async (cmd, args) => {
+      if (args[1] === "attention") {
+        assert.deepEqual(args, ["hook", "attention", "--agent", "pi", "--dir", "/r"]);
+        return { code: 0, stdout: news ? `${news}\n` : "", stderr: "" };
+      }
+      return { stderr: "", ...fakeClove(args, false) };
+    },
+  };
+  (await import(pathToFileURL(join(here, "pi.js")))).default(pi);
+  const results = async () => (await Promise.all(handlers.map((h) => h({ systemPrompt: "" }, { cwd: "/r" })))).filter(Boolean);
+  assert.deepEqual(await results(), [{ message: { customType: "clove-attention", content: news, display: true } }]);
+  news = "";
+  assert.deepEqual(await results(), []);
+});

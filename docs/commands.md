@@ -25,6 +25,7 @@ clove ps feat-login --stop       # stop them, asking first (--pid N: just one, -
 clove sessions                   # agent sessions linked to this clone: made it, ran in it, on its branch (--all: every clone)
 clove sessions show 7d1c2a40     # print one's conversation (--last N lines, --full results)
 clove sessions resume 7d1c2a40   # rejoin it: its agent's resume command, in the folder it ran in (--dry-run prints it)
+clove prs                        # open PRs of this repo's clones: failing checks, review, conflicts, linked session (--all: every repo)
 
 # clean up
 clove rm feat-login              # unmount, delete, and delete the branch unless it has unpushed work (--keep-branch keeps it)
@@ -94,6 +95,30 @@ A renamed clone keeps its sessions: clove records its past names and folders. A 
 Each agent is one entry in `AGENTS` (`crates/clove-core/src/agents.rs`), with its session reader in `crates/clove-core/src/sessions`; the index, the links, the CLI and both UIs read that table. Resuming refuses while the session still runs (Claude says which sessions run in `~/.claude/sessions`; for the others clove looks for the id in their processes' command lines) and mounts the clone first when needed.
 
 Everything stays on the machine and clove only reads the agents' folders. Its index (`~/.clove/sessions/index.json`) records, per log file, its size and how far it was read, so a refresh reads only appended bytes: the first scan of 30 days (`CLOVE_SESSIONS_DAYS`) of logs took 1.3s for 5.6 GB here, a warm one 20ms. A conversation is read a page at a time from an index of line offsets. Nothing scans in the background: only `clove sessions`, the TUI (every minute while in front) and the app (the same) do. An open conversation watches its log file and reads only what was appended, so a live session follows without polling.
+
+## PRs that need attention
+
+`clove prs` lists the open PRs of a repo's clones and flags those that need someone: checks failing (by job name), a review asking for changes, unresolved review threads, merge conflicts. Each row names the agent session most tied to the clone (the strongest link, made over worked in over the rest, then the latest), with ● when it runs now. A ● before the reason means you haven't seen it in `clove prs` yet; `--json` reports `new` but never marks it seen.
+
+```
+CLONE       PR     NEEDS                                              AGENT
+feat-login  #42    ● CI failing in rust-linux; review requests changes  ✻ claude 7d1c2a40 ●
+fix-race    #43    -                                                  -
+```
+
+The TUI shows `#42!` in red at the front of the clone's CHANGES cell (hover for the reasons) and a `pr` line in its details. The app shows the same rose `#42!` in the clone list and on the map's label, a rose PR badge at the clone's shoulder on the map (hover for the reasons), and the reasons next to the PR in its details.
+
+Coding agents hear about it too, once per change:
+
+- **Claude Code:** `clove agents install` adds `UserPromptSubmit` and `PostToolUse` hooks running `clove hook attention`. When the session's folder is in a clone whose PR needs attention, and that is new since this agent was last told for the clone, it prints the hook JSON `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "clove: PR #42 for this clone needs attention: CI failing in rust-linux; review requests changes. ..."}}` ([Claude Code hooks](https://code.claude.com/docs/en/hooks), "Add context for Claude"). Otherwise it prints nothing.
+- **Pi:** the extension does the same from `before_agent_start`, as a message in the session.
+- **Codex and OpenCode:** their instructions tell them to run `clove prs --json` when working on a PR.
+
+A running session gets it on its next tool call or prompt. An idle open session gets it when you next write to it. Nothing wakes or resumes a session.
+
+"New" is kept per viewer and clone in `attention-seen.json` in the repo's state folder: what you saw in `clove prs`, and what each agent was told. A reason that appears is new; a failing check is new again after a push that fails again; a reason that goes away and comes back is new.
+
+Cost: nothing extra per call. The fields ride on the PR watcher's one GraphQL request per repo (checks of the PR's last commit, review decision, review threads, mergeability). GitHub prices that request at 5 points for 30 clones instead of 1, once a minute while the service watches PRs (of 5,000 an hour). The hook and the UIs only read the cache; the hook ignores a check older than an hour.
 
 ## Updating a clone
 

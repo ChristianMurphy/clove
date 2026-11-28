@@ -45,6 +45,9 @@ Commands:
   ps           Processes using clones: pid, program, the app they run under (a terminal, an editor,
                an agent in between), ports, age. --stop ends them; never clove itself or the shell
                running it
+  prs          Open PRs of clones and what needs attention on them: failing checks, review asking
+               for changes or open threads, merge conflicts. Read from the PR watcher's cache; with
+               the agent session linked to each clone
   sessions     Coding-agent sessions (Claude Code and its subagents, Codex, pi, Antigravity) linked
                to clones: the ones that made a clone, ran in it, ran on its branch, or named it in
                tool calls. Read from the agents' own logs (the last 30 days, CLOVE_SESSIONS_DAYS);
@@ -452,6 +455,22 @@ Options:
       --kill       With --stop: SIGKILL what still runs after 3s
   -y, --yes        With --stop: don't ask
   -h, --help       Print help
+--- stderr
+$ clove prs --help
+exit: 0
+--- stdout
+Open PRs of clones and what needs attention on them: failing checks, review asking for changes or
+open threads, merge conflicts. Read from the PR watcher's cache; with the agent session linked to
+each clone
+
+Usage: clove prs [OPTIONS]
+
+Options:
+      --all      Every repo clove manages (default: this one; outside a repo, all)
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
 --- stderr
 $ clove sessions --help
 exit: 0
@@ -1015,6 +1034,9 @@ Commands:
   opencode-worktree-remove  OpenCode worktree remove: JSON on stdin with directory and force
   opencode-worktree-list    OpenCode worktree list: JSON on stdin; prints clove's worktree inventory
                             as JSON
+  attention                 Claude Code UserPromptSubmit/PostToolUse hook: when the clone's PR needs
+                            attention and the agent wasn't told yet, prints context for it. Reads
+                            the PR cache only
   help                      Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1126,6 +1148,22 @@ Options:
       --json     Machine-readable output on stdout
   -v, --verbose  Show every line of step output
   -h, --help     Print help
+--- stderr
+$ clove hook attention --help
+exit: 0
+--- stdout
+Claude Code UserPromptSubmit/PostToolUse hook: when the clone's PR needs attention and the agent
+wasn't told yet, prints context for it. Reads the PR cache only
+
+Usage: clove hook attention [OPTIONS]
+
+Options:
+      --agent <AGENT>  Who is told: claude (hook JSON on stdin and out) or pi (plain text) [default:
+                       claude]
+      --dir <DIR>      Folder the agent works in (default: the hook input's cwd, else this one)
+      --json           Machine-readable output on stdout
+  -v, --verbose        Show every line of step output
+  -h, --help           Print help
 --- stderr
 $ clove shell-init --help
 exit: 0

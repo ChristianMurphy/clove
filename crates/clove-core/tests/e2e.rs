@@ -635,6 +635,7 @@ fn full_lifecycle() {
                         head_oid: git(&root, &["rev-parse", b]),
                         title: String::new(),
                         url: String::new(),
+                        attention: None,
                     };
                     (k.clone(), pr)
                 })

@@ -1,3 +1,4 @@
+import { attentionOf } from "@/lib/attention";
 import type { CloneInfo, OtherWorktree, Pr } from "@/lib/types";
 
 /** A world-space rectangle; x/y is the top-left corner. */
@@ -43,11 +44,13 @@ export function cloneState(c: CloneInfo, pr: Pr | null | undefined): StatePart[]
   if (!c.mounted) return [{ text: "unmounted" }];
   const parts: StatePart[] = [];
   if (pr?.state === "merged") parts.push({ text: "merged", tone: "sage" });
+  // Needs attention: the PR leads, so a cut label keeps it.
+  if (attentionOf(pr)) parts.push({ text: `#${pr?.number}!`, tone: "rose" });
   if (c.dirty) parts.push({ text: "modified", tone: "amber" });
   else if (!c.ahead && pr?.state !== "merged") parts.push({ text: "clean" });
   if (c.ahead) parts.push({ text: String(c.ahead), arrow: "up" });
   if (c.behind) parts.push({ text: String(c.behind), arrow: "down" });
-  if (pr?.state === "open") parts.push({ text: `#${pr.number}` });
+  if (pr?.state === "open" && !attentionOf(pr)) parts.push({ text: `#${pr.number}` });
   return parts;
 }
 

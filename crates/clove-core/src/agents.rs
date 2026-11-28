@@ -95,6 +95,22 @@ conversation. Don't `clove sessions resume` a session unless asked.
 `clove ps <clone>` lists what uses a clone (pid, program, the app it runs
 in, ports). Don't stop processes you didn't start (`--stop`) unless asked.
 
+## Pull requests that need attention
+
+    clove prs --json               # open PRs of this repo's clones (--all: every repo)
+
+Each entry has the clone, the PR number and url, `attention` (failing
+checks by job name, review asking for changes, unresolved review threads,
+merge conflicts; null when all is well) and the agent session linked to the
+clone. When you work on a clone's PR, run it before you say the PR is ready
+and after you push. It reads what clove last fetched from GitHub; the background
+service fetches every minute, so a push shows within a minute or two.
+
+Claude Code and Pi are told on their own: on the next prompt or tool call
+after something changes, a line like "clove: PR #42 for this clone needs
+attention: CI failing in rust-linux" lands in the context. Fix what it
+names, or tell the user why not.
+
 ## Merged PRs and missing clones
 
 `clove prune` lists clones whose PR merged and removes them on confirmation
@@ -137,7 +153,7 @@ Every command takes `--json`. Output for people goes to stderr; with
 /// The instructions-file block: enough to reach for clove at the right time.
 const BLOCK: &str = "\
 ## clove
-In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`).";
+In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`). Working on a clone's PR, `clove prs --json` says if checks fail, review asks for changes or it conflicts.";
 
 const BEGIN: &str =
     "<!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->";
@@ -169,6 +185,7 @@ const SKILL: &str = concat!(legacy_skill!(), "\n<!-- clove:managed -->\n");
 
 const HOOK_CREATE: &str = "clove hook worktree-create";
 const HOOK_REMOVE: &str = "clove hook worktree-remove";
+const HOOK_ATTENTION: &str = "clove hook attention";
 
 pub const OPENCODE_PLUGIN: &str = include_str!("plugins/opencode.js");
 pub const PI_EXTENSION: &str = include_str!("plugins/pi.js");
@@ -248,7 +265,9 @@ pub struct Snippet {
     pub hint: &'static str,
 }
 
-const WORKTREE_HOOKS: &[Hook] = &[
+/// Claude Code's: worktrees become clones, and PR attention reaches the
+/// session on each prompt and tool call.
+const CLAUDE_HOOKS: &[Hook] = &[
     Hook {
         event: "WorktreeCreate",
         command: HOOK_CREATE,
@@ -256,6 +275,14 @@ const WORKTREE_HOOKS: &[Hook] = &[
     Hook {
         event: "WorktreeRemove",
         command: HOOK_REMOVE,
+    },
+    Hook {
+        event: "UserPromptSubmit",
+        command: HOOK_ATTENTION,
+    },
+    Hook {
+        event: "PostToolUse",
+        command: HOOK_ATTENTION,
     },
 ];
 
@@ -281,15 +308,16 @@ pub static AGENTS: &[Agent] = &[
                     when: None,
                 },
                 Managed::Hooks {
-                    what: "Claude Code worktree hooks",
+                    what: "Claude Code hooks",
                     file: "settings.json",
-                    hooks: WORKTREE_HOOKS,
+                    hooks: CLAUDE_HOOKS,
                 },
             ],
             snippet: Some(Snippet {
-                body: || hooks_snippet(WORKTREE_HOOKS),
+                body: || hooks_snippet(CLAUDE_HOOKS),
                 hint: "merge into ~/.claude/settings.json (or .claude/settings.json in a repo); \
-                       `claude --worktree <name>` and subagent worktrees then become clove clones",
+                       `claude --worktree <name>` and subagent worktrees then become clove clones, \
+                       and the session hears when its clone's PR needs attention",
             }),
         }),
         sessions: Some(&crate::sessions::claude::SOURCE),
@@ -944,7 +972,7 @@ fn has_hook(v: &serde_json::Value, event: &str, cmd: &str) -> bool {
     })
 }
 
-/// Settings with clove's worktree hooks added (or taken out), other hooks
+/// Settings with clove's hooks added (or taken out), other hooks
 /// and keys untouched.
 fn with_hooks(mut v: serde_json::Value, hooks: &[Hook], on: bool) -> serde_json::Value {
     if !v.is_object() {
@@ -1698,6 +1726,8 @@ mod tests {
         assert_eq!(v["model"], "opus");
         assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["command"], "say done");
         assert!(has_hook(&v, "WorktreeCreate", HOOK_CREATE));
+        assert!(has_hook(&v, "UserPromptSubmit", HOOK_ATTENTION));
+        assert!(has_hook(&v, "PostToolUse", HOOK_ATTENTION));
         // A second install changes nothing.
         assert!(apply_in(h.path(), true).unwrap().is_empty());
 
@@ -1839,13 +1869,19 @@ mod tests {
     ],
     "WorktreeRemove": [
       { "hooks": [{ "type": "command", "command": "clove hook worktree-remove" }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "clove hook attention" }] }
+    ],
+    "PostToolUse": [
+      { "hooks": [{ "type": "command", "command": "clove hook attention" }] }
     ]
   }
 }
 "#;
         assert_eq!(snippet("claude").unwrap().0, claude);
         let v: serde_json::Value = serde_json::from_str(claude).unwrap();
-        assert_eq!(hooks_state(&v, WORKTREE_HOOKS), State::Installed);
+        assert_eq!(hooks_state(&v, CLAUDE_HOOKS), State::Installed);
         assert_eq!(snippet("opencode").unwrap().0, OPENCODE_PLUGIN);
         assert_eq!(snippet("pi").unwrap().0, PI_EXTENSION);
         assert!(snippet("codex").is_none() && snippet("agy").is_none());
@@ -1857,6 +1893,26 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), AGENTS.len());
+    }
+
+    #[test]
+    fn worktree_hooks_alone_are_outdated_and_install_adds_attention() {
+        let h = home_with(&[".claude"]);
+        let p = h.path().join(".claude/settings.json");
+        let old = serde_json::json!({"hooks": {
+            "WorktreeCreate": [{ "hooks": [{ "type": "command", "command": HOOK_CREATE }] }],
+            "WorktreeRemove": [{ "hooks": [{ "type": "command", "command": HOOK_REMOVE }] }]
+        }});
+        std::fs::write(&p, old.to_string()).unwrap();
+        assert_eq!(state(&p, Kind::Hooks(CLAUDE_HOOKS)), State::Outdated);
+        apply_in(h.path(), true).unwrap();
+        assert_eq!(state(&p, Kind::Hooks(CLAUDE_HOOKS)), State::Installed);
+        let v: serde_json::Value = serde_json::from_str(&read(&p)).unwrap();
+        assert_eq!(v["hooks"]["WorktreeCreate"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            v["hooks"]["PostToolUse"][0]["hooks"][0]["command"],
+            HOOK_ATTENTION
+        );
     }
 
     #[test]

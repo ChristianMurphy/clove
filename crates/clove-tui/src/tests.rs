@@ -342,6 +342,58 @@ fn main_screen() {
 }
 
 #[test]
+fn pr_attention_marks_the_row_and_the_detail() {
+    use clove_core::{Attention, MergeCheck, Pr, PrState, Reason, Verdict};
+    let mut app = App::new(repos(), 0);
+    app.now_unix = NOW;
+    app.now_ms = 10_000;
+    app.poll.loaded_ms = Some(10_000);
+    let cl = clones();
+    let mut d = data("/work/app", status(true, cl.len()), cl);
+    let check = |clone: &str, n: u32, reasons: Vec<Reason>| MergeCheck {
+        clone: clone.into(),
+        branch: None,
+        head: None,
+        pr: Some(Pr {
+            number: n,
+            state: PrState::Open,
+            head_oid: "abc".into(),
+            title: "Faster login".into(),
+            url: String::new(),
+            attention: Attention::new(reasons),
+        }),
+        verdict: Verdict::Keep,
+        reason: format!("PR #{n} open"),
+        own_bytes: 0,
+    };
+    d.prs.insert(
+        "feat-login".into(),
+        check(
+            "feat-login",
+            42,
+            vec![
+                Reason::ChecksFailing {
+                    jobs: vec!["rust-linux".into()],
+                },
+                Reason::ChangesRequested,
+            ],
+        ),
+    );
+    d.prs.insert("fix-race".into(), check("fix-race", 43, vec![]));
+    app.apply_data(d);
+    let (s, buf) = render(&mut app, 160, 26);
+    insta::assert_snapshot!(s);
+    let (x, y) = find(&s, "#42 · CI failing in rust-linux");
+    assert_eq!(buf[(x, y)].fg, theme::RED);
+    assert!(s.contains("#43"), "a green PR keeps its plain number");
+    // Off the selected row, the marker is red too.
+    key(&mut app, KeyCode::Down);
+    let (s, buf) = render(&mut app, 160, 26);
+    let (x, y) = find(&s, "#42!");
+    assert_eq!(buf[(x, y)].fg, theme::RED);
+}
+
+#[test]
 fn wide_screen_has_sidebar_and_detail() {
     let mut app = app();
     app.service = Some(true);
@@ -414,6 +466,7 @@ fn cleanup_view() {
             head_oid: "9f8e7d6c5b".into(),
             title: String::new(),
             url: String::new(),
+            attention: None,
         }),
         verdict,
         reason: reason.into(),
@@ -1569,6 +1622,7 @@ fn app_with_worktrees() -> App {
         head_oid: "1a2b3c".into(),
         title: String::new(),
         url: String::new(),
+        attention: None,
     });
     let mut locked = worktree("app-agent", Some("agent/task"));
     locked.locked = true;

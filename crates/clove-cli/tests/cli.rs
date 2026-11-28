@@ -244,6 +244,9 @@ fn every_command_output() {
     shot!(e, "status", r, &["status"]);
     shot!(e, "repos_json", r, &["repos", "--json"]);
     shot!(e, "repos", r, &["repos"]);
+    // No GitHub remote: no PRs, so nothing to flag.
+    shot!(e, "prs_json", r, &["prs", "--json"]);
+    shot!(e, "prs", r, &["prs"]);
     shot!(e, "path_json", r, &["path", "feat-a", "--json"]);
     shot!(e, "path", r, &["path", "feat-a"]);
     shot!(e, "cd_json", r, &["cd", "feat-a", "--json"]);

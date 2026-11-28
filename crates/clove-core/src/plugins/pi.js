@@ -96,4 +96,19 @@ export default function (pi) {
       return { systemPrompt: `${event.systemPrompt}\n\n${MANAGED_HINT}` };
     }
   });
+
+  // PR attention: once per change, a line about the clone's PR (failing
+  // checks, requested changes, conflicts), read from clove's cache.
+  pi.on("before_agent_start", async (_event, ctx) => {
+    try {
+      const res = await pi.exec("clove", ["hook", "attention", "--agent", "pi", "--dir", ctx.cwd], {
+        cwd: ctx.cwd,
+        timeout: 3000,
+      });
+      const text = res.code === 0 ? res.stdout.trim() : "";
+      if (text) return { message: { customType: "clove-attention", content: text, display: true } };
+    } catch {
+      // clove missing or slow: say nothing.
+    }
+  });
 }

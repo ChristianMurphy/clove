@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove prs
+exit: 0
+--- stdout
+--- stderr
+no open PRs on clones

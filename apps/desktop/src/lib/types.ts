@@ -447,7 +447,22 @@ export type FieldState = {
 };
 
 export type PrState = "open" | "merged" | "closed";
-export type Pr = { number: number; state: PrState; head_oid: string; title: string; url: string };
+/** Why an open PR needs attention (clove-core attention::Reason). */
+export type AttentionReason =
+  | { kind: "checks_failing"; jobs: string[] }
+  | { kind: "changes_requested" }
+  | { kind: "unresolved_threads"; count: number }
+  | { kind: "conflicts" };
+export type Attention = { reasons: AttentionReason[]; summary: string };
+export type Pr = {
+  number: number;
+  state: PrState;
+  head_oid: string;
+  title: string;
+  url: string;
+  /** Open PRs only, and only when something needs attention. */
+  attention?: Attention | null;
+};
 export type Verdict = "prune" | "review" | "keep";
 export type MergeCheck = {
   clone: string;
