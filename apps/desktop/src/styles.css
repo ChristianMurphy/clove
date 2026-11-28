@@ -888,7 +888,7 @@ html:active-view-transition-type(fade)::view-transition-new(page) {
 .dark .map-scene text {
   text-rendering: geometricPrecision;
 }
-.map-scene {
+.dark .map-scene {
   --bulb-fill: color-mix(in oklab, var(--cream) 9%, var(--background));
   --bulb-ink: color-mix(in oklab, var(--cream) 75%, transparent);
 }
