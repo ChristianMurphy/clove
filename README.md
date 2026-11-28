@@ -98,7 +98,7 @@ clove agents install             # teach Claude Code, Codex, OpenCode and Pi to 
   - ~40s for direnv to evaluate the flake
   - ~30s for `pnpm install --offline`
   - a few GB of new files
-- **Copying the ignored files over doesn't scale with file count.** Tools like worktrunk's `copy-ignored`, `cp -c` and the git-cow family copy-on-write file by file. That saves disk, but time grows with the number of files: that repo's ~550k ignored files take minutes, and `clonefile` on the root `node_modules` alone takes ~15s.
+- **Copying the ignored files over doesn't scale with file count.** worktrunk's `copy-ignored` and `cp -c -R` copy-on-write file by file (more in [prior art](#prior-art)). That saves disk, but time grows with the number of files: that repo's ~550k ignored files take minutes, and `clonefile` on the root `node_modules` alone takes ~15s.
 - **clove copies one disk image instead of half a million files**, so the cost doesn't depend on how many files the repo has.
 
 ## How it works
@@ -154,6 +154,38 @@ More in [internals](docs/internals.md).
 - **Detects your toolchain:** mise, direnv + nix, pnpm, bun, yarn, npm, deno, uv, Poetry, PDM, Bundler, Composer, Go, Gradle, Maven, .NET, Dart/Flutter, Mix, SwiftPM, CocoaPods, Zig and cargo, plus your own steps and local files like `.env`. → [Configuration](docs/configuration.md)
 
 Also: [limits](docs/limits.md) and [internals](docs/internals.md) (how clones are stored on macOS and Linux).
+
+## Prior art
+
+clove puts together ideas that already exist, and git and the file system do most of the work. Projects nearby:
+
+**git**
+- [`git worktree`](https://git-scm.com/docs/git-worktree): many checkouts of one repository. Every clone is one. [`clone --reference`/`--shared`](https://git-scm.com/docs/git-clone) and [sparse checkout](https://git-scm.com/docs/git-sparse-checkout) save space too, but none of them bring ignored files.
+
+**Copy-on-write in the file system**
+- APFS [`clonefile(2)`](https://keith.github.io/xcode-man-pages/clonefile.2.html) (`cp -c`) and [btrfs snapshots](https://btrfs.readthedocs.io/en/latest/Subvolumes.html) are what clove runs on.
+- [ZFS clones](https://openzfs.github.io/openzfs-docs/man/master/8/zfs-clone.8.html), [overlayfs](https://docs.kernel.org/filesystems/overlayfs.html) and [Docker image layers](https://docs.docker.com/engine/storage/drivers/) share a base under a writable layer, the same idea. clove doesn't use them.
+
+**Worktree managers that copy or set up**
+- [worktrunk](https://github.com/max-sixty/worktrunk): worktrees for parallel agents, with hooks and `copy-ignored`, which reflinks ignored files one by one. Works on any file system; time grows with file count.
+- [gwq](https://github.com/d-kuro/gwq), [wtp](https://github.com/satococoa/wtp), [git-worktree-runner](https://github.com/coderabbitai/git-worktree-runner): copy or symlink listed files and run setup commands after create. Plain shell and files, nothing to mount.
+- [git-sprout](https://github.com/alltuner/git-sprout): a drop-in `git worktree add` that clones unmodified tracked files. No ignored files.
+
+**Copy-on-write workspaces**
+- [Grove](https://github.com/chrisbanes/grove) is the closest: a "golden copy" with warm build state, cloned with `cp -c -R`, and an experimental macOS backend on a sparsebundle disk image. Workspaces are full clones, not worktrees; Linux is planned.
+- [rift](https://github.com/anomalyco/rift): workspaces for agents by `clonefile`, btrfs snapshots or reflinks (XFS too). Copies your current working state, uncommitted changes included; OpenCode can use it as its worktree backend.
+- [cow](https://github.com/joeinnes/cow): one `clonefile(2)` of the whole repo, `node_modules` included. Nothing to keep fresh.
+
+**Parallel coding agents**
+- [Claude Code `--worktree`](https://code.claude.com/docs/en/worktrees) and the [Codex app](https://learn.chatgpt.com/docs/environments/git-worktrees): a worktree per session, `.worktreeinclude` to copy ignored files, setup left to you or a script. Claude Code's `WorktreeCreate` hook is how clove plugs in.
+- [Conductor](https://www.conductor.build/docs/reference/scripts), [vibe-kanban](https://github.com/BloopAI/vibe-kanban), [Sculptor](https://github.com/imbue-ai/sculptor), [claude-squad](https://github.com/smtg-ai/claude-squad), [uzi](https://github.com/devflowinc/uzi), [Crystal](https://github.com/stravu/crystal): worktree per agent, a setup script per workspace in most, and far richer UIs for reviewing and merging agent work than clove has.
+- [container-use](https://github.com/dagger/container-use) and [Codex cloud](https://learn.chatgpt.com/docs/environments/cloud-environment): a container per agent, which isolates processes and ports too. Codex caches the container after its setup script, a golden image of sorts, in the cloud.
+
+**Warm dev environments**
+- [nix-direnv](https://github.com/nix-community/nix-direnv), [devenv](https://devenv.sh/) and [mise](https://mise.jdx.dev/) cache shells and tools per machine; [pnpm's store](https://pnpm.io/motivation) keeps one copy of each package but still writes every `node_modules` file.
+- [Codespaces prebuilds](https://docs.github.com/en/codespaces/prebuilding-your-codespaces/about-github-codespaces-prebuilds), [prebuilt dev containers](https://containers.dev/implementors/reference/) and [CI caches](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching) warm things ahead of time, in the cloud.
+
+What clove adds is the combination. The golden image is one disk image (macOS) or subvolume (Linux), so a clone costs the same whatever the file count. Every clone is a regular git worktree with dependencies already installed. The image stays fresh by rerunning only the steps whose inputs changed, and the agent tooling (worktree hooks, session links, `clove ps`, checkpoints) sits around it.
 
 ## Develop
 
