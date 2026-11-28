@@ -21,7 +21,7 @@ if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const scope = "@pierre-borckmans";
+const scope = "@pborck";
 const common = {
   version,
   license: "MIT",

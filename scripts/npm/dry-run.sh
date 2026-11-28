@@ -30,7 +30,7 @@ esac
 v="${tag#v}"
 # --omit=optional: the other platform packages aren't on the registry yet.
 npm install --global --prefix prefix --omit=optional --no-audit --no-fund --loglevel=error \
-  "./tgz/pierre-borckmans-clove-$v.tgz" "./tgz/pierre-borckmans-clove-$native-$v.tgz"
+  "./tgz/pborck-clove-$v.tgz" "./tgz/pborck-clove-$native-$v.tgz"
 
 echo "== installed"
 got="$(prefix/bin/clove --version)"

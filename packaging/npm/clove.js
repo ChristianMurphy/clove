@@ -2,7 +2,7 @@
 "use strict";
 const { spawn } = require("node:child_process");
 
-const scope = "@pierre-borckmans";
+const scope = "@pborck";
 const supported = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
 const platform = `${process.platform}-${process.arch}`;
 
