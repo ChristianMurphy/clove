@@ -7,16 +7,11 @@ import {
   BrushCleaning,
   Check,
   Code,
-  Copy,
   Cpu,
-  FolderOpen,
   FolderPlus,
   GitBranch,
   GitPullRequest,
-  HardDrive,
   History,
-  MessagesSquare,
-  PencilLine,
   Plus,
   Power,
   RefreshCw,
@@ -24,12 +19,9 @@ import {
   Settings2,
   SquareTerminal,
   Stethoscope,
-  Trash2,
-  Unplug,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { useOpenSessions } from "@/components/sessions";
 import {
   CommandDialog,
   CommandEmpty,
@@ -39,18 +31,17 @@ import {
   CommandList,
   CommandShortcut,
 } from "@/components/ui/command";
+import { useCloneActions } from "@/hooks/use-clone-actions";
 import { api } from "@/lib/api";
+import type { CloneActionId } from "@/lib/clone-actions";
 import { startOp } from "@/lib/ops";
-import { FILE_MANAGER, MOD } from "@/lib/platform";
+import { MOD } from "@/lib/platform";
 import { APP_LABELS, EDITORS, setPrefs, TERMINALS, usePrefs } from "@/lib/prefs";
 import {
   checkPrs,
-  copyPath,
   keys,
-  openIn,
   useCheckUpgradeNow,
   useInstalledApps,
-  useMountToggle,
   useRepos,
   useService,
   useServiceToggle,
@@ -269,54 +260,29 @@ function RootPage({ go, close }: { go: (p: Page) => void; close: () => void }) {
   );
 }
 
+/** Extra words to find an action by, past its label. */
+const KEYWORDS: Partial<Record<CloneActionId, string>> = {
+  sessions: "agent sessions claude codex conversation resume transcript",
+  processes: "processes in use running shells servers ports stop kill",
+};
+
 function ClonePage({ repo, clone: c, close }: { repo: RepoSummary; clone: CloneInfo; close: () => void }) {
-  const openSessions = useOpenSessions(repo.root);
-  const prefs = usePrefs();
-  const mount = useMountToggle(repo.root);
-  const run = (f: () => void) => () => {
-    close();
-    f();
-  };
+  const actions = useCloneActions(repo.root, c).filter((a) => a.enabled);
   return (
     <CommandGroup heading={c.branch ?? "detached"}>
-      <CommandItem onSelect={run(() => void openIn(c.path, prefs.editor))}>
-        <Code /> Open in {APP_LABELS[prefs.editor]}
-      </CommandItem>
-      <CommandItem onSelect={run(() => void openIn(c.path, prefs.terminal))}>
-        <SquareTerminal /> Open in {APP_LABELS[prefs.terminal]}
-      </CommandItem>
-      <CommandItem onSelect={run(() => void openIn(c.path, "finder"))}>
-        <FolderOpen /> Reveal in {FILE_MANAGER}
-      </CommandItem>
-      <CommandItem onSelect={run(() => void copyPath(c.path))}>
-        <Copy /> Copy path
-      </CommandItem>
-      <CommandItem
-        value="agent sessions claude codex conversation resume transcript"
-        onSelect={run(() => openSessions(c.name))}
-      >
-        <MessagesSquare /> Agent sessions…
-      </CommandItem>
-      {c.mounted && (
+      {actions.map((a) => (
         <CommandItem
-          value="processes in use running shells servers ports stop kill"
-          onSelect={run(() => setUi({ processes: { root: repo.root, clone: c.name } }))}
+          key={a.id}
+          value={KEYWORDS[a.id] ? `${a.label} ${KEYWORDS[a.id]}` : a.label}
+          onSelect={() => {
+            close();
+            a.run();
+          }}
+          className={a.destructive ? "text-destructive" : undefined}
         >
-          <Cpu /> Processes using it…
+          <a.icon className={a.destructive ? "!text-destructive" : undefined} /> {a.label}
         </CommandItem>
-      )}
-      <CommandItem onSelect={run(() => mount.mutate({ name: c.name, mounted: c.mounted }))}>
-        {c.mounted ? <Unplug /> : <HardDrive />} {c.mounted ? "Unmount" : "Mount"}
-      </CommandItem>
-      <CommandItem onSelect={run(() => setUi({ rename: { root: repo.root, clone: c } }))}>
-        <PencilLine /> Rename…
-      </CommandItem>
-      <CommandItem
-        onSelect={run(() => setUi({ remove: { root: repo.root, clones: [c] } }))}
-        className="text-destructive"
-      >
-        <Trash2 className="!text-destructive" /> Remove clone…
-      </CommandItem>
+      ))}
     </CommandGroup>
   );
 }

@@ -1,8 +1,10 @@
-import { Code, CopyPlus, Ellipsis, FileDiff, GitBranch, RefreshCw, SquareTerminal } from "lucide-react";
-import { CloneMenu, useOpenDiff } from "@/components/clone-list";
+import { Code, CopyPlus, Ellipsis, GitBranch, RefreshCw } from "lucide-react";
+import { CloneMenu } from "@/components/clone-menu";
 import { CloveGlyph, Glyph } from "@/components/glyph";
 import { Button } from "@/components/ui/button";
 import { WorktreeMenu } from "@/components/worktree-list";
+import { useCloneActions } from "@/hooks/use-clone-actions";
+import { type CloneAction, pick } from "@/lib/clone-actions";
 import { ago, bytes, shortSha, since } from "@/lib/format";
 import { startOp } from "@/lib/ops";
 import { APP_LABELS, usePrefs } from "@/lib/prefs";
@@ -30,7 +32,7 @@ export function MapInspector({
   refreshing: boolean;
 }) {
   const prefs = usePrefs();
-  const openDiff = useOpenDiff(status.root);
+  const actions = useCloneActions(status.root, picked);
   const { data: prs } = usePrs(status.root);
   const mount = useMountToggle(status.root);
   const current = status.golden?.generation;
@@ -122,35 +124,9 @@ export function MapInspector({
             {picked ? (
               <>
                 {picked.mounted ? (
-                  <>
-                    <Button
-                      size="sm"
-                      className="h-7 text-[12px]"
-                      onClick={() => void openIn(picked.path, prefs.editor)}
-                    >
-                      <Code className="size-3.5" />
-                      {APP_LABELS[prefs.editor]}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      className="size-7"
-                      aria-label="Open terminal"
-                      onClick={() => void openIn(picked.path, prefs.terminal)}
-                    >
-                      <SquareTerminal className="size-3.5" />
-                    </Button>
-                    <Button variant="outline" size="sm" className="h-7 text-[12px]" onClick={() => openDiff(picked)}>
-                      <FileDiff className="size-3.5" />
-                      Changes
-                    </Button>
-                  </>
+                  <PickedButtons actions={actions} editor={APP_LABELS[prefs.editor]} />
                 ) : (
-                  <Button
-                    size="sm"
-                    disabled={mount.isPending}
-                    onClick={() => mount.mutate({ name: picked.name, mounted: false })}
-                  >
+                  <Button size="sm" disabled={mount.isPending} onClick={() => pick(actions, "mount")?.run()}>
                     Mount clone
                   </Button>
                 )}
@@ -180,5 +156,33 @@ export function MapInspector({
         </>
       )}
     </div>
+  );
+}
+
+/** A mounted clone's three quick actions: its editor, a terminal, its changes. */
+function PickedButtons({ actions, editor }: { actions: CloneAction[]; editor: string }) {
+  const open = pick(actions, "open-editor");
+  const term = pick(actions, "open-terminal");
+  const diff = pick(actions, "diff");
+  return (
+    <>
+      {open && (
+        <Button size="sm" className="h-7 text-[12px]" onClick={open.run}>
+          <open.icon className="size-3.5" />
+          {editor}
+        </Button>
+      )}
+      {term && (
+        <Button variant="outline" size="icon-sm" className="size-7" aria-label="Open terminal" onClick={term.run}>
+          <term.icon className="size-3.5" />
+        </Button>
+      )}
+      {diff && (
+        <Button variant="outline" size="sm" className="h-7 text-[12px]" onClick={diff.run}>
+          <diff.icon className="size-3.5" />
+          Changes
+        </Button>
+      )}
+    </>
   );
 }

@@ -1,6 +1,8 @@
 // One door to the backend. Inside Tauri it calls the Rust commands; in a
 // plain browser (dev, screenshots, a future landing page) it loads the mock.
 
+import type { ArgsParam, Command, CommandResult } from "./commands";
+
 type Unlisten = () => void;
 type Backend = {
   invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
@@ -21,8 +23,8 @@ function load(): Promise<Backend> {
   return backend;
 }
 
-export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  return (await load()).invoke<T>(cmd, args);
+export async function invoke<K extends Command>(cmd: K, ...[args]: ArgsParam<K>): Promise<CommandResult<K>> {
+  return (await load()).invoke<CommandResult<K>>(cmd, args);
 }
 
 export async function listen<T>(event: string, cb: (payload: T) => void): Promise<Unlisten> {

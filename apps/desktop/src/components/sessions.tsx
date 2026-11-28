@@ -23,7 +23,6 @@ export function useOpenSessions(root: string) {
   };
 }
 
-/** Each source's icon, by its id in clove's SESSION_SOURCES; others get a bot. */
 /**
  * Each source's official mark (assets/agents/SOURCES.md), by its id in
  * clove's SESSION_SOURCES; others get a bot. `mono` marks take the text

@@ -56,6 +56,8 @@ export function useOps(): Op[] {
   return useSyncExternalStore(subscribe, () => snapshot);
 }
 
+export const getOps = (): Op[] => snapshot;
+
 export function repoName(root: string) {
   return root.split("/").filter(Boolean).pop() ?? root;
 }
