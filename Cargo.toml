@@ -27,6 +27,11 @@ unsafe_op_in_unsafe_fn = "deny"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# Full debug info for our crates only; dependencies' is most of a debug
+# target's size and rarely read. Backtraces still name their functions.
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
