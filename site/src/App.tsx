@@ -233,6 +233,39 @@ function Features() {
           </L>
         </Term>
       </Feature>
+      <Feature
+        flip
+        kicker="clove sessions"
+        title={<>Every agent session, {em("linked to its clone.")}</>}
+        copy="clove reads Claude Code, Codex, pi and Antigravity logs on your machine, and shows which sessions made or worked in each clone. Read one as a conversation, follow a live one as the agent writes, or resume it in a terminal. Nothing leaves your machine."
+      >
+        <Window
+          title="clove · agent sessions"
+          src="/shots/app-sessions.png"
+          alt="The clove app's sessions page: a clone's agent sessions on the left, a conversation on the right"
+        />
+      </Feature>
+      <Feature
+        kicker="clove ps"
+        title={<>What runs in a clone, {em("stopped before it goes.")}</>}
+        copy="Shells, dev servers, editors and agents working in a clone, with the app they run under and their ports. Removing a clone stops them first; helpers like git's fsmonitor are stopped on their own."
+      >
+        <Term title="~/src/mono">
+          <L>
+            <Prompt cmd="clove" args="ps feat-login" />
+          </L>
+          <L at={250}>feat-login</L>
+          <L at={350} c="var(--muted)">
+            {"  PID    PROGRAM                 RUNS IN   PORTS  AGE"}
+          </L>
+          <L at={450}>{"  41208  zsh                     Ghostty          2h"}</L>
+          <L at={550}>{"  41377  node (vite)             Ghostty   5173   2h"}</L>
+          <L at={650}>{"  52110  claude                  Ghostty          40m"}</L>
+          <L at={750} c="var(--muted)">
+            {"  38841  git fsmonitor (helper)  no app           3d"}
+          </L>
+        </Term>
+      </Feature>
     </section>
   );
 }
