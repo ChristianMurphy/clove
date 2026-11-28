@@ -9,7 +9,9 @@
 //! ejects every image it attached. macOS only, like tests/e2e.rs.
 
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "macos")]
 use std::path::Path;
+#[cfg(target_os = "macos")]
 use std::process::Command;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +62,7 @@ fn main() {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn stats(step: &str, mut samples: Vec<f64>) -> StepStats {
     samples.sort_by(f64::total_cmp);
     let n = samples.len();
@@ -77,6 +80,7 @@ fn stats(step: &str, mut samples: Vec<f64>) -> StepStats {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn print_report(r: &Report, out: &mut dyn std::io::Write) -> std::io::Result<()> {
     writeln!(
         out,
@@ -486,12 +490,14 @@ impl Drop for UnmountOnDrop {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn cmd_out(dir: &Path, cmd: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(cmd).args(args).current_dir(dir).output().ok()?;
     let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (out.status.success() && !s.is_empty()).then_some(s)
 }
 
+#[cfg(target_os = "macos")]
 fn machine() -> String {
     let here = Path::new("/");
     let sysctl = |k: &str| cmd_out(here, "sysctl", &["-n", k]);
