@@ -29,6 +29,14 @@ const routeTree = rootRoute.addChildren([
       path: "/repo/$repoId/diff/$clone",
       component: lazyRouteComponent(() => import("@/routes/diff"), "DiffPage"),
     }),
+    createRoute({
+      getParentRoute: () => shellRoute,
+      path: "/repo/$repoId/sessions/$clone",
+      component: lazyRouteComponent(() => import("@/routes/sessions"), "SessionsPage"),
+      validateSearch: (s: Record<string, unknown>): { id?: string } => ({
+        id: typeof s.id === "string" ? s.id : undefined,
+      }),
+    }),
     createRoute({ getParentRoute: () => shellRoute, path: "/doctor", component: DoctorPage }),
     createRoute({ getParentRoute: () => shellRoute, path: "/cleanup", component: CleanupPage }),
     createRoute({ getParentRoute: () => shellRoute, path: "/history", component: HistoryPage }),
@@ -55,7 +63,7 @@ export const router = createRouter({
   defaultViewTransition: {
     types: ({ fromLocation, toLocation, pathChanged }) => {
       if (!fromLocation || !pathChanged || toLocation.pathname.startsWith("/popover")) return false;
-      const diff = (path: string) => path.includes("/diff/");
+      const diff = (path: string) => path.includes("/diff/") || path.includes("/sessions/");
       if (diff(toLocation.pathname) && !diff(fromLocation.pathname)) return ["push"];
       if (diff(fromLocation.pathname) && !diff(toLocation.pathname)) return ["pop"];
       return ["fade"];

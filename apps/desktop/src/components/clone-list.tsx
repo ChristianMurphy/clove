@@ -68,7 +68,7 @@ import { cn } from "@/lib/utils";
 import { Empty } from "./empty";
 import { PointerMenu } from "./pointer-menu";
 import { holders, InUse, busy as inUseBy } from "./processes";
-import { SessionSubtitle, SessionsPill } from "./sessions";
+import { SessionSubtitle, SessionsPill, useOpenSessions } from "./sessions";
 import { Shortcut } from "./shortcut";
 import { StatusDot } from "./status-dot";
 
@@ -857,6 +857,7 @@ export function CloneMenuItems({ clone: c, root }: { clone: CloneInfo; root: str
   const prefs = usePrefs();
   const mount = useMountToggle(root);
   const openDiff = useOpenDiff(root);
+  const openSessions = useOpenSessions(root);
   const resolver = useRepoConfig(c.operation ? root : undefined).data?.config.update?.resolver;
   const qc = useQueryClient();
   const allClones = useClones(root).data;
@@ -880,7 +881,7 @@ export function CloneMenuItems({ clone: c, root }: { clone: CloneInfo; root: str
           <DropdownMenuShortcut>D</DropdownMenuShortcut>
         </DropdownMenuItem>
       )}
-      <DropdownMenuItem onSelect={() => setUi({ sessions: { root, clone: c.name } })}>
+      <DropdownMenuItem onSelect={() => openSessions(c.name)}>
         <MessagesSquare /> Agent sessions…
       </DropdownMenuItem>
       <DropdownMenuSeparator />

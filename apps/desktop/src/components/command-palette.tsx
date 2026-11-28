@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useOpenSessions } from "@/components/sessions";
 import {
   CommandDialog,
   CommandEmpty,
@@ -269,6 +270,7 @@ function RootPage({ go, close }: { go: (p: Page) => void; close: () => void }) {
 }
 
 function ClonePage({ repo, clone: c, close }: { repo: RepoSummary; clone: CloneInfo; close: () => void }) {
+  const openSessions = useOpenSessions(repo.root);
   const prefs = usePrefs();
   const mount = useMountToggle(repo.root);
   const run = (f: () => void) => () => {
@@ -291,7 +293,7 @@ function ClonePage({ repo, clone: c, close }: { repo: RepoSummary; clone: CloneI
       </CommandItem>
       <CommandItem
         value="agent sessions claude codex conversation resume transcript"
-        onSelect={run(() => setUi({ sessions: { root: repo.root, clone: c.name } }))}
+        onSelect={run(() => openSessions(c.name))}
       >
         <MessagesSquare /> Agent sessions…
       </CommandItem>

@@ -10,26 +10,42 @@ import {
   HardDrive,
   History,
   type LucideIcon,
+  MessagesSquare,
+  MoreHorizontal,
   PencilLine,
   RefreshCw,
   Settings,
   SquareTerminal,
   Trash2,
+  Undo,
   Undo2,
   UnfoldVertical,
   Unplug,
 } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useOpenDiff } from "@/components/clone-list";
+import { useOpenSessions } from "@/components/sessions";
 import { startOp } from "@/lib/ops";
 import { APP_LABELS, usePrefs } from "@/lib/prefs";
-import { checkpointNow, forkClone, openIn, useClones, useMountToggle } from "@/lib/queries";
+import { checkpointNow, forkClone, openIn, useClones, useMountToggle, useSessions } from "@/lib/queries";
 import type { CloneInfo, RepoStatus } from "@/lib/types";
 import { setBulbs, setUi } from "@/lib/ui";
 import { forksOf } from "./lineage";
 
-/** `tone` is the action's colour, a CSS colour (usually a palette token). */
-export type RadialAction = { label: string; icon: LucideIcon; tone: string; run: () => void; disabled?: boolean };
+/**
+ * `tone` is the action's colour, a CSS colour (usually a palette token).
+ * `more` actions sit on the ring's second page, behind a "More" slot.
+ */
+export type RadialAction = {
+  label: string;
+  icon: LucideIcon;
+  tone: string;
+  run: () => void;
+  disabled?: boolean;
+  more?: boolean;
+  /** Keeps the ring open: the page flips. */
+  stay?: boolean;
+};
 
 const TONE = {
   open: "var(--tone-blue)",
@@ -39,6 +55,7 @@ const TONE = {
   disk: "var(--tone-teal)",
   remove: "var(--rose)",
   time: "var(--sage)",
+  agents: "var(--tone-teal)",
   neutral: "var(--muted-foreground)",
 };
 
@@ -57,6 +74,9 @@ export function useCloneActions(
   const qc = useQueryClient();
   const all = useClones(root).data;
   const n = c.checkpoints ?? 0;
+  const links = useSessions(root).data?.[c.name] ?? [];
+  const openSessions = useOpenSessions(root);
+  // The main page holds the everyday actions; rarer ones wait behind "More".
   return [
     { label: "View changes", icon: FileDiff, tone: TONE.changes, run: () => openDiff(c), disabled: !c.mounted },
     {
@@ -71,6 +91,18 @@ export function useCloneActions(
       tone: TONE.open,
       run: () => void openIn(c.path, prefs.editor),
     },
+    {
+      label: links.length
+        ? links.length === 1
+          ? `${links[0].source_label}: ${clip(links[0].title, 40)}`
+          : `Agent sessions (${links.length})`
+        : "No agent sessions",
+      icon: MessagesSquare,
+      tone: TONE.agents,
+      // One session opens its conversation; more open the list.
+      run: () => (links.length === 1 && links[0].can_read ? openSessions(c.name, links[0].id) : openSessions(c.name)),
+      disabled: !links.length,
+    },
     { label: "Checkpoint", icon: History, tone: TONE.time, run: () => void checkpointNow(qc, root, c.name) },
     // Rewind only once there is something to rewind to.
     ...(n
@@ -80,6 +112,7 @@ export function useCloneActions(
             icon: Undo2,
             tone: TONE.time,
             run: () => setUi({ rewind: { root, clone: c } }),
+            more: true,
           },
         ]
       : []),
@@ -99,22 +132,10 @@ export function useCloneActions(
             icon: bulb.open ? FoldVertical : UnfoldVertical,
             tone: TONE.grow,
             run: () => setBulbs(root, [c.name], !bulb.open),
+            more: true,
           },
         ]
       : []),
-    { label: "Rename…", icon: PencilLine, tone: TONE.neutral, run: () => setUi({ rename: { root, clone: c } }) },
-    {
-      label: "Remove clone…",
-      icon: Trash2,
-      tone: TONE.remove,
-      run: () => setUi({ remove: { root, clones: [c], forks: forksOf(all ?? [], c.name) } }),
-    },
-    {
-      label: c.mounted ? "Unmount" : "Mount",
-      icon: c.mounted ? Unplug : HardDrive,
-      tone: TONE.disk,
-      run: () => mount.mutate({ name: c.name, mounted: c.mounted }),
-    },
     c.operation
       ? {
           label: "Continue update",
@@ -129,6 +150,27 @@ export function useCloneActions(
           run: () => void startOp({ kind: "update", root, name: c.name }),
           disabled: !c.branch || !c.mounted,
         },
+    {
+      label: "Rename…",
+      icon: PencilLine,
+      tone: TONE.neutral,
+      run: () => setUi({ rename: { root, clone: c } }),
+      more: true,
+    },
+    {
+      label: "Remove clone…",
+      icon: Trash2,
+      tone: TONE.remove,
+      run: () => setUi({ remove: { root, clones: [c], forks: forksOf(all ?? [], c.name) } }),
+      more: true,
+    },
+    {
+      label: c.mounted ? "Unmount" : "Mount",
+      icon: c.mounted ? Unplug : HardDrive,
+      tone: TONE.disk,
+      run: () => mount.mutate({ name: c.name, mounted: c.mounted }),
+      more: true,
+    },
   ];
 }
 
@@ -166,6 +208,8 @@ export function useImageActions(status: RepoStatus, refreshing: boolean): Radial
   ];
 }
 
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
 /** How long the ring takes to go. */
 const CLOSE_MS = 180;
 
@@ -176,7 +220,7 @@ const CLOSE_MS = 180;
  */
 export function RadialMenu({
   title,
-  actions,
+  actions: all,
   x,
   y,
   hole,
@@ -205,6 +249,19 @@ export function RadialMenu({
 }) {
   const [hint, setHint] = useState<string | null>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
+  // Two pages when there are rare actions: the main one ends with "More",
+  // the second with "Back". Switching redraws the ring, so it animates in.
+  const [page, setPage] = useState<0 | 1>(0);
+  const flip = useRef(false);
+  const rare = all.filter((a) => a.more);
+  const actions: RadialAction[] = !rare.length
+    ? all
+    : page === 0
+      ? [
+          ...all.filter((a) => !a.more),
+          { label: "More…", icon: MoreHorizontal, tone: TONE.neutral, run: () => setPage(1), stay: true },
+        ]
+      : [...rare, { label: "Back", icon: Undo, tone: TONE.neutral, run: () => setPage(0), stay: true }];
 
   // Closing: the ring, its buttons and pills fade and shrink away, then the
   // menu is removed. (A clone's label drops back by itself, in CSS.)
@@ -232,10 +289,13 @@ export function RadialMenu({
   const reach = hole + 24;
   const outer = reach + 26;
 
-  // From the keyboard, focus the first action that can run, as a menu does.
+  // From the keyboard, focus the first action that can run, as a menu does;
+  // the same after a page flip, since the focused slot went with the old page.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs on open and on each flip.
   useEffect(() => {
-    if (keyboard) items.current.find((el) => el && !el.disabled)?.focus({ preventScroll: true });
-  }, [keyboard]);
+    if (keyboard || flip.current) items.current.find((el) => el && !el.disabled)?.focus({ preventScroll: true });
+    flip.current = false;
+  }, [keyboard, page]);
 
   // Opened with the mouse, focus isn't in the ring: Escape still closes it.
   useEffect(() => {
@@ -293,7 +353,7 @@ export function RadialMenu({
         const Icon = action.icon;
         return (
           <button
-            key={action.label}
+            key={`${page}:${action.label}`}
             ref={(el) => {
               items.current[i] = el;
             }}
@@ -313,8 +373,14 @@ export function RadialMenu({
             onPointerEnter={() => setHint(action.label)}
             onPointerLeave={() => setHint(null)}
             onFocus={() => setHint(action.label)}
-            onClick={() => {
+            onClick={(event) => {
               action.run();
+              if (action.stay) {
+                // A page flip: the ring stays. Keyboard users keep their place.
+                flip.current = event.detail === 0;
+                setHint(null);
+                return;
+              }
               onClose(false);
             }}
           >

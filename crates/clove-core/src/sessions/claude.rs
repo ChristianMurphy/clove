@@ -104,6 +104,9 @@ struct Line<'a> {
     is_meta: bool,
     #[serde(rename = "isSidechain", default)]
     sidechain: bool,
+    /// Set on every line of a subagent's own log (`subagents/agent-*.jsonl`).
+    #[serde(rename = "agentId", borrow, default)]
+    agent_id: Option<Cow<'a, str>>,
     #[serde(rename = "isCompactSummary", default)]
     compact: bool,
     #[serde(borrow, default)]
@@ -308,7 +311,10 @@ fn parse(raw: &[u8]) -> Vec<Ev> {
     let Ok(l) = serde_json::from_slice::<Line>(raw) else {
         return vec![];
     };
-    if l.sidechain {
+    // Older logs carry a subagent's turns inline, as sidechain lines: they
+    // belong to the subagent. A subagent's own log is all sidechain, but its
+    // lines name the agent, so they show.
+    if l.sidechain && l.agent_id.is_none() {
         return vec![];
     }
     let at = l.timestamp.as_deref().map_or(0, parse_time);

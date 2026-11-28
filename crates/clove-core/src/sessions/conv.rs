@@ -362,6 +362,25 @@ impl Transcript {
         self.range(start, end)
     }
 
+    /// The `limit` lines from `start` on: a live session's tail, read
+    /// again from where it began so its calls get their late results.
+    pub fn after(&self, start: usize, limit: usize) -> Result<Page> {
+        let total = self.starts.len();
+        let start = start.min(total);
+        self.range(start, start.saturating_add(limit).min(total))
+    }
+
+    /// Lines appended since line `from`: indexes them, then reads them.
+    /// None when nothing was appended.
+    pub fn appended(&mut self, from: usize) -> Result<Option<Page>> {
+        self.grow()?;
+        let total = self.starts.len();
+        if total <= from {
+            return Ok(None);
+        }
+        self.range(from, total).map(Some)
+    }
+
     /// Lines `start..end` as items.
     pub fn range(&self, start: usize, end: usize) -> Result<Page> {
         let total = self.starts.len();
@@ -422,4 +441,88 @@ impl Transcript {
             total,
         })
     }
+}
+
+/// The paths among `paths` that name a file or folder under `cwd`, each
+/// with where it resolves: relative ones join `cwd`, `~/` expands, a
+/// `:line` suffix is dropped. Anything outside `cwd` is left out.
+pub fn existing_paths(cwd: &Path, paths: &[String]) -> Vec<(String, PathBuf)> {
+    let Ok(base) = cwd.canonicalize() else {
+        return vec![];
+    };
+    let home = crate::util::home();
+    paths
+        .iter()
+        .filter_map(|p| {
+            let bare = strip_line(p);
+            if bare.is_empty() || bare.len() > 400 {
+                return None;
+            }
+            let full = match bare.strip_prefix("~/") {
+                Some(rest) => home.join(rest),
+                None => base.join(bare),
+            };
+            let full = full.canonicalize().ok().filter(|f| f.starts_with(&base))?;
+            Some((p.clone(), full))
+        })
+        .collect()
+}
+
+/// `src/a.rs:12:3` -> `src/a.rs`.
+fn strip_line(p: &str) -> &str {
+    let mut s = p.trim();
+    while let Some((head, tail)) = s.rsplit_once(':') {
+        if tail.is_empty() || !tail.bytes().all(|b| b.is_ascii_digit()) {
+            break;
+        }
+        s = head;
+    }
+    s
+}
+
+/// Watches one log; dropping it stops the watch.
+pub struct LogWatch {
+    _w: notify::RecommendedWatcher,
+}
+
+/// Calls `on_change` on a background thread once writes to `path` settle
+/// for `quiet`. Watches the log's folder (agents may replace the file) and
+/// keeps only events naming the log.
+pub fn watch_log(
+    path: &Path,
+    quiet: std::time::Duration,
+    on_change: impl Fn() + Send + 'static,
+) -> Result<LogWatch> {
+    use notify::{EventKind, RecursiveMode, Watcher as _};
+    // FSEvents reports real paths (/var/folders is /private/var/folders).
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let dir = path.parent().context("log has no folder")?;
+    let (tx, rx) = std::sync::mpsc::channel::<notify::Result<notify::Event>>();
+    let mut w = notify::recommended_watcher(tx)?;
+    w.watch(dir, RecursiveMode::NonRecursive)?;
+    let file = path.file_name().map(|f| f.to_owned());
+    let hit = move |ev: &notify::Result<notify::Event>| match ev {
+        Ok(ev) => {
+            !matches!(ev.kind, EventKind::Access(_))
+                && ev.paths.iter().any(|p| p.file_name() == file.as_deref())
+        }
+        Err(_) => false,
+    };
+    std::thread::spawn(move || {
+        // Ends when the watcher (and so the sender) is dropped.
+        while let Ok(ev) = rx.recv() {
+            if !hit(&ev) {
+                continue;
+            }
+            loop {
+                match rx.recv_timeout(quiet) {
+                    Ok(_) => continue,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            on_change();
+        }
+    });
+    Ok(LogWatch { _w: w })
 }

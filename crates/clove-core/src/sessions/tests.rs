@@ -331,6 +331,123 @@ fn claude_conversation_pages_and_pairs_results() {
 }
 
 #[test]
+fn conversation_tail_after_a_line() {
+    let w = world();
+    let log = claude_session(&w);
+    let mut t = Transcript::with(&log, claude::SOURCE.conversation.unwrap()).unwrap();
+    // From line 3 on: the Agent call, its result read from the next line.
+    let p = t.after(3, 100).unwrap();
+    assert_eq!((p.start, p.end, p.total), (3, 5, 5));
+    assert!(matches!(&p.items[0], Item::Tool { result: Some(r), .. } if r == "all good"));
+    // Past the end: empty, not an error.
+    let p = t.after(9, 10).unwrap();
+    assert_eq!((p.start, p.end, p.items.len()), (5, 5, 0));
+    // A line appended later shows up from the old end.
+    let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+    writeln!(
+        f,
+        "{}",
+        claude_line(
+            "user",
+            &w.dir("feat-a"),
+            "feat-a",
+            "2026-11-01T10:09:00Z",
+            serde_json::json!({"role":"user","content":"and now?"}),
+        )
+    )
+    .unwrap();
+    assert!(t.grow().unwrap());
+    let p = t.after(5, 10).unwrap();
+    assert_eq!((p.start, p.end, p.total), (5, 6, 6));
+    assert!(matches!(&p.items[..], [Item::User { text, .. }] if text == "and now?"));
+}
+
+#[test]
+fn appended_reads_only_the_new_lines() {
+    let w = world();
+    let log = claude_session(&w);
+    let mut t = Transcript::with(&log, claude::SOURCE.conversation.unwrap()).unwrap();
+    assert!(t.appended(5).unwrap().is_none());
+    let line = |text: &str, at: &str| {
+        claude_line(
+            "user",
+            &w.dir("feat-a"),
+            "feat-a",
+            at,
+            serde_json::json!({"role":"user","content": text}),
+        )
+    };
+    let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+    writeln!(f, "{}", line("one", "2026-11-01T10:10:00Z")).unwrap();
+    writeln!(f, "{}", line("two", "2026-11-01T10:11:00Z")).unwrap();
+    // A half-written line waits for its newline.
+    write!(f, "{{\"type\":\"user\"").unwrap();
+    f.flush().unwrap();
+    let p = t.appended(5).unwrap().unwrap();
+    assert_eq!((p.start, p.end, p.total), (5, 7, 7));
+    let texts: Vec<_> = p
+        .items
+        .iter()
+        .map(|i| match i {
+            Item::User { text, .. } => text.as_str(),
+            _ => "?",
+        })
+        .collect();
+    assert_eq!(texts, ["one", "two"]);
+    assert!(t.appended(7).unwrap().is_none());
+}
+
+#[test]
+fn watch_log_fires_on_append() {
+    let w = world();
+    let log = claude_session(&w);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _watch = conv::watch_log(&log, std::time::Duration::from_millis(50), move || {
+        let _ = tx.send(());
+    })
+    .unwrap();
+    // A new stream can replay the log's creation: let it pass first.
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    while rx.try_recv().is_ok() {}
+    // macOS reports a write when the file closes, as agents' appends do.
+    let seen = (0..10).any(|_| {
+        let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+        writeln!(f, "{{}}").unwrap();
+        drop(f);
+        rx.recv_timeout(std::time::Duration::from_millis(700)).is_ok()
+    });
+    assert!(seen);
+}
+
+#[test]
+fn existing_paths_stay_under_the_folder() {
+    let t = tempfile::tempdir().unwrap();
+    let cwd = t.path().join("repo");
+    std::fs::create_dir_all(cwd.join("src")).unwrap();
+    std::fs::write(cwd.join("src/a.rs"), "").unwrap();
+    std::fs::write(t.path().join("outside.rs"), "").unwrap();
+    let ask = [
+        "src/a.rs",
+        "src/a.rs:12:3",
+        "src/b.rs",
+        "../outside.rs",
+        "src",
+        "",
+    ]
+    .map(String::from);
+    let base = cwd.canonicalize().unwrap();
+    let found = conv::existing_paths(&cwd, &ask);
+    let given: Vec<&str> = found.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(given, ["src/a.rs", "src/a.rs:12:3", "src"]);
+    assert_eq!(found[1].1, base.join("src/a.rs"));
+    let abs = cwd.join("src/a.rs").to_string_lossy().to_string();
+    assert_eq!(
+        conv::existing_paths(&cwd, std::slice::from_ref(&abs)),
+        [(abs, base.join("src/a.rs"))]
+    );
+}
+
+#[test]
 fn claude_resume_runs_in_the_project_folder() {
     let w = world();
     claude_session(&w);
@@ -497,4 +614,18 @@ fn old_logs_are_skipped_and_dropped() {
     env.days = 30;
     let (idx, _) = Index::refresh(&env).unwrap();
     assert!(!idx.files.contains_key(&log.to_string_lossy().to_string()));
+}
+
+#[test]
+fn claude_subagent_logs_show_though_all_sidechain() {
+    let parse = claude::SOURCE.conversation.unwrap().parse;
+    let line = |extra: &str| {
+        format!(
+            r#"{{"type":"assistant","isSidechain":true,{extra}"timestamp":"2026-11-01T10:00:00Z","message":{{"role":"assistant","content":[{{"type":"text","text":"hi"}}]}}}}"#
+        )
+    };
+    // A subagent's own log names the agent on every line.
+    assert_eq!(parse(line(r#""agentId":"abc123","#).as_bytes()).len(), 1);
+    // Inline in its parent's log, the subagent's turns stay out of the parent.
+    assert!(parse(line("").as_bytes()).is_empty());
 }

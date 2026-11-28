@@ -106,7 +106,15 @@ export const api = {
   sessions: (root: string) => invoke<CloneSessions>("clone_sessions", { root }),
   /** The `limit` lines of a conversation before `end` (the last ones when null). */
   conversation: (id: string, end: number | null, limit = 200) =>
-    invoke<ConversationPage>("session_conversation", { id, end, limit }),
+    invoke<ConversationPage>("session_conversation", { id, end, limit, start: null }),
+  /** The `limit` lines of a conversation from `start` on: a live session's tail. */
+  conversationAfter: (id: string, start: number, limit = 2000) =>
+    invoke<ConversationPage>("session_conversation", { id, end: null, limit, start }),
+  /** Follows a session's log: appends arrive as `conversation-appended` events. */
+  watchSession: (id: string) => invoke<void>("session_watch", { id }),
+  unwatchSession: (id: string) => invoke<void>("session_unwatch", { id }),
+  /** Which of `paths` exist under `cwd` (relative, `~/` or absolute; `:line` ok), and their full paths. */
+  sessionPaths: (cwd: string, paths: string[]) => invoke<[string, string][]>("session_paths", { cwd, paths }),
   /** Rejoins a session in a terminal; returns the command it ran. */
   resumeSession: (id: string, terminal: AppId) => invoke<string>("resume_session", { id, terminal }),
   shellStatus: () => invoke<ShellStatus>("shell_status"),

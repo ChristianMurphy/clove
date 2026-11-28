@@ -30,10 +30,6 @@ export type UiState = {
   rewind: { root: string; clone: CloneInfo } | null;
   /** The processes using a clone, or every clone of the repo when `clone` is null. */
   processes: { root: string; clone: string | null } | null;
-  /** The agent sessions linked to a clone. */
-  sessions: { root: string; clone: string } | null;
-  /** A session's conversation, by id. */
-  conversation: { id: string } | null;
   activity: boolean;
   /** The update dialog. */
   upgrade: boolean;
@@ -70,8 +66,6 @@ let state: UiState = {
   closedBulbs: {},
   rewind: null,
   processes: null,
-  sessions: null,
-  conversation: null,
   activity: false,
   upgrade: false,
 };

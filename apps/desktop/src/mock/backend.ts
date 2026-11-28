@@ -38,7 +38,7 @@ import {
   seedCheckpoints,
   worktreeCheck,
 } from "./fixtures";
-import { mockConversation, mockSessions, mockSources } from "./sessions";
+import { mockConversation, mockPaths, mockSessions, mockSources, mockUnwatch, mockWatch } from "./sessions";
 import { mockStats } from "./stats";
 
 const repos = seed();
@@ -1049,7 +1049,21 @@ const commands: Record<string, (a: Args) => unknown> = {
     );
   },
   session_conversation: (a) =>
-    mockConversation(a.id as string, (a.end as number | null) ?? null, (a.limit as number) ?? 200),
+    mockConversation(
+      a.id as string,
+      (a.end as number | null) ?? null,
+      (a.limit as number) ?? 200,
+      (a.start as number | null) ?? null,
+    ),
+  session_paths: (a) => mockPaths(a.cwd as string, a.paths as string[]),
+  session_watch: (a) => {
+    mockWatch(a.id as string, (p) => emit("conversation-appended", p));
+    return null;
+  },
+  session_unwatch: (a) => {
+    mockUnwatch(a.id as string);
+    return null;
+  },
   resume_session: async (a) => {
     await sleep(300);
     return `cd ~/src/mono && claude --resume ${a.id as string}`;

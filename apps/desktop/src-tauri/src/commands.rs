@@ -779,7 +779,7 @@ pub async fn clone_sessions(root: PathBuf) -> CmdResult<clove_core::sessions::Li
 }
 
 /// A page of a session's conversation: the `limit` lines before `end`
-/// (the last ones when null). The log's line index stays in memory, so
+/// (the last ones when null), or from `start` on when given (a live tail). The log's line index stays in memory, so
 /// paging back through a 500 MB log reads only the lines asked for.
 #[derive(Serialize)]
 pub struct ConversationPage {
@@ -797,6 +797,7 @@ pub async fn session_conversation(
     id: String,
     end: Option<usize>,
     limit: usize,
+    start: Option<usize>,
 ) -> CmdResult<ConversationPage> {
     block(move || {
         let (_, session, _) = clove_core::sessions::lookup(&id)?;
@@ -813,10 +814,125 @@ pub async fn session_conversation(
                 v.insert(clove_core::sessions::conv::Transcript::open(&session)?)
             }
         };
-        let page = t.page(end, limit.clamp(1, 2000))?;
+        let limit = limit.clamp(1, 2000);
+        let page = match start {
+            Some(start) => t.after(start, limit)?,
+            None => t.page(end, limit)?,
+        };
         Ok(ConversationPage { session, page })
     })
     .await
+}
+
+/// A conversation being watched for appends, and how many views follow it.
+struct Watching {
+    _watch: clove_core::sessions::conv::LogWatch,
+    views: usize,
+}
+
+static WATCHES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Watching>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Lines appended to a watched conversation, from `start` (the old end).
+#[derive(Serialize, Clone)]
+pub struct ConversationAppended {
+    pub id: String,
+    pub items: Vec<clove_core::sessions::conv::Item>,
+    pub start: usize,
+    pub end: usize,
+    pub total: usize,
+}
+
+/// Reads what was appended to a session's log and tells the windows.
+fn emit_appended(app: &tauri::AppHandle, id: &str, log: &std::path::Path) {
+    use tauri::Emitter;
+    let page = {
+        let Ok(mut cache) = TRANSCRIPTS.lock() else {
+            return;
+        };
+        let Some(t) = cache.get_mut(log) else { return };
+        let from = t.len();
+        match t.appended(from) {
+            Ok(Some(p)) => p,
+            _ => return,
+        }
+    };
+    let _ = app.emit(
+        "conversation-appended",
+        ConversationAppended {
+            id: id.to_string(),
+            items: page.items,
+            start: page.start,
+            end: page.end,
+            total: page.total,
+        },
+    );
+}
+
+/// Follows a session's log: on writes (settled for 150ms) the new lines go
+/// out as `conversation-appended`. One watch per session, shared by views.
+#[tauri::command]
+pub async fn session_watch(app: tauri::AppHandle, id: String) -> CmdResult<()> {
+    block(move || {
+        let mut watches = WATCHES
+            .lock()
+            .map_err(|_| anyhow::anyhow!("watch list poisoned"))?;
+        if let Some(w) = watches.get_mut(&id) {
+            w.views += 1;
+            return Ok(());
+        }
+        let (_, session, _) = clove_core::sessions::lookup(&id)?;
+        let path = {
+            let mut cache = TRANSCRIPTS
+                .lock()
+                .map_err(|_| anyhow::anyhow!("transcript cache poisoned"))?;
+            if !cache.contains_key(&session.log) {
+                let t = clove_core::sessions::conv::Transcript::open(&session)?;
+                cache.insert(session.log.clone(), t);
+            }
+            (session.log.clone(), cache[&session.log].path.clone())
+        };
+        let (key, file) = path;
+        let who = id.clone();
+        let watch =
+            clove_core::sessions::conv::watch_log(&file, std::time::Duration::from_millis(150), move || {
+                emit_appended(&app, &who, &key)
+            })?;
+        watches.insert(
+            id,
+            Watching {
+                _watch: watch,
+                views: 1,
+            },
+        );
+        Ok(())
+    })
+    .await
+}
+
+/// A view stops following; the watch ends with the last one.
+#[tauri::command]
+pub async fn session_unwatch(id: String) -> CmdResult<()> {
+    block(move || {
+        let mut watches = WATCHES
+            .lock()
+            .map_err(|_| anyhow::anyhow!("watch list poisoned"))?;
+        if let Some(w) = watches.get_mut(&id) {
+            w.views = w.views.saturating_sub(1);
+            if w.views == 0 {
+                watches.remove(&id);
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// The paths a conversation names that exist under the session's folder,
+/// each with its full path, so the app links only those.
+#[tauri::command]
+pub async fn session_paths(cwd: PathBuf, paths: Vec<String>) -> CmdResult<Vec<(String, PathBuf)>> {
+    block(move || Ok(clove_core::sessions::conv::existing_paths(&cwd, &paths))).await
 }
 
 /// Rejoins a session in the user's terminal: its agent's resume command in

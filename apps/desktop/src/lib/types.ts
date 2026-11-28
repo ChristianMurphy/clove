@@ -210,6 +210,15 @@ export type ConversationPage = {
   total: number;
 };
 
+/** Lines appended to a watched conversation, from `start` (`conversation-appended`). */
+export type ConversationAppended = {
+  id: string;
+  items: ConvItem[];
+  start: number;
+  end: number;
+  total: number;
+};
+
 /** A frozen copy of a clone (`clove_core::CheckpointInfo`). */
 export type Checkpoint = {
   id: string;

@@ -137,17 +137,14 @@ export function mockSessions(root: string, clones: string[]): Record<string, Ses
   return Object.fromEntries(clones.map((c) => [c, root === ROOT ? (byClone[c] ?? []) : []]));
 }
 
-const t0 = () => now() - 3600;
+// Fixed at load, so items keep their times as the live one grows.
+const BASE = now() - 3 * 3600;
+const LOADED = Date.now();
 
-function conversation(): ConvItem[] {
-  const at = t0();
-  const tool = (
-    id: string,
-    name: string,
-    input: string,
-    result: string,
-    extra: Partial<Extract<ConvItem, { kind: "tool" }>> = {},
-  ): ConvItem => ({
+type Tool = Extract<ConvItem, { kind: "tool" }>;
+
+function tool(id: string, name: string, input: string, result: string, at: number, extra: Partial<Tool> = {}): Tool {
+  return {
     kind: "tool",
     id,
     name,
@@ -159,92 +156,200 @@ function conversation(): ConvItem[] {
     agent: null,
     at,
     ...extra,
-  });
-  return [
-    {
-      kind: "user",
-      text: "Add an onboarding checklist to the dashboard: three steps, a progress bar, and a way to dismiss it once done.",
-      at,
-    },
-    { kind: "thinking", text: "Start by finding where the dashboard lays out its cards.", at },
-    {
-      kind: "assistant",
-      text: "I'll make a clone for this so `main` stays clean, then look at how the dashboard **lays out cards**.",
-      at,
-    },
-    tool(
-      "t1",
-      "Bash",
-      "clove new feat/onboarding-checklist --json",
-      '{"path": "~/src/mono.clove/feat-onboarding-checklist/mono"}',
-      {
-        view: { view: "shell", command: "clove new feat/onboarding-checklist --json" },
-      },
-    ),
-    tool(
-      "t2",
-      "Grep",
-      "DashboardCard",
-      "src/dashboard/layout.tsx\nsrc/dashboard/cards/usage.tsx\nsrc/dashboard/cards/team.tsx",
-    ),
-    tool("t3", "TodoWrite", "3 todos", "Todos updated", {
-      view: {
-        view: "todos",
-        items: [
-          { text: "Checklist component with three steps", status: "completed" },
-          { text: "Progress bar and dismiss", status: "in_progress" },
-          { text: "Tests for dismiss persistence", status: "pending" },
-        ],
-      },
-    }),
-    tool(
-      "t4",
-      "Edit",
-      "~/src/mono.clove/feat-onboarding-checklist/mono/src/dashboard/layout.tsx",
-      "The file was updated.",
-      {
-        view: {
-          view: "edit",
-          path: "src/dashboard/layout.tsx",
-          old: "export function Layout() {\n  return (\n    <Grid>\n      <UsageCard />\n      <TeamCard />\n    </Grid>\n  );\n}\n",
-          new: "export function Layout() {\n  const steps = useChecklist();\n  return (\n    <Grid>\n      {!steps.dismissed && <Checklist steps={steps} />}\n      <UsageCard />\n      <TeamCard />\n    </Grid>\n  );\n}\n",
-        },
-      },
-    ),
-    tool(
-      "t5",
-      "Agent",
-      "Build the checklist component and its tests",
-      "Done: component, hook and 6 tests, all passing.",
-      {
-        agent: "agent-a41f0c9e2b7d",
-      },
-    ),
-    tool(
-      "t6",
-      "Bash",
-      "pnpm test src/dashboard",
-      "✓ checklist.test.tsx (6)\n✓ layout.test.tsx (3)\n\nTest Files  2 passed\nTests  9 passed",
-      {
-        view: { view: "shell", command: "pnpm test src/dashboard" },
-      },
-    ),
-    { kind: "note", text: "/compact", at },
-    {
-      kind: "assistant",
-      text: "The checklist is in:\n\n- `Checklist` renders the three steps with a progress bar\n- `useChecklist` keeps progress and the dismissal per workspace\n- 9 tests pass\n\n| step | done when |\n|---|---|\n| Invite a teammate | an invite is sent |\n| Connect a repo | a repo is linked |\n| Deploy | the first deploy succeeds |\n\nWant me to open the PR?",
-      at,
-    },
-    { kind: "user", text: "Yes, open it as a draft.", at },
-  ];
+  };
 }
 
-export function mockConversation(id: string, end: number | null, limit: number): ConversationPage {
+const shell = (id: string, command: string, result: string, at: number, error = false) =>
+  tool(id, "Bash", command, result, at, { view: { view: "shell", command }, error });
+
+const FILES = [
+  "src/dashboard/layout.tsx",
+  "src/dashboard/checklist.tsx",
+  "src/dashboard/use-checklist.ts",
+  "src/dashboard/checklist.test.tsx",
+  "src/api/workspace.ts",
+  "packages/ui/src/progress.tsx",
+];
+
+const PROMPTS = [
+  "Add an onboarding checklist to the dashboard: three steps, a progress bar, and a way to dismiss it once done.",
+  "The progress bar jumps when a step completes. Can it animate instead?",
+  "Persist the dismissal per workspace, not per browser.",
+  "Run the whole dashboard test suite and fix whatever breaks.",
+  "The invite step should count pending invites too.",
+  "Make the checklist keyboard accessible: focus order, aria labels, Escape to dismiss.",
+  "Add a storybook story for each state of the checklist.",
+  "Rebase on main and resolve the conflict in `src/dashboard/layout.tsx`.",
+  "Write the PR description.\n\nKeep it short: what, why, how it was tested.",
+];
+
+/** One agent turn: a prompt, steps, a reply. Deterministic per turn. */
+function turn(n: number, at: number): ConvItem[] {
+  const out: ConvItem[] = [{ kind: "user", text: PROMPTS[n % PROMPTS.length], at }];
+  let t = at;
+  const tick = (s: number) => {
+    t += s;
+    return t;
+  };
+  out.push({ kind: "thinking", text: `Turn ${n + 1}: look at what the change touches first, then test.`, at: tick(4) });
+  out.push({
+    kind: "assistant",
+    text: `Looking at \`${FILES[n % FILES.length]}\` and \`${FILES[(n + 2) % FILES.length]}\` first.`,
+    at: tick(3),
+  });
+  const steps = 8 + ((n * 7) % 9);
+  for (let k = 0; k < steps; k++) {
+    const id = `t${n}-${k}`;
+    const file = FILES[(n + k) % FILES.length];
+    switch (k % 6) {
+      case 0:
+        out.push(
+          shell(
+            id,
+            `pnpm vitest run ${file.replace(/\.tsx?$/, "")} --reporter=dot`,
+            `${Array.from({ length: 4 + (k % 30) }, (_, l) => `  ✓ ${file} > case ${l + 1} (${(l * 7) % 40}ms)`).join("\n")}\n\nTest Files  1 passed\nTests  ${4 + (k % 30)} passed`,
+            tick(9),
+          ),
+        );
+        break;
+      case 1:
+        out.push(tool(id, "Read", `~/src/mono/${file}`, `export function x() {}\n// ${file}`, tick(2)));
+        break;
+      case 2:
+        out.push(tool(id, "Grep", "useChecklist", FILES.slice(0, 3).join("\n"), tick(2)));
+        break;
+      case 3:
+        out.push(
+          tool(id, "Edit", `~/src/mono/${file}`, "The file was updated.", tick(6), {
+            view: {
+              view: "edit",
+              path: file,
+              old: "export function Layout() {\n  return (\n    <Grid>\n      <UsageCard />\n    </Grid>\n  );\n}\n",
+              new: `export function Layout() {\n  const steps = useChecklist();\n  // turn ${n + 1}\n  return (\n    <Grid>\n      {!steps.dismissed && <Checklist steps={steps} />}\n      <UsageCard />\n    </Grid>\n  );\n}\n`,
+            },
+          }),
+        );
+        break;
+      case 4:
+        out.push(
+          shell(
+            id,
+            `git status --short && git diff --stat`,
+            ` M ${file}\n ${file} | 6 +++++-\n 1 file changed, 5 insertions(+), 1 deletion(-)`,
+            tick(3),
+            n === 3 && k === 4,
+          ),
+        );
+        break;
+      case 5:
+        out.push(
+          tool(id, "Write", `~/src/mono/${file}.snap`, "File created.", tick(5), {
+            view: { view: "write", path: `${file}.snap`, content: `// snapshot ${n}\nexports[\`checklist\`] = 3;\n` },
+          }),
+        );
+        break;
+    }
+  }
+  if (n === 0)
+    out.push(
+      tool(
+        `t${n}-agent`,
+        "Agent",
+        "Build the checklist component and its tests",
+        "Done: component, hook and 6 tests.",
+        tick(40),
+        {
+          agent: "agent-a41f0c9e2b7d",
+          detail: JSON.stringify(
+            { description: "Build the checklist component and its tests", subagent_type: "general-purpose" },
+            null,
+            2,
+          ),
+        },
+      ),
+    );
+  out.push({
+    kind: "assistant",
+    text: `Done with turn ${n + 1}. The change is in \`${FILES[(n + 1) % FILES.length]}\`:\n\n\`\`\`ts\nexport function useChecklist(workspace: string) {\n  const [done, setDone] = useState<Step[]>([]);\n  return { done, dismissed: done.length === 3 };\n}\n\`\`\`\n\n| step | done when |\n|---|---|\n| Invite a teammate | an invite is sent |\n| Deploy | the first deploy succeeds |\n\nAll tests pass. Anything else?`,
+    at: tick(8),
+  });
+  if (n === 4) out.push({ kind: "note", text: "/compact", at: tick(1) });
+  return out;
+}
+
+const TURNS = 20;
+const STATIC: ConvItem[] = (() => {
+  const out: ConvItem[] = [];
+  let at = BASE;
+  for (let n = 0; n < TURNS; n++) {
+    const items = turn(n, at);
+    out.push(...items);
+    at = items[items.length - 1].at + 120 + n * 30;
+  }
+  return out;
+})();
+
+/** The live session's lines: the fixed ones, then one more every 2s */
+function conversation(id: string): { items: ConvItem[]; live: boolean } {
+  if (id !== coordinator) return { items: STATIC, live: false };
+  const grown = Math.min(400, Math.floor((Date.now() - LOADED) / 2000));
+  const last = STATIC[STATIC.length - 1].at;
+  const more: ConvItem[] = [{ kind: "user", text: "Now add analytics events for each step.", at: last + 60 }];
+  for (let k = 0; more.length < grown; k++) {
+    const at = last + 60 + (k + 1) * 5;
+    more.push(
+      k % 3 === 2
+        ? { kind: "assistant", text: `Added event ${k + 1}: \`checklist_step_${k}\`.`, at }
+        : shell(`live-${k}`, `pnpm vitest run src/analytics --reporter=dot # ${k}`, `✓ ${k + 3} passed`, at),
+    );
+  }
+  return { items: [...STATIC, ...more.slice(0, grown)], live: true };
+}
+
+/** Mock folder: paths under the clone or the repo exist, `missing` ones don't. */
+export function mockPaths(cwd: string, paths: string[]): [string, string][] {
+  return paths
+    .filter((p) => /^(~\/src\/mono\/|\/Users\/ada\/src\/mono|src\/|packages\/)/.test(p) && !p.includes("missing"))
+    .map((p) => [p, p.startsWith("~/") ? `/Users/ada/${p.slice(2)}` : p.startsWith("/") ? p : `${cwd}/${p}`]);
+}
+
+export function mockConversation(id: string, end: number | null, limit: number, from: number | null): ConversationPage {
   const all = Object.values(byClone).flat();
   const session = all.find((l) => l.id === id) ?? all[0];
-  const items = conversation();
+  const { items, live } = conversation(id);
   const total = items.length;
-  const stop = Math.min(end ?? total, total);
-  const start = Math.max(0, stop - limit);
-  return { session, items: items.slice(start, stop), start, end: stop, total };
+  const stop = from === null ? Math.min(end ?? total, total) : Math.min(total, from + limit);
+  const start = from === null ? Math.max(0, stop - limit) : Math.min(from, total);
+  const page = items.slice(start, stop);
+  // The newest call of a live session still runs: no result yet.
+  const lastItem = page[page.length - 1];
+  if (live && stop === total && lastItem?.kind === "tool")
+    page[page.length - 1] = { ...lastItem, result: null, result_lines: 0 };
+  return { session, items: page, start, end: stop, total };
+}
+
+/** Watches on the mock's logs: the live one "appends" on a timer, as the app's watcher would report. */
+const watches = new Map<string, { views: number; timer: ReturnType<typeof setInterval> }>();
+
+export function mockWatch(id: string, emit: (p: unknown) => void) {
+  const w = watches.get(id);
+  if (w) {
+    w.views++;
+    return;
+  }
+  let seen = conversation(id).items.length;
+  const timer = setInterval(() => {
+    const { items } = conversation(id);
+    if (items.length <= seen) return;
+    emit({ id, items: items.slice(seen), start: seen, end: items.length, total: items.length });
+    seen = items.length;
+  }, 2000);
+  watches.set(id, { views: 1, timer });
+}
+
+export function mockUnwatch(id: string) {
+  const w = watches.get(id);
+  if (!w || --w.views > 0) return;
+  clearInterval(w.timer);
+  watches.delete(id);
 }
