@@ -4,13 +4,15 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::width;
+use crate::keys::{Binding, Hint, Key::Any, Key::Ctrl, bind, find, hint};
 use crate::model::{Hit, Modal, Msg, ToastKind};
 use crate::panes;
 use crate::theme::{self, AMBER, BOTTLE, LINE, MUTED, RED, SAGE, bold, fg, muted};
 use clove_core::diff::{CloneDiff, Package};
 use clove_core::patch::{self, Change, FilePatch, Fold, LineKind};
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyCode::*;
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -647,51 +649,44 @@ impl DiffView {
     /// Handles a key; Some(path) asks to open that file in the editor, and
     /// `close` asks to leave the view, `reload` to load again.
     pub fn key(&mut self, k: KeyEvent, prefs: &mut DiffPrefs) -> KeyResult {
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let page = self.page.max(2) as isize;
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('q') => return KeyResult::Close,
-            KeyCode::Char('r') => return KeyResult::Reload,
-            KeyCode::Char('s') => prefs.split = !prefs.split,
-            KeyCode::Char('w') => {
+        let Some(action) = find(KEYS, k) else {
+            return KeyResult::None;
+        };
+        match action {
+            DiffKey::Close => return KeyResult::Close,
+            DiffKey::Reload => return KeyResult::Reload,
+            DiffKey::Split => prefs.split = !prefs.split,
+            DiffKey::Wrap => {
                 prefs.wrap = !prefs.wrap;
                 self.hscroll = 0;
             }
-            KeyCode::Char('o') => prefs.by_changes = !prefs.by_changes,
-            KeyCode::Char('g') => {
+            DiffKey::Order => prefs.by_changes = !prefs.by_changes,
+            DiffKey::Group => {
                 prefs.grouped = !prefs.grouped;
                 self.cursor = None;
             }
-            KeyCode::Char('f') => prefs.tree = !prefs.tree,
-            KeyCode::Down | KeyCode::Char('j') | KeyCode::Up | KeyCode::Char('k') => {
+            DiffKey::Tree => prefs.tree = !prefs.tree,
+            DiffKey::File(d) => {
                 let entries = self.entries(*prefs);
                 if entries.is_empty() {
                     return KeyResult::None;
                 }
-                let d = if matches!(k.code, KeyCode::Down | KeyCode::Char('j')) {
-                    1
-                } else {
-                    -1
-                };
                 let next = match self.current(&entries) {
                     Some(i) => (i as isize + d).clamp(0, entries.len() as isize - 1) as usize,
                     None => 0,
                 };
                 self.select(entries[next].clone());
             }
-            KeyCode::Char('d') if ctrl => self.scroll(page / 2),
-            KeyCode::Char('u') if ctrl => self.scroll(-page / 2),
-            KeyCode::PageDown | KeyCode::Char(' ') => self.scroll(page - 2),
-            KeyCode::PageUp | KeyCode::Char('b') => self.scroll(-(page - 2)),
-            KeyCode::Char('J') => self.scroll(1),
-            KeyCode::Char('K') => self.scroll(-1),
-            KeyCode::Home => self.scroll(isize::MIN / 2),
-            KeyCode::End | KeyCode::Char('G') => self.scroll(isize::MAX / 2),
-            KeyCode::Left | KeyCode::Char('h') if !prefs.wrap => {
-                self.hscroll = self.hscroll.saturating_sub(8)
-            }
-            KeyCode::Right | KeyCode::Char('l') if !prefs.wrap => self.hscroll += 8,
-            KeyCode::Enter | KeyCode::Char('z') => {
+            DiffKey::HalfPage(d) => self.scroll(d * (page / 2)),
+            DiffKey::Page(d) => self.scroll(d * (page - 2)),
+            DiffKey::Line(d) => self.scroll(d),
+            DiffKey::Top => self.scroll(isize::MIN / 2),
+            DiffKey::Bottom => self.scroll(isize::MAX / 2),
+            DiffKey::Side(_) if prefs.wrap => {}
+            DiffKey::Side(d) if d < 0 => self.hscroll = self.hscroll.saturating_sub(8),
+            DiffKey::Side(_) => self.hscroll += 8,
+            DiffKey::Open => {
                 let entries = self.entries(*prefs);
                 match self.current(&entries).map(|i| entries[i].clone()) {
                     Some(Entry::Group(g)) if k.code == KeyCode::Enter => {
@@ -717,14 +712,14 @@ impl DiffView {
                     }
                 }
             }
-            KeyCode::Char('e') => {
+            DiffKey::Edit => {
                 if let (Some(f), Some(d)) = (self.focus_file(*prefs), self.data())
                     && d.files[f].change != Change::Deleted
                 {
                     return KeyResult::Edit(d.files[f].path.clone());
                 }
             }
-            _ => {}
+            DiffKey::Resize(_) => {}
         }
         KeyResult::None
     }
@@ -1560,14 +1555,7 @@ impl App {
         k: KeyEvent,
     ) -> (Option<Modal>, Vec<Effect>) {
         use crate::diffview::KeyResult;
-        // `{` `}` move the border between the file list and the diff, `=` resets it.
-        let resize = match k.code {
-            KeyCode::Char('{') => Some(-2),
-            KeyCode::Char('}') => Some(2),
-            KeyCode::Char('=') => Some(0),
-            _ => None,
-        };
-        if let Some(delta) = resize {
+        if let Some(DiffKey::Resize(delta)) = find(KEYS, k) {
             let split = &mut self.panes.diff;
             let changed = if delta == 0 {
                 split.reset_all();
@@ -1641,18 +1629,75 @@ impl App {
     }
 }
 
-pub fn hints(p: DiffPrefs) -> Vec<crate::ui::Hint> {
-    use KeyCode::*;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiffKey {
+    Close,
+    Reload,
+    Split,
+    Wrap,
+    Order,
+    Group,
+    Tree,
+    /// The next (1) or previous (-1) entry of the file list.
+    File(isize),
+    HalfPage(isize),
+    Page(isize),
+    Line(isize),
+    Top,
+    Bottom,
+    /// Scrolls sideways, unwrapped.
+    Side(isize),
+    /// Unfolds the file (Enter also opens a package).
+    Open,
+    Edit,
+    /// Moves the border between the file list and the diff; 0 resets it.
+    Resize(i32),
+}
+
+pub const KEYS: &[Binding<DiffKey>] = &[
+    bind(&[Any(Down), Any(Char('j'))], "↑↓", "file", DiffKey::File(1)),
+    bind(&[Any(Up), Any(Char('k'))], "↑", "file", DiffKey::File(-1)),
+    bind(
+        &[Any(Char(' ')), Any(PageDown)],
+        "space",
+        "page",
+        DiffKey::Page(1),
+    ),
+    bind(&[Any(PageUp), Any(Char('b'))], "pgup", "page", DiffKey::Page(-1)),
+    bind(&[Ctrl(Char('d'))], "ctrl-d", "half page", DiffKey::HalfPage(1)),
+    bind(&[Ctrl(Char('u'))], "ctrl-u", "half page", DiffKey::HalfPage(-1)),
+    bind(&[Any(Char('J'))], "J", "line", DiffKey::Line(1)),
+    bind(&[Any(Char('K'))], "K", "line", DiffKey::Line(-1)),
+    bind(&[Any(Home)], "home", "top", DiffKey::Top),
+    bind(&[Any(End), Any(Char('G'))], "end", "bottom", DiffKey::Bottom),
+    bind(&[Any(Left), Any(Char('h'))], "←", "left", DiffKey::Side(-1)),
+    bind(&[Any(Right), Any(Char('l'))], "→", "right", DiffKey::Side(1)),
+    bind(&[Any(Enter), Any(Char('z'))], "⏎", "open", DiffKey::Open),
+    bind(&[Any(Char('s'))], "s", "split", DiffKey::Split),
+    bind(&[Any(Char('w'))], "w", "wrap", DiffKey::Wrap),
+    bind(&[Any(Char('o'))], "o", "by size", DiffKey::Order),
+    bind(&[Any(Char('g'))], "g", "packages", DiffKey::Group),
+    bind(&[Any(Char('f'))], "f", "tree", DiffKey::Tree),
+    bind(&[Any(Char('e'))], "e", "edit", DiffKey::Edit),
+    bind(&[Any(Char('r'))], "r", "reload", DiffKey::Reload),
+    bind(&[Any(Char('{'))], "{", "narrower", DiffKey::Resize(-2)),
+    bind(&[Any(Char('}'))], "}", "wider", DiffKey::Resize(2)),
+    bind(&[Any(Char('='))], "=", "reset", DiffKey::Resize(0)),
+    bind(&[Any(Esc), Any(Char('q'))], "esc", "back", DiffKey::Close),
+];
+
+pub fn hints(p: DiffPrefs) -> Vec<Hint> {
+    let h = |a| hint(KEYS, a);
     vec![
-        ("↑↓", "file", Down),
-        ("space", "page", Char(' ')),
-        ("⏎", "open", Enter),
-        ("s", if p.split { "unified" } else { "split" }, Char('s')),
-        ("w", if p.wrap { "no wrap" } else { "wrap" }, Char('w')),
-        ("o", if p.by_changes { "by path" } else { "by size" }, Char('o')),
-        ("g", if p.grouped { "ungroup" } else { "packages" }, Char('g')),
-        ("e", "edit", Char('e')),
-        ("esc", "back", Esc),
+        h(DiffKey::File(1)),
+        h(DiffKey::Page(1)),
+        h(DiffKey::Open),
+        h(DiffKey::Split).label(if p.split { "unified" } else { "split" }),
+        h(DiffKey::Wrap).label(if p.wrap { "no wrap" } else { "wrap" }),
+        h(DiffKey::Order).label(if p.by_changes { "by path" } else { "by size" }),
+        h(DiffKey::Group).label(if p.grouped { "ungroup" } else { "packages" }),
+        h(DiffKey::Edit),
+        h(DiffKey::Close),
     ]
 }
 

@@ -4,11 +4,13 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, trunc_left, width};
+use crate::keys::{self, Binding, Hint, Key::Any, bind, hint};
 use crate::model::*;
 use crate::theme::*;
-use crate::ui::{Hint, button, centered, key_hit, modal_block, open_modal, put, row};
+use crate::ui::{button, centered, key_hit, modal_block, open_modal, put, row};
 use clove_core::{InitPreview, RepoCandidate};
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Modifier;
@@ -191,22 +193,17 @@ impl App {
         if v.preview.is_some() {
             return self.add_repo_preview_key(v, k);
         }
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let n = self.repo_matches(&v).len();
         let before = v.input.text.clone();
-        match k.code {
-            KeyCode::Esc => return (None, vec![]),
-            KeyCode::Enter => return self.add_repo_choose(v),
-            KeyCode::Char(' ') if v.input.text.is_empty() => return self.add_repo_choose(v),
-            KeyCode::Up | KeyCode::Down if n > 0 => {
-                v.pick = if k.code == KeyCode::Up {
-                    (v.pick + n - 1) % n
-                } else {
-                    (v.pick + 1) % n
-                };
+        match keys::find(PICK, k) {
+            Some(PickKey::Close) => return (None, vec![]),
+            Some(PickKey::Preview) => return self.add_repo_choose(v),
+            Some(PickKey::Space) if v.input.text.is_empty() => return self.add_repo_choose(v),
+            Some(PickKey::Move(d)) if n > 0 => {
+                v.pick = (v.pick as isize + d).rem_euclid(n as isize) as usize;
                 v.browsing = true;
             }
-            KeyCode::Tab => {
+            Some(PickKey::Complete) => {
                 let t = v.input.text.clone();
                 if looks_like_path(&t) && !v.browsing {
                     if let Some(c) = complete(&t, &self.start_dir) {
@@ -217,18 +214,9 @@ impl App {
                     v.input.set(&s);
                 }
             }
-            KeyCode::Left => v.input.left(),
-            KeyCode::Right => v.input.right(),
-            KeyCode::Home => v.input.home(),
-            KeyCode::End => v.input.end(),
-            KeyCode::Backspace => v.input.backspace(),
-            KeyCode::Delete => v.input.delete(),
-            KeyCode::Char('a') if ctrl => v.input.home(),
-            KeyCode::Char('e') if ctrl => v.input.end(),
-            KeyCode::Char('u') if ctrl => v.input.set(""),
-            KeyCode::Char('w') if ctrl => v.input.delete_word(),
-            KeyCode::Char(c) if !ctrl => v.input.insert(c),
-            _ => {}
+            _ => {
+                v.input.edit(k);
+            }
         }
         if v.input.text != before {
             v.pick = 0;
@@ -260,31 +248,24 @@ impl App {
             return (Some(Modal::AddRepo(v)), vec![]);
         };
         let ready = matches!(p.result, Some(Ok(_)));
-        let confirm = match k.code {
-            KeyCode::Esc | KeyCode::Backspace => {
+        let confirm = match keys::find(PREVIEW, k) {
+            Some(PreviewKey::Back) => {
                 v.preview = None;
                 return (Some(Modal::AddRepo(v)), vec![]);
             }
-            KeyCode::Char('n') | KeyCode::Char('q') => return (None, vec![]),
-            KeyCode::Left
-            | KeyCode::Right
-            | KeyCode::Up
-            | KeyCode::Down
-            | KeyCode::Tab
-            | KeyCode::BackTab
-                if ready =>
-            {
+            Some(PreviewKey::Close) => return (None, vec![]),
+            Some(PreviewKey::Swap) if ready => {
                 p.cancel = !p.cancel;
                 false
             }
-            KeyCode::Enter | KeyCode::Char(' ') => {
+            Some(PreviewKey::Press) => {
                 if ready && p.cancel {
                     return (None, vec![]);
                 }
                 true
             }
-            KeyCode::Char('y') => true,
-            _ => false,
+            Some(PreviewKey::Yes) => true,
+            Some(PreviewKey::Swap) | None => false,
         };
         if !confirm {
             return (Some(Modal::AddRepo(v)), vec![]);
@@ -355,30 +336,75 @@ pub fn preview(tx: Sender<Msg>, path: PathBuf) {
 
 // ---- drawing -----------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickKey {
+    Close,
+    Preview,
+    /// Previews too, while nothing is typed; else types a space.
+    Space,
+    Move(isize),
+    Complete,
+}
+
+/// Other keys edit the path or filter.
+pub const PICK: &[Binding<PickKey>] = &[
+    bind(&[Any(Enter)], "⏎", "preview", PickKey::Preview),
+    bind(&[Any(Char(' '))], "space", "preview", PickKey::Space),
+    bind(&[Any(Down)], "↑↓", "pick", PickKey::Move(1)),
+    bind(&[Any(Up)], "↑", "pick", PickKey::Move(-1)),
+    bind(&[Any(Tab)], "tab", "complete", PickKey::Complete),
+    bind(&[Any(Esc)], "esc", "close", PickKey::Close),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewKey {
+    /// To the list.
+    Back,
+    Close,
+    Swap,
+    Press,
+    Yes,
+}
+
+pub const PREVIEW: &[Binding<PreviewKey>] = &[
+    bind(&[Any(Enter), Any(Char(' '))], "⏎", "init", PreviewKey::Press),
+    bind(
+        &[Any(Right), Any(Left), Any(Up), Any(Down), Any(Tab), Any(BackTab)],
+        "←→",
+        "move",
+        PreviewKey::Swap,
+    ),
+    bind(&[Any(Esc), Any(Backspace)], "esc", "back", PreviewKey::Back),
+    bind(
+        &[Any(Char('n')), Any(Char('q'))],
+        "n",
+        "cancel",
+        PreviewKey::Close,
+    ),
+    bind(&[Any(Char('y'))], "y", "init", PreviewKey::Yes),
+];
+
 pub fn hints(v: &AddRepo) -> Vec<Hint> {
-    use KeyCode::*;
     match &v.preview {
-        None => vec![
-            ("⏎", "preview", Enter),
-            ("↑↓", "pick", Down),
-            ("tab", "complete", Tab),
-            ("esc", "close", Esc),
-        ],
+        None => [
+            PickKey::Preview,
+            PickKey::Move(1),
+            PickKey::Complete,
+            PickKey::Close,
+        ]
+        .map(|a| hint(PICK, a))
+        .to_vec(),
         Some(p) => match &p.result {
             Some(Ok(pr)) => vec![
-                (
-                    "⏎",
-                    match (p.cancel, pr.initialized) {
-                        (true, _) => "cancel",
-                        (false, true) => "open",
-                        (false, false) => "init",
-                    },
-                    Enter,
-                ),
-                ("←→", "move", Right),
-                ("esc", "back", Esc),
+                hint(PREVIEW, PreviewKey::Press).label(match (p.cancel, pr.initialized) {
+                    (true, _) => "cancel",
+                    (false, true) => "open",
+                    (false, false) => "init",
+                }),
+                hint(PREVIEW, PreviewKey::Swap),
+                hint(PREVIEW, PreviewKey::Back),
             ],
-            _ => vec![("esc", "back", Esc)],
+            _ => vec![hint(PREVIEW, PreviewKey::Back)],
         },
     }
 }

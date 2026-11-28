@@ -2,12 +2,13 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, width};
+use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, cut};
 use crate::ui::*;
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode::*, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
@@ -18,15 +19,25 @@ pub struct RemovalsView {
     pub scroll: Smooth,
 }
 
+impl RemovalsView {
+    /// Scrolls by the key's binding in `keys`; false when it closes the view.
+    pub fn key(&mut self, keys: &[Binding<Scroll>], k: KeyEvent) -> bool {
+        match find(keys, k) {
+            Some(Scroll::Close) => return false,
+            Some(Scroll::Lines(n)) => self.scroll.set(self.scroll.target().saturating_add_signed(n)),
+            Some(Scroll::Page(n)) => self
+                .scroll
+                .set(self.scroll.target().saturating_add_signed(10 * n)),
+            None => {}
+        }
+        true
+    }
+}
+
 impl App {
     pub(crate) fn removals_key(&mut self, mut v: RemovalsView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('L') | KeyCode::Enter => return (None, vec![]),
-            KeyCode::Up | KeyCode::Char('k') => v.scroll.set(v.scroll.target().saturating_sub(1)),
-            KeyCode::Down | KeyCode::Char('j') => v.scroll.set(v.scroll.target() + 1),
-            KeyCode::PageUp => v.scroll.set(v.scroll.target().saturating_sub(10)),
-            KeyCode::PageDown | KeyCode::Char(' ') => v.scroll.set(v.scroll.target() + 10),
-            _ => {}
+        if !v.key(KEYS, k) {
+            return (None, vec![]);
         }
         (Some(Modal::Removals(v)), vec![])
     }
@@ -42,8 +53,30 @@ impl App {
 
 // ---- drawing -----------------------------------------------------------
 
+/// What a key does in a view that only scrolls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scroll {
+    Close,
+    Lines(isize),
+    Page(isize),
+}
+
+/// The log's keys; the timings' are the same but for the key that opened them.
+pub const KEYS: &[Binding<Scroll>] = &[
+    bind(&[Any(Down), Any(Char('j'))], "↑↓", "scroll", Scroll::Lines(1)),
+    bind(&[Any(Up), Any(Char('k'))], "↑", "scroll", Scroll::Lines(-1)),
+    bind(&[Any(PageDown), Any(Char(' '))], "pgdn", "page", Scroll::Page(1)),
+    bind(&[Any(PageUp)], "pgup", "page", Scroll::Page(-1)),
+    bind(
+        &[Any(Esc), Any(Char('q')), Any(Char('L')), Any(Enter)],
+        "esc",
+        "close",
+        Scroll::Close,
+    ),
+];
+
 pub fn hints() -> Vec<Hint> {
-    vec![("↑↓", "scroll", KeyCode::Down), ("esc", "close", KeyCode::Esc)]
+    vec![hint(KEYS, Scroll::Lines(1)), hint(KEYS, Scroll::Close)]
 }
 
 /// `clove log` for this repo: when, by what, what, why, and how to get the

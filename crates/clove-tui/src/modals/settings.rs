@@ -3,13 +3,15 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, trunc_left, width};
+use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, Tip, cut, cut_left};
 use crate::ui::*;
 use clove_core::settings::{self, FIELDS, FieldState, Kind, Layer};
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyCode::*;
+use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -156,7 +158,6 @@ impl App {
         mut v: SettingsView,
         k: KeyEvent,
     ) -> (Option<Modal>, Vec<Effect>) {
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let Some(mut e) = v.editing.take() else {
             return (Some(Modal::Settings(v)), vec![]);
         };
@@ -165,9 +166,9 @@ impl App {
             Kind::Choice { options } => Some(options),
             _ => None,
         };
-        match (k.code, choices) {
-            (KeyCode::Esc, _) => return (Some(Modal::Settings(v)), vec![]),
-            (KeyCode::Enter, _) => {
+        match (find(EDIT, k), choices) {
+            (Some(EditKey::Cancel), _) => return (Some(Modal::Settings(v)), vec![]),
+            (Some(EditKey::Save), _) => {
                 if let Err(err) = settings::parse_value(f, &e.input.text) {
                     self.toast(ToastKind::Err, format!("{err:#}"));
                     v.editing = Some(e);
@@ -177,29 +178,16 @@ impl App {
                 return (Some(Modal::Settings(v)), fx);
             }
             // A choice cycles through its options; nothing to type.
-            (
-                KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') | KeyCode::Up | KeyCode::Down,
-                Some(opts),
-            ) => {
+            (Some(EditKey::Cycle(d)), Some(opts)) => {
                 let n = opts.len();
                 let at = opts.iter().position(|o| *o == e.input.text).unwrap_or(0);
-                let back = matches!(k.code, KeyCode::Left | KeyCode::Up);
                 e.input
-                    .set(opts[if back { (at + n - 1) % n } else { (at + 1) % n }]);
+                    .set(opts[(at as isize + d).rem_euclid(n as isize) as usize]);
             }
             (_, Some(_)) => {}
-            (KeyCode::Left, None) => e.input.left(),
-            (KeyCode::Right, None) => e.input.right(),
-            (KeyCode::Home, None) => e.input.home(),
-            (KeyCode::End, None) => e.input.end(),
-            (KeyCode::Backspace, None) => e.input.backspace(),
-            (KeyCode::Delete, None) => e.input.delete(),
-            (KeyCode::Char('a'), None) if ctrl => e.input.home(),
-            (KeyCode::Char('e'), None) if ctrl => e.input.end(),
-            (KeyCode::Char('u'), None) if ctrl => e.input.set(""),
-            (KeyCode::Char('w'), None) if ctrl => e.input.delete_word(),
-            (KeyCode::Char(c), None) if !ctrl => e.input.insert(c),
-            _ => {}
+            (_, None) => {
+                e.input.edit(k);
+            }
         }
         v.editing = Some(e);
         (Some(Modal::Settings(v)), vec![])
@@ -256,12 +244,12 @@ impl App {
         let actions = self.settings_actions();
         let n = actions.len();
         let on = actions[v.cursor.min(n - 1)];
-        match k.code {
-            KeyCode::Left | KeyCode::Right => {
-                let i = v.target.index() + if k.code == KeyCode::Left { 2 } else { 1 };
-                v.target = Layer::ALL[i % 3];
+        match find(KEYS, k) {
+            Some(SettingsKey::Layer(d)) => {
+                let i = (v.target.index() as isize + d).rem_euclid(3) as usize;
+                v.target = Layer::ALL[i];
             }
-            KeyCode::Char('x') | KeyCode::Delete | KeyCode::Backspace => {
+            Some(SettingsKey::Reset) => {
                 if let SettingsAction::Field(i) = on {
                     let fx = if self.field_state(i).is_some_and(|s| s.get(v.target).is_none()) {
                         self.toast(
@@ -280,39 +268,23 @@ impl App {
                     return self.settings_agents(v, false);
                 }
             }
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('s') | KeyCode::Char(',') => {
-                return (None, vec![]);
-            }
-            KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
-                v.cursor = (v.cursor + n - 1) % n;
+            Some(SettingsKey::Close) => return (None, vec![]),
+            Some(SettingsKey::Move(d)) => {
+                v.cursor = (v.cursor as isize + d).rem_euclid(n as isize) as usize;
                 v.follow = true;
             }
-            KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
-                v.cursor = (v.cursor + 1) % n;
-                v.follow = true;
-            }
-            KeyCode::PageUp => {
+            Some(SettingsKey::Page(d)) => {
                 v.follow = false;
-                v.scroll.set(v.scroll.target().saturating_sub(page));
+                v.scroll
+                    .set(v.scroll.target().saturating_add_signed(d * page as isize));
             }
-            KeyCode::PageDown => {
-                v.follow = false;
-                v.scroll.set(v.scroll.target() + page);
-            }
-            KeyCode::Enter | KeyCode::Char(' ') => {
+            Some(SettingsKey::Act) => {
                 let a = actions[v.cursor.min(n - 1)];
                 return self.settings_act(v, a);
             }
-            // Earlier single-letter shortcuts still work, unadvertised.
-            KeyCode::Char('E') => return self.settings_act(v, SettingsAction::Edit(0)),
-            KeyCode::Char('t') => return self.settings_act(v, SettingsAction::Edit(1)),
-            KeyCode::Char('e') => return self.settings_act(v, SettingsAction::Edit(2)),
-            KeyCode::Char('i') => return self.settings_act(v, SettingsAction::Shell),
-            KeyCode::Char('S') => return self.settings_act(v, SettingsAction::Service),
-            KeyCode::Char('A') if self.agents.is_some() => {
-                return self.settings_act(v, SettingsAction::Agents);
-            }
-            _ => {}
+            Some(SettingsKey::Do(SettingsAction::Agents)) if self.agents.is_none() => {}
+            Some(SettingsKey::Do(a)) => return self.settings_act(v, a),
+            None => {}
         }
         (Some(Modal::Settings(v)), vec![])
     }
@@ -365,15 +337,121 @@ pub fn write_config(w: &ConfigWrite) -> anyhow::Result<String> {
 
 // ---- drawing -----------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsKey {
+    Close,
+    Move(isize),
+    Page(isize),
+    /// The next (1) or previous (-1) file edits go to.
+    Layer(isize),
+    /// Drops the setting from that file.
+    Reset,
+    /// What Enter does on the focused row.
+    Act,
+    /// A row's action wherever the cursor is.
+    Do(SettingsAction),
+}
+
+pub const KEYS: &[Binding<SettingsKey>] = &[
+    bind(
+        &[Any(Down), Any(Char('j')), Any(Tab)],
+        "↑↓",
+        "move",
+        SettingsKey::Move(1),
+    ),
+    bind(
+        &[Any(Up), Any(Char('k')), Any(BackTab)],
+        "↑",
+        "move",
+        SettingsKey::Move(-1),
+    ),
+    bind(&[Any(PageDown)], "pgdn", "page", SettingsKey::Page(1)),
+    bind(&[Any(PageUp)], "pgup", "page", SettingsKey::Page(-1)),
+    bind(&[Any(Enter), Any(Char(' '))], "⏎", "edit", SettingsKey::Act),
+    bind(
+        &[Any(Char('x')), Any(Delete), Any(Backspace)],
+        "x",
+        "reset",
+        SettingsKey::Reset,
+    )
+    .tip("drop this setting from the chosen file"),
+    bind(&[Any(Right)], "←→", "save to", SettingsKey::Layer(1)).tip("which config file edits go to"),
+    bind(&[Any(Left)], "←", "save to", SettingsKey::Layer(-1)),
+    bind(
+        &[Any(Esc), Any(Char('q')), Any(Char('s')), Any(Char(','))],
+        "esc",
+        "close",
+        SettingsKey::Close,
+    ),
+    // Earlier single-letter shortcuts still work, unadvertised.
+    bind(
+        &[Any(Char('E'))],
+        "E",
+        "edit all repos",
+        SettingsKey::Do(SettingsAction::Edit(0)),
+    ),
+    bind(
+        &[Any(Char('t'))],
+        "t",
+        "edit team",
+        SettingsKey::Do(SettingsAction::Edit(1)),
+    ),
+    bind(
+        &[Any(Char('e'))],
+        "e",
+        "edit yours",
+        SettingsKey::Do(SettingsAction::Edit(2)),
+    ),
+    bind(
+        &[Any(Char('i'))],
+        "i",
+        "shell",
+        SettingsKey::Do(SettingsAction::Shell),
+    ),
+    bind(
+        &[Any(Char('S'))],
+        "S",
+        "service",
+        SettingsKey::Do(SettingsAction::Service),
+    ),
+    bind(
+        &[Any(Char('A'))],
+        "A",
+        "agents",
+        SettingsKey::Do(SettingsAction::Agents),
+    ),
+];
+
+/// What a key does while a value is typed or chosen; other keys type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditKey {
+    Save,
+    Cancel,
+    /// To the next (1) or previous (-1) option of a choice.
+    Cycle(isize),
+}
+
+pub const EDIT: &[Binding<EditKey>] = &[
+    bind(
+        &[Any(Right), Any(Char(' ')), Any(Down)],
+        "←→",
+        "choose",
+        EditKey::Cycle(1),
+    ),
+    bind(&[Any(Left), Any(Up)], "←", "choose", EditKey::Cycle(-1)),
+    bind(&[Any(Enter)], "⏎", "save", EditKey::Save),
+    bind(&[Any(Esc)], "esc", "cancel", EditKey::Cancel),
+];
+
 pub fn hints(app: &App, sv: &SettingsView) -> Vec<Hint> {
-    use KeyCode::*;
+    use clove_core::agents::State;
     let actions = app.settings_actions();
     if let Some(e) = &sv.editing {
         let mut v = vec![];
         if matches!(FIELDS[e.field].kind, Kind::Choice { .. }) {
-            v.push(("←→", "choose", Right));
+            v.push(hint(EDIT, EditKey::Cycle(1)));
         }
-        v.extend([("⏎", "save", Enter), ("esc", "cancel", Esc)]);
+        v.extend([hint(EDIT, EditKey::Save), hint(EDIT, EditKey::Cancel)]);
         return v;
     }
     let on = actions[sv.cursor.min(actions.len() - 1)];
@@ -383,19 +461,21 @@ pub fn hints(app: &App, sv: &SettingsView) -> Vec<Hint> {
         SettingsAction::Field(_) => "edit",
         SettingsAction::Service if app.service == Some(true) => "turn off",
         SettingsAction::Service => "turn on",
-        SettingsAction::Agents if app.agents == Some(clove_core::agents::State::Installed) => "remove",
-        SettingsAction::Agents if app.agents == Some(clove_core::agents::State::Outdated) => "update",
+        SettingsAction::Agents if app.agents == Some(State::Installed) => "remove",
+        SettingsAction::Agents if app.agents == Some(State::Outdated) => "update",
         SettingsAction::Agents => "install",
         SettingsAction::Shell => "install",
     };
-    let mut v = vec![("↑↓", "move", Down), ("⏎", what, Enter)];
+    let mut v = vec![
+        hint(KEYS, SettingsKey::Move(1)),
+        hint(KEYS, SettingsKey::Act).label(what),
+    ];
     if matches!(on, SettingsAction::Field(_)) {
-        v.push(("x", "reset", Char('x')));
-    } else if matches!(on, SettingsAction::Agents) && app.agents == Some(clove_core::agents::State::Outdated)
-    {
-        v.push(("x", "remove", Char('x')));
+        v.push(hint(KEYS, SettingsKey::Reset));
+    } else if matches!(on, SettingsAction::Agents) && app.agents == Some(State::Outdated) {
+        v.push(hint(KEYS, SettingsKey::Reset).label("remove"));
     }
-    v.extend([("←→", "save to", Right), ("esc", "close", Esc)]);
+    v.extend([hint(KEYS, SettingsKey::Layer(1)), hint(KEYS, SettingsKey::Close)]);
     v
 }
 

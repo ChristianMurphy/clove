@@ -3,12 +3,14 @@
 use crate::app::Exit;
 use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, width};
+use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, cut, cut_left};
 use crate::ui::*;
 use clove_core::{CloneInfo, OtherWorktree, RemoveOptions};
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -246,25 +248,21 @@ impl App {
     }
 
     pub(crate) fn remove_form_key(&mut self, mut f: RemoveForm, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('q') => return (None, vec![]),
-            KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
-                let n = f.items().len();
-                f.focus = (f.focus + n - 1) % n;
+        match find(KEYS, k) {
+            Some(RemoveKey::Cancel) => return (None, vec![]),
+            Some(RemoveKey::Focus(d)) => {
+                let n = f.items().len() as isize;
+                f.focus = (f.focus as isize + d).rem_euclid(n) as usize;
             }
-            KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
-                f.focus = (f.focus + 1) % f.items().len();
-            }
-            // Between the two buttons.
-            KeyCode::Left | KeyCode::Right => match f.focused() {
+            Some(RemoveKey::Swap) => match f.focused() {
                 RemoveItem::Remove => f.focus_on(RemoveItem::Cancel),
                 RemoveItem::Cancel => f.focus_on(RemoveItem::Remove),
                 _ => {}
             },
-            KeyCode::Char(' ') if f.toggle(f.focused()) => {}
-            KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Char('y') => {
+            Some(RemoveKey::Toggle) if f.toggle(f.focused()) => {}
+            Some(a @ (RemoveKey::Toggle | RemoveKey::Press | RemoveKey::Yes)) => {
                 // Enter on a checkbox takes the default: remove.
-                if f.focused() == RemoveItem::Cancel && k.code != KeyCode::Char('y') {
+                if f.focused() == RemoveItem::Cancel && a != RemoveKey::Yes {
                     return (None, vec![]);
                 }
                 if f.blocked() {
@@ -373,7 +371,7 @@ impl App {
                 self.marks.clear();
                 return (None, fx);
             }
-            _ => {}
+            None => {}
         }
         (Some(Modal::Remove(f)), vec![])
     }
@@ -389,21 +387,61 @@ impl App {
 
 // ---- drawing -----------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoveKey {
+    Cancel,
+    /// To the next (1) or previous (-1) row.
+    Focus(isize),
+    /// Between the two buttons.
+    Swap,
+    /// Flips the focused checkbox; on a button, presses it.
+    Toggle,
+    /// Presses the focused button; on a checkbox, removes.
+    Press,
+    /// Removes, whatever has focus.
+    Yes,
+}
+
+pub const KEYS: &[Binding<RemoveKey>] = &[
+    bind(
+        &[Any(Down), Any(Char('j')), Any(Tab)],
+        "↑↓",
+        "move",
+        RemoveKey::Focus(1),
+    ),
+    bind(
+        &[Any(Up), Any(Char('k')), Any(BackTab)],
+        "↑",
+        "move",
+        RemoveKey::Focus(-1),
+    ),
+    bind(&[Any(Left), Any(Right)], "←→", "move", RemoveKey::Swap),
+    bind(&[Any(Char(' '))], "space", "toggle", RemoveKey::Toggle),
+    bind(&[Any(Enter)], "⏎", "remove", RemoveKey::Press),
+    bind(&[Any(Char('y'))], "y", "remove", RemoveKey::Yes),
+    bind(
+        &[Any(Esc), Any(Char('n')), Any(Char('q'))],
+        "esc",
+        "cancel",
+        RemoveKey::Cancel,
+    ),
+];
+
 pub fn hints(f: &RemoveForm) -> Vec<Hint> {
-    use KeyCode::*;
-    let mut v = vec![("↑↓", "move", Down)];
+    let mut v = vec![hint(KEYS, RemoveKey::Focus(1))];
     if matches!(
         f.focused(),
         RemoveItem::Forks | RemoveItem::DeleteBranch | RemoveItem::Unlock | RemoveItem::Force
     ) {
-        v.push(("space", "toggle", Char(' ')));
+        v.push(hint(KEYS, RemoveKey::Toggle));
     }
+    let press = hint(KEYS, RemoveKey::Press);
     v.push(if f.focused() == RemoveItem::Cancel {
-        ("⏎", "cancel", Enter)
+        press.label("cancel")
     } else {
-        ("⏎", "remove", Enter)
+        press
     });
-    v.push(("esc", "cancel", Esc));
+    v.push(hint(KEYS, RemoveKey::Cancel));
     v
 }
 

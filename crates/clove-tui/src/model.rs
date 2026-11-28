@@ -5,7 +5,7 @@ use clove_core::settings::Layer;
 use clove_core::{
     CloneInfo, Config, GoldenMeta, MergeCheck, NewOptions, RemoveOptions, RepoStatus, RepoSummary,
 };
-use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -619,6 +619,42 @@ impl Input {
     }
     pub fn set(&mut self, s: &str) {
         *self = Self::new(s);
+    }
+    /// Line editing: cursor moves, deletions, ctrl-a/e/u/w and typing. None
+    /// for keys it leaves alone; Some(true) for those that edit the text.
+    pub fn edit(&mut self, k: KeyEvent) -> Option<bool> {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let (moved, edited) = (Some(false), Some(true));
+        match k.code {
+            KeyCode::Left => self.left(),
+            KeyCode::Right => self.right(),
+            KeyCode::Home => self.home(),
+            KeyCode::End => self.end(),
+            KeyCode::Char('a') if ctrl => self.home(),
+            KeyCode::Char('e') if ctrl => self.end(),
+            KeyCode::Backspace => {
+                self.backspace();
+                return edited;
+            }
+            KeyCode::Delete => {
+                self.delete();
+                return edited;
+            }
+            KeyCode::Char('u') if ctrl => {
+                self.set("");
+                return edited;
+            }
+            KeyCode::Char('w') if ctrl => {
+                self.delete_word();
+                return edited;
+            }
+            KeyCode::Char(c) if !ctrl => {
+                self.insert(c);
+                return edited;
+            }
+            _ => return None,
+        }
+        moved
     }
     /// Deletes the word before the cursor (ctrl-w).
     pub fn delete_word(&mut self) {

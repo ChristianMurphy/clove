@@ -2,6 +2,7 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, trunc_left, width};
+use crate::keys::{ASK, Ask, Hint, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::ui::*;
@@ -61,19 +62,14 @@ impl App {
     }
 
     pub(crate) fn adopt_key(&mut self, mut f: AdoptForm, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('q') => (None, vec![]),
-            KeyCode::Left
-            | KeyCode::Right
-            | KeyCode::Tab
-            | KeyCode::BackTab
-            | KeyCode::Up
-            | KeyCode::Down => {
+        match find(ASK, k) {
+            Some(Ask::No) => (None, vec![]),
+            Some(Ask::Swap) => {
                 f.focus_cancel = !f.focus_cancel;
                 (Some(Modal::Adopt(f)), vec![])
             }
-            KeyCode::Enter | KeyCode::Char(' ') if f.focus_cancel => (None, vec![]),
-            KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Char('y') => {
+            Some(Ask::Press) if f.focus_cancel => (None, vec![]),
+            Some(Ask::Press | Ask::Yes) => {
                 if let Some(b) = &f.blocker {
                     self.toast(ToastKind::Err, b.clone());
                     return (Some(Modal::Adopt(f)), vec![]);
@@ -84,7 +80,7 @@ impl App {
                 };
                 (None, self.spawn(task, After::Nothing))
             }
-            _ => (Some(Modal::Adopt(f)), vec![]),
+            Some(Ask::Force) | None => (Some(Modal::Adopt(f)), vec![]),
         }
     }
 }
@@ -92,15 +88,11 @@ impl App {
 // ---- drawing -----------------------------------------------------------
 
 pub fn hints(a: &AdoptForm) -> Vec<Hint> {
-    use KeyCode::*;
+    let press = hint(ASK, Ask::Press);
     vec![
-        if a.focus_cancel {
-            ("⏎", "cancel", Enter)
-        } else {
-            ("⏎", "make clone", Enter)
-        },
-        ("←→", "move", Right),
-        ("esc", "cancel", Esc),
+        press.label(if a.focus_cancel { "cancel" } else { "make clone" }),
+        hint(ASK, Ask::Swap),
+        hint(ASK, Ask::No),
     ]
 }
 

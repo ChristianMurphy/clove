@@ -3,6 +3,7 @@
 
 use crate::app::App;
 use crate::fmt::{self, pad, trunc, trunc_left, width};
+use crate::keys::Hint;
 use crate::modals::{
     adopt, doctor, fork, gc, help, job, log, new, procs, remove, rename, resolve, rewind, sessions, settings,
     stats,
@@ -2024,10 +2025,8 @@ fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
 
 // ---- footer ------------------------------------------------------------
 
-pub(crate) type Hint = (&'static str, &'static str, KeyCode);
-
-fn hints(app: &App) -> Vec<Hint> {
-    use KeyCode::*;
+/// The footer hints of the view showing now.
+pub(crate) fn hints(app: &App) -> Vec<Hint> {
     match &app.modal {
         Some(Modal::New(_)) => new::hints(),
         Some(Modal::ResolveOffer(_)) => resolve::hints(),
@@ -2047,86 +2046,7 @@ fn hints(app: &App) -> Vec<Hint> {
         Some(Modal::Settings(sv)) => settings::hints(app, sv),
         Some(Modal::Help) => help::hints(),
         Some(Modal::AddRepo(v)) => crate::add_repo::hints(v),
-        None if app.filtering => vec![("⏎", "keep", Enter), ("esc", "clear", Esc), ("↑↓", "move", Down)],
-        None => {
-            let mut v: Vec<Hint> = vec![];
-            if app.current().is_some() && !app.has_golden() {
-                v.push(("i", "init", Char('i')));
-            } else if !app.marks.is_empty() && app.rows() > 0 {
-                v.extend([
-                    ("d", "remove marked", Char('d')),
-                    ("space", "mark", Char(' ')),
-                    ("esc", "unmark all", Esc),
-                    ("/", "filter", Char('/')),
-                ]);
-            } else if app.selected_worktree().is_some() {
-                v.extend([
-                    ("⏎", "cd", Enter),
-                    ("c", "make clone", Char('c')),
-                    ("d", "remove", Char('d')),
-                    ("n", "new", Char('n')),
-                    ("o", "open", Char('o')),
-                    ("/", "filter", Char('/')),
-                    ("space", "mark", Char(' ')),
-                ]);
-            } else if let Some(c) = app.selected_clone() {
-                v.push(("⏎", "cd", Enter));
-                // Early in the bar, so a narrow terminal still shows it.
-                if c.mounted {
-                    v.push(("v", "changes", Char('v')));
-                }
-                if app.procs_of(&c.name).is_some_and(|p| !p.is_empty()) {
-                    v.push(("p", "processes", Char('p')));
-                }
-                if app.sessions_of(&c.name).is_some_and(|l| !l.is_empty()) {
-                    v.push(("J", "sessions", Char('J')));
-                }
-                v.extend([("n", "new", Char('n')), ("d", "remove", Char('d'))]);
-                v.push(if c.mounted {
-                    ("u", "unmount", Char('u'))
-                } else {
-                    ("m", "mount", Char('m'))
-                });
-                if c.operation.is_some() {
-                    v.extend([
-                        ("R", "resolve", Char('R')),
-                        ("U", "continue", Char('U')),
-                        ("X", "abort", Char('X')),
-                    ]);
-                } else {
-                    v.push(("U", "update", Char('U')));
-                }
-                if c.checkpoints > 0 {
-                    v.push(("b", "rewind", Char('b')));
-                }
-                if app.tree().get(app.selected).is_some_and(|r| r.forks > 0) {
-                    v.push(("←→", "forks", Right));
-                }
-                v.extend([
-                    ("r", "refresh", Char('r')),
-                    ("o", "open", Char('o')),
-                    ("/", "filter", Char('/')),
-                    ("space", "mark", Char(' ')),
-                ]);
-            } else if app.current().is_some() {
-                v.extend([("n", "new", Char('n')), ("r", "refresh", Char('r'))]);
-                if !app.filter.is_empty() {
-                    v.push(("esc", "clear filter", Esc));
-                }
-            }
-            if app.repos.len() > 1 {
-                v.push(("tab", "repo", Tab));
-            }
-            v.extend([
-                ("s", "settings", Char('s')),
-                ("g", "cleanup", Char('g')),
-                ("L", "log", Char('L')),
-                ("t", "timings", Char('t')),
-                ("D", "doctor", Char('D')),
-                ("A", "add repo", Char('A')),
-            ]);
-            v
-        }
+        None => crate::list::hints(app),
     }
 }
 
@@ -2191,15 +2111,12 @@ fn draw_footer(f: &mut Frame, app: &mut App, area: Rect) {
 
     let mut list = hints(app);
     let tail: Vec<Hint> = if app.modal.is_none() && !app.filtering {
-        vec![
-            ("?", "help", KeyCode::Char('?')),
-            ("q", "quit", KeyCode::Char('q')),
-        ]
+        crate::list::tail()
     } else {
         vec![]
     };
     let avail = area.width.saturating_sub(sw + 1) as usize;
-    let hw = |h: &Hint| width(h.0) + 1 + width(h.1) + 2;
+    let hw = |h: &Hint| width(h.key) + 1 + width(h.label) + 2;
     let tail_w: usize = tail.iter().map(hw).sum();
     let mut used = 1 + tail_w;
     let mut keep = 0;
@@ -2213,8 +2130,8 @@ fn draw_footer(f: &mut Frame, app: &mut App, area: Rect) {
     list.truncate(keep);
     list.extend(tail);
     let mut x = area.x + 1;
-    for (k, label, code) in list {
-        let w = (width(k) + 1 + width(label)) as u16;
+    for h in list {
+        let w = (width(h.key) + 1 + width(h.label)) as u16;
         if x + w > area.right() {
             break;
         }
@@ -2223,18 +2140,13 @@ fn draw_footer(f: &mut Frame, app: &mut App, area: Rect) {
             f,
             r,
             Line::from(vec![
-                Span::styled(k, key()),
+                Span::styled(h.key, key()),
                 Span::raw(" "),
-                Span::styled(label, muted()),
+                Span::styled(h.label, muted()),
             ]),
         );
-        let mods = if code == KeyCode::BackTab {
-            KeyModifiers::SHIFT
-        } else {
-            KeyModifiers::NONE
-        };
-        app.hits.push((r, Hit::Key(code, mods)));
-        tip(app, r, hint_tip(k, label).map(Tip::new));
+        app.hits.push((r, Hit::Key(h.code, h.mods)));
+        tip(app, r, h.tip.map(Tip::new));
         x += w + 2;
     }
 }
@@ -2256,38 +2168,6 @@ fn upgrade_badge(app: &App) -> Line<'static> {
         ]),
         None => Line::from(""),
     }
-}
-
-/// The longer story of a footer hint, where the label is terse.
-fn hint_tip(k: &str, label: &str) -> Option<&'static str> {
-    Some(match (k, label) {
-        ("⏎", "cd") => "cd into the clone and quit (mounts it first)",
-        ("n", "new") => "new clone on a branch, from the golden image",
-        ("d", "remove") => "remove the clone (asks first)",
-        ("m", "mount") => "mount the clone's disk image",
-        ("u", "unmount") => "unmount the clone; its files stay in the image",
-        ("U", "update") => "bring the clone onto the latest base, then rerun changed setup steps",
-        ("U", "continue") => "finish the update once the conflicts are fixed and added",
-        ("R", "resolve") => {
-            "hand the conflicts to the resolver (update.resolver, claude by default), in this terminal"
-        }
-        ("X", "abort") => "undo the stopped update: the branch goes back where it was",
-        ("b", "rewind") => "put the clone back to one of its checkpoints",
-        ("←→", "forks") => "fold or unfold its forks (* all of them)",
-        ("r", "refresh") => "refresh the golden image to the latest base",
-        ("o", "open") => "open the clone in $EDITOR",
-        ("/", "filter") => "filter clones by name or branch",
-        ("i", "init") => "build the golden image: a checkout of the base with deps warmed",
-        ("tab", "repo") => "next repository (1-9 jumps, [ ] steps)",
-        ("s", "settings") => "settings, config files, service, shell integration",
-        ("g", "cleanup") => "remove clones whose PR is merged, and leftovers",
-        ("D", "doctor") => "check the setup: disk images, git, steps, golden image",
-        ("?", "help") => "every key",
-        ("end", "follow") => "follow the output as it comes",
-        ("x", "reset") => "drop this setting from the chosen file",
-        ("←→", "save to") => "which config file edits go to",
-        _ => return None,
-    })
 }
 
 // ---- toasts ------------------------------------------------------------

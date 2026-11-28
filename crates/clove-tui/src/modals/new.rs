@@ -3,6 +3,7 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, width};
+use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{cut, cut_left};
@@ -10,7 +11,8 @@ use crate::ui::*;
 use clove_core::NewOptions;
 use clove_core::repo::sanitize_name;
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyCode::*;
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Margin, Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -137,17 +139,16 @@ impl App {
     }
 
     pub(crate) fn new_form_key(&mut self, mut f: NewForm, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let sugg = self.suggestions(&f);
-        match k.code {
-            KeyCode::Esc => {
+        match find(KEYS, k) {
+            Some(NewKey::Back) => {
                 if f.pick.is_some() {
                     f.pick = None;
                 } else {
                     return (None, vec![]);
                 }
             }
-            KeyCode::Enter => {
+            Some(NewKey::Create) => {
                 if let Some(i) = f.pick
                     && let Some(s) = sugg.get(i)
                 {
@@ -169,7 +170,7 @@ impl App {
                 };
                 return (None, self.spawn(Task::New(opts), After::Nothing));
             }
-            KeyCode::Tab => {
+            Some(NewKey::Complete) => {
                 let cand = f.pick.and_then(|i| sugg.get(i)).or(sugg.first());
                 match cand {
                     Some(s) if *s != f.field().text => {
@@ -182,16 +183,16 @@ impl App {
                     }
                 }
             }
-            KeyCode::BackTab => {
+            Some(NewKey::Field) => {
                 f.focus = 1 - f.focus;
                 f.pick = None;
             }
-            KeyCode::Down => {
+            Some(NewKey::Pick(1)) => {
                 if !sugg.is_empty() {
                     f.pick = Some(f.pick.map_or(0, |i| (i + 1) % sugg.len()));
                 }
             }
-            KeyCode::Up => {
+            Some(NewKey::Pick(_)) => {
                 if !sugg.is_empty() {
                     f.pick = Some(
                         f.pick
@@ -199,8 +200,7 @@ impl App {
                     );
                 }
             }
-            KeyCode::Left => f.field_mut().left(),
-            KeyCode::Right => {
+            Some(NewKey::Accept) => {
                 let i = f.field_mut();
                 if i.cursor == i.text.chars().count() {
                     // At the end, → accepts the top suggestion like a shell.
@@ -212,31 +212,12 @@ impl App {
                     i.right();
                 }
             }
-            KeyCode::Home => f.field_mut().home(),
-            KeyCode::End => f.field_mut().end(),
-            KeyCode::Backspace => {
-                f.field_mut().backspace();
-                f.pick = None;
+            None => {
+                let space = matches!(k.code, KeyCode::Char(c) if c.is_whitespace());
+                if !space && f.field_mut().edit(k) == Some(true) {
+                    f.pick = None;
+                }
             }
-            KeyCode::Delete => {
-                f.field_mut().delete();
-                f.pick = None;
-            }
-            KeyCode::Char('a') if ctrl => f.field_mut().home(),
-            KeyCode::Char('e') if ctrl => f.field_mut().end(),
-            KeyCode::Char('u') if ctrl => {
-                f.field_mut().set("");
-                f.pick = None;
-            }
-            KeyCode::Char('w') if ctrl => {
-                f.field_mut().delete_word();
-                f.pick = None;
-            }
-            KeyCode::Char(c) if !ctrl && !c.is_whitespace() => {
-                f.field_mut().insert(c);
-                f.pick = None;
-            }
-            _ => {}
         }
         (Some(Modal::New(f)), vec![])
     }
@@ -274,15 +255,39 @@ impl App {
 
 // ---- drawing -----------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewKey {
+    /// Leaves the suggestions, else closes.
+    Back,
+    Create,
+    /// Takes the suggestion, else goes to the other field.
+    Complete,
+    Field,
+    Pick(isize),
+    /// At the end of the field, takes the suggestion like a shell.
+    Accept,
+}
+
+pub const KEYS: &[Binding<NewKey>] = &[
+    bind(&[Any(Enter)], "⏎", "create", NewKey::Create),
+    bind(&[Any(Tab)], "tab", "complete", NewKey::Complete),
+    bind(&[Any(Down)], "↑↓", "pick", NewKey::Pick(1)),
+    bind(&[Any(Up)], "↑", "pick", NewKey::Pick(-1)),
+    bind(&[Any(BackTab)], "⇧tab", "field", NewKey::Field),
+    bind(&[Any(Right)], "→", "accept", NewKey::Accept),
+    bind(&[Any(Esc)], "esc", "cancel", NewKey::Back),
+];
+
 pub fn hints() -> Vec<Hint> {
-    use KeyCode::*;
-    vec![
-        ("⏎", "create", Enter),
-        ("tab", "complete", Tab),
-        ("↑↓", "pick", Down),
-        ("⇧tab", "field", BackTab),
-        ("esc", "cancel", Esc),
+    [
+        NewKey::Create,
+        NewKey::Complete,
+        NewKey::Pick(1),
+        NewKey::Field,
+        NewKey::Back,
     ]
+    .map(|a| hint(KEYS, a))
+    .to_vec()
 }
 
 pub fn draw(f: &mut Frame, app: &mut App, list: Rect, form: &NewForm) {

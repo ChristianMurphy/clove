@@ -2,11 +2,13 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, width};
+use crate::keys::{Ask, Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, cut};
 use crate::ui::*;
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -35,21 +37,14 @@ pub fn cleanup_has_work(c: &Cleanup) -> bool {
 impl App {
     pub(crate) fn gc_key(&mut self, mut g: GcView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
         let can_apply = !g.running && !g.applied && g.result.as_ref().is_some_and(cleanup_has_work);
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('g') => (None, vec![]),
-            KeyCode::Left
-            | KeyCode::Right
-            | KeyCode::Up
-            | KeyCode::Down
-            | KeyCode::Tab
-            | KeyCode::BackTab
-                if can_apply =>
-            {
+        match find(KEYS, k) {
+            Some(Ask::No) => (None, vec![]),
+            Some(Ask::Swap) if can_apply => {
                 g.focus_close = !g.focus_close;
                 (Some(Modal::Gc(g)), vec![])
             }
-            KeyCode::Enter | KeyCode::Char(' ') if !can_apply || g.focus_close => (None, vec![]),
-            KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Char('a') if can_apply => {
+            Some(Ask::Press) if !can_apply || g.focus_close => (None, vec![]),
+            Some(Ask::Press | Ask::Yes) if can_apply => {
                 g.running = true;
                 self.modal = Some(Modal::Gc(g));
                 let e = self.spawn(Task::Gc { apply: true }, After::Nothing);
@@ -74,18 +69,35 @@ impl App {
 
 // ---- drawing -----------------------------------------------------------
 
+pub const KEYS: &[Binding<Ask>] = &[
+    bind(&[Any(Enter), Any(Char(' '))], "⏎", "remove", Ask::Press),
+    bind(
+        &[Any(Right), Any(Left), Any(Up), Any(Down), Any(Tab), Any(BackTab)],
+        "←→",
+        "move",
+        Ask::Swap,
+    ),
+    bind(
+        &[Any(Esc), Any(Char('q')), Any(Char('g'))],
+        "esc",
+        "close",
+        Ask::No,
+    ),
+    bind(&[Any(Char('a'))], "a", "remove", Ask::Yes),
+];
+
 pub fn hints(g: &GcView) -> Vec<Hint> {
-    use KeyCode::*;
     let mut v = vec![];
     if !g.running && !g.applied && g.result.as_ref().is_some_and(cleanup_has_work) {
-        v.push(("←→", "move", Right));
+        v.push(hint(KEYS, Ask::Swap));
+        let press = hint(KEYS, Ask::Press);
         v.push(if g.focus_close {
-            ("⏎", "close", Enter)
+            press.label("close")
         } else {
-            ("⏎", "remove", Enter)
+            press
         });
     }
-    v.push(("esc", "close", Esc));
+    v.push(hint(KEYS, Ask::No));
     v
 }
 

@@ -2,12 +2,14 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, width};
+use crate::keys::{Binding, Hint, Key::Any, Key::Ctrl, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::ui::*;
 use crate::worker::guarded;
 use clove_core::Clove;
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -39,14 +41,15 @@ impl App {
     pub(crate) fn sessions_key(&mut self, mut v: SessionsView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
         let list = self.sessions_of(&v.name).cloned().unwrap_or_default();
         let n = list.len();
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('J') => return (None, vec![]),
-            KeyCode::Up | KeyCode::Char('k') => v.cursor = v.cursor.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => v.cursor = (v.cursor + 1).min(n.saturating_sub(1)),
-            KeyCode::Home => v.cursor = 0,
-            KeyCode::End => v.cursor = n.saturating_sub(1),
-            KeyCode::Char('r') if k.modifiers.contains(KeyModifiers::CONTROL) => self.sessions_ms = None,
-            KeyCode::Enter | KeyCode::Char('r') => {
+        match find(KEYS, k) {
+            Some(SessionsKey::Close) => return (None, vec![]),
+            Some(SessionsKey::Move(d)) => {
+                v.cursor = v.cursor.saturating_add_signed(d).min(n.saturating_sub(1))
+            }
+            Some(SessionsKey::Top) => v.cursor = 0,
+            Some(SessionsKey::Bottom) => v.cursor = n.saturating_sub(1),
+            Some(SessionsKey::Relink) => self.sessions_ms = None,
+            Some(SessionsKey::Join) => {
                 if let Some(l) = list.get(v.cursor) {
                     let s = &l.session;
                     if !s.can_resume {
@@ -65,7 +68,7 @@ impl App {
                     }
                 }
             }
-            _ => {}
+            None => {}
         }
         (Some(Modal::Sessions(v)), vec![])
     }
@@ -109,9 +112,35 @@ pub fn load_sessions(tx: Sender<Msg>, root: PathBuf) {
 
 // ---- drawing -----------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionsKey {
+    Close,
+    Move(isize),
+    Top,
+    Bottom,
+    Relink,
+    Join,
+}
+
+pub const KEYS: &[Binding<SessionsKey>] = &[
+    bind(&[Any(Down), Any(Char('j'))], "↑↓", "pick", SessionsKey::Move(1)),
+    bind(&[Any(Up), Any(Char('k'))], "↑", "pick", SessionsKey::Move(-1)),
+    bind(&[Any(Home)], "home", "first", SessionsKey::Top),
+    bind(&[Any(End)], "end", "last", SessionsKey::Bottom),
+    bind(&[Ctrl(Char('r'))], "ctrl-r", "relink", SessionsKey::Relink),
+    bind(&[Any(Enter), Any(Char('r'))], "⏎", "join", SessionsKey::Join),
+    bind(
+        &[Any(Esc), Any(Char('q')), Any(Char('J'))],
+        "esc",
+        "close",
+        SessionsKey::Close,
+    ),
+];
+
 pub fn hints() -> Vec<Hint> {
-    use KeyCode::*;
-    vec![("↑↓", "pick", Down), ("⏎", "join", Enter), ("esc", "close", Esc)]
+    [SessionsKey::Move(1), SessionsKey::Join, SessionsKey::Close]
+        .map(|a| hint(KEYS, a))
+        .to_vec()
 }
 
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &SessionsView) {
@@ -211,11 +240,15 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &SessionsView) {
             } else {
                 " (can't be joined)"
             };
-            for (k, label, code) in [("⏎", join, KeyCode::Enter), ("esc", " close", KeyCode::Esc)] {
-                let kw = (width(k) + width(label)) as u16;
-                keys.push((lines.len() as u16, xo, kw, code));
+            let close = hint(KEYS, SessionsKey::Close);
+            for (h, label) in [
+                (hint(KEYS, SessionsKey::Join), join.to_string()),
+                (close, format!(" {}", close.label)),
+            ] {
+                let kw = (width(h.key) + width(&label)) as u16;
+                keys.push((lines.len() as u16, xo, kw, h.code));
                 spans.extend([
-                    Span::styled(k, key()),
+                    Span::styled(h.key, key()),
                     Span::styled(label, muted()),
                     Span::raw("   "),
                 ]);

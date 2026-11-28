@@ -1,14 +1,16 @@
 //! Checks of the setup (`clove doctor`).
 
+use super::log::Scroll;
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad};
+use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, cut};
 use crate::ui::*;
 use clove_core::doctor::{Check, Level};
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode::*, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
@@ -23,13 +25,10 @@ pub struct DoctorView {
 
 impl App {
     pub(crate) fn doctor_key(&mut self, mut d: DoctorView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('D') | KeyCode::Enter => {
-                return (None, vec![]);
-            }
-            KeyCode::Up | KeyCode::Char('k') => d.scroll.set(d.scroll.target().saturating_sub(1)),
-            KeyCode::Down | KeyCode::Char('j') => d.scroll.set(d.scroll.target() + 1),
-            _ => {}
+        match find(KEYS, k) {
+            Some(Scroll::Close) => return (None, vec![]),
+            Some(Scroll::Lines(n)) => d.scroll.set(d.scroll.target().saturating_add_signed(n)),
+            Some(Scroll::Page(_)) | None => {}
         }
         (Some(Modal::Doctor(d)), vec![])
     }
@@ -50,8 +49,19 @@ impl App {
 
 // ---- drawing -----------------------------------------------------------
 
+pub const KEYS: &[Binding<Scroll>] = &[
+    bind(&[Any(Down), Any(Char('j'))], "↑↓", "scroll", Scroll::Lines(1)),
+    bind(&[Any(Up), Any(Char('k'))], "↑", "scroll", Scroll::Lines(-1)),
+    bind(
+        &[Any(Esc), Any(Char('q')), Any(Char('D')), Any(Enter)],
+        "esc",
+        "close",
+        Scroll::Close,
+    ),
+];
+
 pub fn hints() -> Vec<Hint> {
-    vec![("↑↓", "scroll", KeyCode::Down), ("esc", "close", KeyCode::Esc)]
+    vec![hint(KEYS, Scroll::Lines(1)), hint(KEYS, Scroll::Close)]
 }
 
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect, d: DoctorView) {

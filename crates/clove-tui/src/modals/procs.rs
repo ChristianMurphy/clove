@@ -2,12 +2,14 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, width};
+use crate::keys::{Ask, Binding, Hint, Key::Any, Key::Ctrl, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::ui::*;
 use crate::worker::guarded;
 use clove_core::Clove;
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -68,39 +70,33 @@ impl App {
                 };
                 (Some(Modal::Procs(back)), fx)
             };
-            return match k.code {
-                KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('q') => {
+            return match find(CONFIRM, k) {
+                Some(Ask::No) => {
                     v.confirm = None;
                     (Some(Modal::Procs(v)), vec![])
                 }
-                KeyCode::Left
-                | KeyCode::Right
-                | KeyCode::Tab
-                | KeyCode::BackTab
-                | KeyCode::Up
-                | KeyCode::Down => {
+                Some(Ask::Swap) => {
                     v.focus_cancel = !v.focus_cancel;
                     (Some(Modal::Procs(v)), vec![])
                 }
-                KeyCode::Enter | KeyCode::Char(' ') if v.focus_cancel => {
+                Some(Ask::Press) if v.focus_cancel => {
                     v.confirm = None;
                     v.focus_cancel = false;
                     (Some(Modal::Procs(v)), vec![])
                 }
-                KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Char('y') => go(self, v, false),
-                KeyCode::Char('k') => go(self, v, true),
-                _ => (Some(Modal::Procs(v)), vec![]),
+                Some(Ask::Press | Ask::Yes) => go(self, v, false),
+                Some(Ask::Force) => go(self, v, true),
+                None => (Some(Modal::Procs(v)), vec![]),
             };
         }
         let n = list.len();
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('p') => return (None, vec![]),
-            KeyCode::Up | KeyCode::Char('k') => v.cursor = v.cursor.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => v.cursor = (v.cursor + 1).min(n.saturating_sub(1)),
-            KeyCode::Home => v.cursor = 0,
-            KeyCode::End => v.cursor = n.saturating_sub(1),
-            KeyCode::Char('r') if k.modifiers.contains(KeyModifiers::CONTROL) => self.procs_ms = None,
-            KeyCode::Enter | KeyCode::Char('x') | KeyCode::Delete => {
+        match find(KEYS, k) {
+            Some(ProcsKey::Close) => return (None, vec![]),
+            Some(ProcsKey::Move(d)) => v.cursor = v.cursor.saturating_add_signed(d).min(n.saturating_sub(1)),
+            Some(ProcsKey::Top) => v.cursor = 0,
+            Some(ProcsKey::Bottom) => v.cursor = n.saturating_sub(1),
+            Some(ProcsKey::Rescan) => self.procs_ms = None,
+            Some(ProcsKey::Stop) => {
                 if let Some(p) = list.get(v.cursor) {
                     match &p.keep {
                         Some(why) => {
@@ -110,10 +106,8 @@ impl App {
                     }
                 }
             }
-            KeyCode::Char('X') | KeyCode::Char('a') if list.iter().any(|p| p.keep.is_none()) => {
-                v.confirm = Some(None);
-            }
-            _ => {}
+            Some(ProcsKey::StopAll) if list.iter().any(|p| p.keep.is_none()) => v.confirm = Some(None),
+            Some(ProcsKey::StopAll) | None => {}
         }
         (Some(Modal::Procs(v)), vec![])
     }
@@ -164,26 +158,85 @@ pub fn load_procs(tx: Sender<Msg>, root: PathBuf) {
 
 // ---- drawing -----------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcsKey {
+    Close,
+    Move(isize),
+    Top,
+    Bottom,
+    Rescan,
+    /// Asks before stopping the picked process.
+    Stop,
+    StopAll,
+}
+
+pub const KEYS: &[Binding<ProcsKey>] = &[
+    bind(&[Any(Down), Any(Char('j'))], "↑↓", "pick", ProcsKey::Move(1)),
+    bind(&[Any(Up), Any(Char('k'))], "↑", "pick", ProcsKey::Move(-1)),
+    bind(&[Any(Home)], "home", "first", ProcsKey::Top),
+    bind(&[Any(End)], "end", "last", ProcsKey::Bottom),
+    bind(&[Ctrl(Char('r'))], "ctrl-r", "rescan", ProcsKey::Rescan),
+    bind(
+        &[Any(Char('x')), Any(Enter), Any(Delete)],
+        "x",
+        "stop it",
+        ProcsKey::Stop,
+    ),
+    bind(
+        &[Any(Char('X')), Any(Char('a'))],
+        "X",
+        "stop all",
+        ProcsKey::StopAll,
+    ),
+    bind(
+        &[Any(Esc), Any(Char('q')), Any(Char('p'))],
+        "esc",
+        "close",
+        ProcsKey::Close,
+    ),
+];
+
+/// The question before stopping: as [`ASK`], and `k` also kills what stays.
+pub const CONFIRM: &[Binding<Ask>] = &[
+    bind(&[Any(Enter), Any(Char(' '))], "⏎", "stop", Ask::Press),
+    bind(&[Any(Char('k'))], "k", "force", Ask::Force),
+    bind(
+        &[Any(Right), Any(Left), Any(Tab), Any(BackTab), Any(Up), Any(Down)],
+        "←→",
+        "move",
+        Ask::Swap,
+    ),
+    bind(
+        &[Any(Esc), Any(Char('n')), Any(Char('q'))],
+        "esc",
+        "back",
+        Ask::No,
+    ),
+    bind(&[Any(Char('y'))], "y", "stop", Ask::Yes),
+];
+
 pub fn hints(v: &ProcsView) -> Vec<Hint> {
-    use KeyCode::*;
     if v.confirm.is_some() {
+        let press = hint(CONFIRM, Ask::Press);
         return vec![
             if v.focus_cancel {
-                ("⏎", "cancel", Enter)
+                press.label("cancel")
             } else {
-                ("⏎", "stop", Enter)
+                press
             },
-            ("k", "force", Char('k')),
-            ("←→", "move", Right),
-            ("esc", "back", Esc),
+            hint(CONFIRM, Ask::Force),
+            hint(CONFIRM, Ask::Swap),
+            hint(CONFIRM, Ask::No),
         ];
     }
-    vec![
-        ("↑↓", "pick", Down),
-        ("x", "stop it", Char('x')),
-        ("X", "stop all", Char('X')),
-        ("esc", "close", Esc),
+    [
+        ProcsKey::Move(1),
+        ProcsKey::Stop,
+        ProcsKey::StopAll,
+        ProcsKey::Close,
     ]
+    .map(|a| hint(KEYS, a))
+    .to_vec()
 }
 
 pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &ProcsView) {
@@ -321,15 +374,12 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &ProcsView) {
                 lines.push(Line::from(""));
                 let mut spans = vec![];
                 let mut x = 0u16;
-                for (k, label, code) in [
-                    ("x", " stop it", KeyCode::Char('x')),
-                    ("X", " stop all", KeyCode::Char('X')),
-                    ("esc", " close", KeyCode::Esc),
-                ] {
-                    let kw = (width(k) + width(label)) as u16;
-                    keys.push((lines.len() as u16, x, kw, code));
+                for h in [ProcsKey::Stop, ProcsKey::StopAll, ProcsKey::Close].map(|a| hint(KEYS, a)) {
+                    let label = format!(" {}", h.label);
+                    let kw = (width(h.key) + width(&label)) as u16;
+                    keys.push((lines.len() as u16, x, kw, h.code));
                     spans.extend([
-                        Span::styled(k, key()),
+                        Span::styled(h.key, key()),
                         Span::styled(label, muted()),
                         Span::raw("   "),
                     ]);

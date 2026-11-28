@@ -2,12 +2,14 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, width};
+use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::panes;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, cut};
 use crate::ui::*;
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
 use ratatui::style::{Modifier, Style};
@@ -27,31 +29,27 @@ impl App {
         let Some(job) = self.job_mut(id) else {
             return (None, vec![]);
         };
-        match k.code {
-            // Enter just closes; the new clone is selected, so Enter on the list cds.
-            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') | KeyCode::Char('l') => return (None, vec![]),
-            KeyCode::Up | KeyCode::Char('k') => scroll_job(job, -1, page),
-            KeyCode::Down | KeyCode::Char('j') => scroll_job(job, 1, page),
-            KeyCode::PageUp => scroll_job(job, -(page as isize), page),
-            KeyCode::PageDown => scroll_job(job, page as isize, page),
-            KeyCode::Home => {
+        match find(KEYS, k) {
+            Some(JobKey::Close) => return (None, vec![]),
+            Some(JobKey::Lines(n)) => scroll_job(job, n, page),
+            Some(JobKey::Page(n)) => scroll_job(job, n * page as isize, page),
+            Some(JobKey::Top) => {
                 job.follow = false;
                 job.scroll.set(0);
             }
-            KeyCode::End | KeyCode::Char('G') => job.follow = true,
-            KeyCode::Char(c @ ('<' | '>' | '=')) => {
+            Some(JobKey::Follow) => job.follow = true,
+            Some(JobKey::Resize(d)) => {
                 let s = &mut self.panes.job;
-                let changed = match c {
-                    '=' => {
-                        s.reset(panes::JOB_STEPS);
-                        true
-                    }
-                    _ => s.move_divider(panes::JOB_STEPS, if c == '<' { -2 } else { 2 }),
+                let changed = if d == 0 {
+                    s.reset(panes::JOB_STEPS);
+                    true
+                } else {
+                    s.move_divider(panes::JOB_STEPS, d)
                 };
                 let fx = if changed { vec![Effect::SaveLayout] } else { vec![] };
                 return (Some(Modal::Job(id)), fx);
             }
-            _ => {}
+            None => {}
         }
         (Some(Modal::Job(id)), vec![])
     }
@@ -77,13 +75,41 @@ impl App {
 
 // ---- drawing -----------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobKey {
+    Close,
+    Lines(isize),
+    Page(isize),
+    Top,
+    /// Keep the newest output in view.
+    Follow,
+    /// Move the border between steps and output; 0 resets it.
+    Resize(i32),
+}
+
+pub const KEYS: &[Binding<JobKey>] = &[
+    bind(&[Any(Down), Any(Char('j'))], "↑↓", "scroll", JobKey::Lines(1)),
+    bind(&[Any(Up), Any(Char('k'))], "↑", "scroll", JobKey::Lines(-1)),
+    bind(&[Any(PageDown)], "pgdn", "page", JobKey::Page(1)),
+    bind(&[Any(PageUp)], "pgup", "page", JobKey::Page(-1)),
+    bind(&[Any(Home)], "home", "top", JobKey::Top),
+    bind(&[Any(End), Any(Char('G'))], "end", "follow", JobKey::Follow).tip("follow the output as it comes"),
+    // Enter just closes; the new clone is selected, so Enter on the list cds.
+    bind(
+        &[Any(Esc), Any(Enter), Any(Char('q')), Any(Char('l'))],
+        "esc",
+        "hide",
+        JobKey::Close,
+    ),
+    bind(&[Any(Char('<'))], "<", "narrower", JobKey::Resize(-2)),
+    bind(&[Any(Char('>'))], ">", "wider", JobKey::Resize(2)),
+    bind(&[Any(Char('='))], "=", "reset", JobKey::Resize(0)),
+];
+
 pub fn hints() -> Vec<Hint> {
-    use KeyCode::*;
-    vec![
-        ("↑↓", "scroll", Down),
-        ("end", "follow", End),
-        ("esc", "hide", Esc),
-    ]
+    [JobKey::Lines(1), JobKey::Follow, JobKey::Close]
+        .map(|a| hint(KEYS, a))
+        .to_vec()
 }
 
 /// One step of a job, its name and detail cut to `w`; tips for both go on

@@ -1,14 +1,15 @@
 //! How fast clones come, and where the time goes (`clove stats`).
 
-use super::log::RemovalsView;
+use super::log::{RemovalsView, Scroll};
 use crate::app::{App, Effect};
 use crate::fmt::width;
+use crate::keys::{Binding, Hint, Key::Any, bind, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::cut;
 use crate::ui::*;
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode::*, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -16,13 +17,8 @@ use ratatui::widgets::Paragraph;
 
 impl App {
     pub(crate) fn stats_key(&mut self, mut v: RemovalsView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('t') | KeyCode::Enter => return (None, vec![]),
-            KeyCode::Up | KeyCode::Char('k') => v.scroll.set(v.scroll.target().saturating_sub(1)),
-            KeyCode::Down | KeyCode::Char('j') => v.scroll.set(v.scroll.target() + 1),
-            KeyCode::PageUp => v.scroll.set(v.scroll.target().saturating_sub(10)),
-            KeyCode::PageDown | KeyCode::Char(' ') => v.scroll.set(v.scroll.target() + 10),
-            _ => {}
+        if !v.key(KEYS, k) {
+            return (None, vec![]);
         }
         (Some(Modal::Stats(v)), vec![])
     }
@@ -37,8 +33,21 @@ impl App {
 
 // ---- drawing -----------------------------------------------------------
 
+pub const KEYS: &[Binding<Scroll>] = &[
+    bind(&[Any(Down), Any(Char('j'))], "↑↓", "scroll", Scroll::Lines(1)),
+    bind(&[Any(Up), Any(Char('k'))], "↑", "scroll", Scroll::Lines(-1)),
+    bind(&[Any(PageDown), Any(Char(' '))], "pgdn", "page", Scroll::Page(1)),
+    bind(&[Any(PageUp)], "pgup", "page", Scroll::Page(-1)),
+    bind(
+        &[Any(Esc), Any(Char('q')), Any(Char('t')), Any(Enter)],
+        "esc",
+        "close",
+        Scroll::Close,
+    ),
+];
+
 pub fn hints() -> Vec<Hint> {
-    vec![("↑↓", "scroll", KeyCode::Down), ("esc", "close", KeyCode::Esc)]
+    vec![hint(KEYS, Scroll::Lines(1)), hint(KEYS, Scroll::Close)]
 }
 
 /// `clove stats` in the TUI: how long clones take, where the time goes,

@@ -3,12 +3,14 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, width};
+use crate::keys::{ASK, Ask, Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::ui::*;
 use crate::worker::guarded;
 use clove_core::Clove;
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -59,19 +61,14 @@ impl App {
 
     pub(crate) fn rewind_key(&mut self, mut v: RewindView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
         if let Some((id, _)) = v.busy.clone() {
-            return match k.code {
-                KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('q') => (None, vec![]),
-                KeyCode::Left
-                | KeyCode::Right
-                | KeyCode::Tab
-                | KeyCode::BackTab
-                | KeyCode::Up
-                | KeyCode::Down => {
+            return match find(ASK, k) {
+                Some(Ask::No) => (None, vec![]),
+                Some(Ask::Swap) => {
                     v.focus_cancel = !v.focus_cancel;
                     (Some(Modal::Rewind(v)), vec![])
                 }
-                KeyCode::Enter | KeyCode::Char(' ') if v.focus_cancel => (None, vec![]),
-                KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Char('y') => {
+                Some(Ask::Press) if v.focus_cancel => (None, vec![]),
+                Some(Ask::Press | Ask::Yes) => {
                     let task = Task::Rewind {
                         name: v.name.clone(),
                         id,
@@ -79,20 +76,19 @@ impl App {
                     };
                     (None, self.spawn(task, After::Nothing))
                 }
-                _ => (Some(Modal::Rewind(v)), vec![]),
+                Some(Ask::Force) | None => (Some(Modal::Rewind(v)), vec![]),
             };
         }
         let n = match &v.list {
             Some(Ok(l)) => l.len(),
             _ => 0,
         };
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('b') => return (None, vec![]),
-            KeyCode::Up | KeyCode::Char('k') => v.cursor = v.cursor.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => v.cursor = (v.cursor + 1).min(n.saturating_sub(1)),
-            KeyCode::Home => v.cursor = 0,
-            KeyCode::End => v.cursor = n.saturating_sub(1),
-            KeyCode::Enter | KeyCode::Char('y') => {
+        match find(KEYS, k) {
+            Some(Pick::Close) => return (None, vec![]),
+            Some(Pick::Move(d)) => v.cursor = v.cursor.saturating_add_signed(d).min(n.saturating_sub(1)),
+            Some(Pick::Top) => v.cursor = 0,
+            Some(Pick::Bottom) => v.cursor = n.saturating_sub(1),
+            Some(Pick::Choose) => {
                 let Some(Ok(list)) = &v.list else {
                     return (Some(Modal::Rewind(v)), vec![]);
                 };
@@ -106,7 +102,7 @@ impl App {
                 };
                 return (None, self.spawn(task, After::Nothing));
             }
-            _ => {}
+            None => {}
         }
         (Some(Modal::Rewind(v)), vec![])
     }
@@ -144,24 +140,42 @@ pub fn load_checkpoints(tx: Sender<Msg>, root: PathBuf, name: String) {
 
 // ---- drawing -----------------------------------------------------------
 
+/// What a key does in the checkpoint list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    Close,
+    Move(isize),
+    Top,
+    Bottom,
+    Choose,
+}
+
+pub const KEYS: &[Binding<Pick>] = &[
+    bind(&[Any(Down), Any(Char('j'))], "↑↓", "pick", Pick::Move(1)),
+    bind(&[Any(Up), Any(Char('k'))], "↑", "pick", Pick::Move(-1)),
+    bind(&[Any(Home)], "home", "first", Pick::Top),
+    bind(&[Any(End)], "end", "last", Pick::Bottom),
+    bind(&[Any(Enter), Any(Char('y'))], "⏎", "rewind", Pick::Choose),
+    bind(
+        &[Any(Esc), Any(Char('q')), Any(Char('b'))],
+        "esc",
+        "cancel",
+        Pick::Close,
+    ),
+];
+
 pub fn hints(v: &RewindView) -> Vec<Hint> {
-    use KeyCode::*;
     if v.busy.is_some() {
+        let press = hint(ASK, Ask::Press);
         return vec![
-            if v.focus_cancel {
-                ("⏎", "cancel", Enter)
-            } else {
-                ("⏎", "force rewind", Enter)
-            },
-            ("←→", "move", Right),
-            ("esc", "cancel", Esc),
+            press.label(if v.focus_cancel { "cancel" } else { "force rewind" }),
+            hint(ASK, Ask::Swap),
+            hint(ASK, Ask::No),
         ];
     }
-    vec![
-        ("↑↓", "pick", Down),
-        ("⏎", "rewind", Enter),
-        ("esc", "cancel", Esc),
-    ]
+    [Pick::Move(1), Pick::Choose, Pick::Close]
+        .map(|a| hint(KEYS, a))
+        .to_vec()
 }
 
 /// The rewind picker: a clone's checkpoints, newest first; or, after a

@@ -2,13 +2,15 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, width};
+use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::cut_left;
 use crate::ui::*;
 use clove_core::repo::sanitize_name;
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyCode::*;
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
@@ -104,11 +106,9 @@ impl App {
     }
 
     pub(crate) fn fork_key_input(&mut self, mut f: ForkForm, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        let i = &mut f.name;
-        match k.code {
-            KeyCode::Esc => return (None, vec![]),
-            KeyCode::Enter => {
+        match find(KEYS, k) {
+            Some(ForkKey::Cancel) => (None, vec![]),
+            Some(ForkKey::Fork) => {
                 if let Err(e) = self.fork_preview(&f) {
                     self.toast(ToastKind::Err, e);
                     return (Some(Modal::Fork(f)), vec![]);
@@ -117,23 +117,16 @@ impl App {
                     from: f.from.clone(),
                     name: f.name.text.trim().to_string(),
                 };
-                return (None, self.spawn(task, After::Nothing));
+                (None, self.spawn(task, After::Nothing))
             }
-            KeyCode::Left => i.left(),
-            KeyCode::Right => i.right(),
-            KeyCode::Home => i.home(),
-            KeyCode::End => i.end(),
-            KeyCode::Backspace => i.backspace(),
-            KeyCode::Delete => i.delete(),
-            KeyCode::Char('a') if ctrl => i.home(),
-            KeyCode::Char('e') if ctrl => i.end(),
-            KeyCode::Char('u') if ctrl => i.set(""),
-            KeyCode::Char('w') if ctrl => i.delete_word(),
-            KeyCode::Char(c) if !ctrl && !c.is_whitespace() => i.insert(c),
-            _ => return (Some(Modal::Fork(f)), vec![]),
+            None => {
+                let space = matches!(k.code, KeyCode::Char(c) if c.is_whitespace());
+                if !space && f.name.edit(k).is_some() {
+                    f.auto = None;
+                }
+                (Some(Modal::Fork(f)), vec![])
+            }
         }
-        f.auto = None;
-        (Some(Modal::Fork(f)), vec![])
     }
 
     /// A prefilled fork name may now clash with a branch: pick again.
@@ -152,9 +145,20 @@ impl App {
 
 // ---- drawing -----------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForkKey {
+    Fork,
+    Cancel,
+}
+
+/// Other keys edit the name.
+pub const KEYS: &[Binding<ForkKey>] = &[
+    bind(&[Any(Enter)], "⏎", "fork", ForkKey::Fork),
+    bind(&[Any(Esc)], "esc", "cancel", ForkKey::Cancel),
+];
+
 pub fn hints() -> Vec<Hint> {
-    use KeyCode::*;
-    vec![("⏎", "fork", Enter), ("esc", "cancel", Esc)]
+    vec![hint(KEYS, ForkKey::Fork), hint(KEYS, ForkKey::Cancel)]
 }
 
 /// The fork form: a name, prefilled, and what it will make.

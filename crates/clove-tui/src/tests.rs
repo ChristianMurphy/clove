@@ -3652,3 +3652,196 @@ fn sessions_relink_slowly_and_only_while_focused() {
     app.on_input(TermEvent::FocusLost);
     assert!(!app.needs_sessions());
 }
+
+/// Whether the view showing now binds `k`, in the table its key handler reads.
+fn bound(app: &App, k: KeyEvent) -> bool {
+    use crate::keys::{ASK, find};
+    use crate::modals::{
+        doctor, fork, gc, help, job, log, new, procs, remove, rename, resolve, rewind, sessions, settings,
+        stats,
+    };
+    match &app.modal {
+        None if app.filtering => find(crate::list::FILTER, k).is_some(),
+        None => find(crate::list::MAIN, k).is_some(),
+        Some(Modal::Help) => find(help::KEYS, k).is_some(),
+        Some(Modal::New(_)) => find(new::KEYS, k).is_some(),
+        Some(Modal::Remove(_)) => find(remove::KEYS, k).is_some(),
+        Some(Modal::Rename(_)) => find(rename::KEYS, k).is_some(),
+        Some(Modal::Adopt(_)) => find(ASK, k).is_some(),
+        Some(Modal::Fork(_)) => find(fork::KEYS, k).is_some(),
+        Some(Modal::Rewind(v)) if v.busy.is_some() => find(ASK, k).is_some(),
+        Some(Modal::Rewind(_)) => find(rewind::KEYS, k).is_some(),
+        Some(Modal::Procs(v)) if v.confirm.is_some() => find(procs::CONFIRM, k).is_some(),
+        Some(Modal::Procs(_)) => find(procs::KEYS, k).is_some(),
+        Some(Modal::Sessions(_)) => find(sessions::KEYS, k).is_some(),
+        Some(Modal::Gc(_)) => find(gc::KEYS, k).is_some(),
+        Some(Modal::Doctor(_)) => find(doctor::KEYS, k).is_some(),
+        Some(Modal::Removals(_)) => find(log::KEYS, k).is_some(),
+        Some(Modal::Stats(_)) => find(stats::KEYS, k).is_some(),
+        Some(Modal::ResolveOffer(_)) => find(resolve::KEYS, k).is_some(),
+        Some(Modal::Settings(v)) if v.editing.is_some() => find(settings::EDIT, k).is_some(),
+        Some(Modal::Settings(_)) => find(settings::KEYS, k).is_some(),
+        Some(Modal::Diff(_)) => find(crate::diffview::KEYS, k).is_some(),
+        Some(Modal::Job(_)) => find(job::KEYS, k).is_some(),
+        Some(Modal::AddRepo(v)) if v.preview.is_some() => find(crate::add_repo::PREVIEW, k).is_some(),
+        Some(Modal::AddRepo(_)) => find(crate::add_repo::PICK, k).is_some(),
+    }
+}
+
+/// Clicks replay a hint's key, so each one shown must be one the view binds.
+fn assert_hints_bound(app: &App, what: &str) {
+    let mut hints = ui::hints(app);
+    if app.modal.is_none() && !app.filtering {
+        hints.extend(crate::list::tail());
+    }
+    assert!(!hints.is_empty(), "{what}: no hints");
+    for h in hints {
+        assert!(
+            bound(app, KeyEvent::new(h.code, h.mods)),
+            "{what}: the hint `{} {}` replays a key the view doesn't bind",
+            h.key,
+            h.label
+        );
+    }
+}
+
+#[test]
+fn every_footer_hint_is_a_bound_key() {
+    let mut seen = 0;
+    let mut check = |app: &App, what: &str| {
+        assert_hints_bound(app, what);
+        seen += 1;
+    };
+
+    // The main view, by what is selected.
+    let mut a = app();
+    check(&a, "a mounted clone");
+    a.selected = 2;
+    check(&a, "an unmounted clone");
+    let mut v = clones();
+    v[0].operation = Some(clove_core::update::Strategy::Rebase);
+    v[0].checkpoints = 2;
+    v[1].forked_from = Some(v[0].name.clone());
+    let a = app_with(true, v);
+    check(&a, "a clone stopped on conflicts, with checkpoints and a fork");
+    check(&app_with(false, vec![]), "no golden image");
+    check(&App::new(vec![], 0), "no repo");
+    let mut a = app_with_worktrees();
+    a.selected = 5;
+    check(&a, "a plain worktree");
+    key(&mut a, KeyCode::Char(' '));
+    check(&a, "marked rows");
+    let mut a = app();
+    key(&mut a, KeyCode::Char('/'));
+    typed(&mut a, "zz");
+    check(&a, "typing a filter");
+    key(&mut a, KeyCode::Enter);
+    check(&a, "a filter matching nothing");
+
+    // Each modal, opened the way the keys open it, in its states.
+    let mut a = app();
+    for (k, what) in [
+        ('n', "new clone"),
+        ('f', "fork"),
+        ('?', "help"),
+        ('L', "log"),
+        ('t', "timings"),
+        ('D', "doctor"),
+        ('g', "cleanup, scanning"),
+        ('v', "diff"),
+        ('r', "refresh progress"),
+        ('A', "add repo"),
+        ('p', "processes"),
+        ('J', "sessions"),
+    ] {
+        a.modal = None;
+        key(&mut a, KeyCode::Char(k));
+        assert!(a.modal.is_some(), "{what}: {k} opened nothing");
+        check(&a, what);
+    }
+    a.modal = None;
+    key(&mut a, KeyCode::Char('d'));
+    for i in 0..4 {
+        check(&a, &format!("remove, row {i}"));
+        key(&mut a, KeyCode::Down);
+    }
+    a.modal = None;
+    key(&mut a, KeyCode::Char('N'));
+    for i in 0..5 {
+        check(&a, &format!("rename, row {i}"));
+        key(&mut a, KeyCode::Tab);
+    }
+    a.modal = None;
+    key(&mut a, KeyCode::Char('s'));
+    let rows = a.settings_actions().len();
+    for i in 0..rows {
+        check(&a, &format!("settings, row {i}"));
+        if let Some(Modal::Settings(sv)) = &a.modal
+            && matches!(a.settings_actions()[sv.cursor], SettingsAction::Field(_))
+        {
+            let mut b = App::new(repos(), 0);
+            std::mem::swap(&mut a, &mut b);
+            key(&mut b, KeyCode::Enter);
+            if matches!(&b.modal, Some(Modal::Settings(sv)) if sv.editing.is_some()) {
+                check(&b, &format!("settings, editing row {i}"));
+                key(&mut b, KeyCode::Esc);
+            }
+            std::mem::swap(&mut a, &mut b);
+        }
+        key(&mut a, KeyCode::Down);
+    }
+
+    let mut a = app();
+    a.modal = Some(Modal::Procs(crate::modals::procs::ProcsView {
+        name: "feat-login".into(),
+        cursor: 0,
+        confirm: Some(None),
+        focus_cancel: true,
+    }));
+    check(&a, "processes, asking");
+    a.modal = Some(Modal::Rewind(crate::modals::rewind::RewindView {
+        name: "feat-login".into(),
+        list: Some(Ok(vec![])),
+        cursor: 0,
+        busy: None,
+        focus_cancel: false,
+    }));
+    check(&a, "rewind");
+    if let Some(Modal::Rewind(v)) = &mut a.modal {
+        v.busy = Some(("cp-1".into(), vec!["zsh".into()]));
+    }
+    check(&a, "rewind, in use");
+    a.modal = Some(Modal::Adopt(crate::modals::adopt::AdoptForm {
+        name: "app-docs".into(),
+        path: "/work/app-docs".into(),
+        branch: None,
+        blocker: None,
+        changes: 0,
+        focus_cancel: false,
+    }));
+    check(&a, "make a clone");
+    a.modal = Some(Modal::ResolveOffer(crate::modals::resolve::ResolveOffer {
+        root: "/work/app".into(),
+        name: "feat-login".into(),
+        strategy: clove_core::update::Strategy::Rebase,
+        files: vec![],
+        who: "Claude".into(),
+        focus_no: false,
+    }));
+    check(&a, "resolve offer");
+    a.modal = Some(Modal::Gc(GcView {
+        result: Some(Cleanup {
+            leftovers: vec!["old image".into()],
+            ..Default::default()
+        }),
+        ..Default::default()
+    }));
+    check(&a, "cleanup, with work");
+    a.modal = None;
+    key(&mut a, KeyCode::Char('A'));
+    a.on_msg(Msg::ReposFound(vec![]));
+    typed(&mut a, "/tmp/x");
+    key(&mut a, KeyCode::Enter);
+    check(&a, "add repo, previewing");
+    assert!(seen > 40, "only {seen} states checked");
+}

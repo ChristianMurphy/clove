@@ -2,12 +2,14 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, trunc_left, width};
+use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::cut_left;
 use crate::ui::*;
 use clove_core::repo::sanitize_name;
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
@@ -142,14 +144,12 @@ impl App {
     }
 
     pub(crate) fn rename_key(&mut self, mut f: RenameForm, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let typing = f.focus == RenameItem::Name;
-        match k.code {
-            KeyCode::Esc => return (None, vec![]),
-            KeyCode::Tab | KeyCode::Down => f.move_focus(1),
-            KeyCode::BackTab | KeyCode::Up => f.move_focus(-1),
-            KeyCode::Enter if f.focus == RenameItem::Cancel => return (None, vec![]),
-            KeyCode::Enter => {
+        match find(KEYS, k) {
+            Some(RenameKey::Cancel) => return (None, vec![]),
+            Some(RenameKey::Focus(d)) => f.move_focus(d),
+            Some(RenameKey::Press) if f.focus == RenameItem::Cancel => return (None, vec![]),
+            Some(RenameKey::Press) => {
                 if let (_, Some(err)) = self.rename_preview(&f) {
                     self.toast(ToastKind::Err, err);
                     return (Some(Modal::Rename(f)), vec![]);
@@ -162,27 +162,17 @@ impl App {
                 };
                 return (None, self.spawn(task, After::Nothing));
             }
-            KeyCode::Char(' ') if !typing => {
+            Some(RenameKey::Toggle) if !typing => {
                 if !f.toggle(f.focus) {
                     let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
                     return self.rename_key(f, enter);
                 }
             }
-            KeyCode::Left if !typing => f.move_focus(-1),
-            KeyCode::Right if !typing => f.move_focus(1),
+            Some(RenameKey::Side(d)) if !typing => f.move_focus(d),
             _ if !typing => {}
-            KeyCode::Left => f.input.left(),
-            KeyCode::Right => f.input.right(),
-            KeyCode::Home => f.input.home(),
-            KeyCode::End => f.input.end(),
-            KeyCode::Backspace => f.input.backspace(),
-            KeyCode::Delete => f.input.delete(),
-            KeyCode::Char('a') if ctrl => f.input.home(),
-            KeyCode::Char('e') if ctrl => f.input.end(),
-            KeyCode::Char('u') if ctrl => f.input.set(""),
-            KeyCode::Char('w') if ctrl => f.input.delete_word(),
-            KeyCode::Char(c) if !ctrl => f.input.insert(c),
-            _ => {}
+            _ => {
+                f.input.edit(k);
+            }
         }
         (Some(Modal::Rename(f)), vec![])
     }
@@ -202,18 +192,41 @@ impl App {
 
 // ---- drawing -----------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenameKey {
+    Cancel,
+    /// To the next (1) or previous (-1) row.
+    Focus(isize),
+    /// The same off the name field; on it, the cursor moves.
+    Side(isize),
+    /// Flips the focused checkbox; on a button, presses it.
+    Toggle,
+    Press,
+}
+
+/// On the name field, other keys (and space, ← →) edit it.
+pub const KEYS: &[Binding<RenameKey>] = &[
+    bind(&[Any(Tab), Any(Down)], "tab", "move", RenameKey::Focus(1)),
+    bind(&[Any(BackTab), Any(Up)], "⇧tab", "move", RenameKey::Focus(-1)),
+    bind(&[Any(Right)], "→", "move", RenameKey::Side(1)),
+    bind(&[Any(Left)], "←", "move", RenameKey::Side(-1)),
+    bind(&[Any(Char(' '))], "space", "toggle", RenameKey::Toggle),
+    bind(&[Any(Enter)], "⏎", "rename", RenameKey::Press),
+    bind(&[Any(Esc)], "esc", "cancel", RenameKey::Cancel),
+];
+
 pub fn hints(f: &RenameForm) -> Vec<Hint> {
-    use KeyCode::*;
-    let mut v = vec![("tab", "move", Tab)];
+    let mut v = vec![hint(KEYS, RenameKey::Focus(1))];
     if matches!(f.focus, RenameItem::KeepBranch | RenameItem::Force) {
-        v.push(("space", "toggle", Char(' ')));
+        v.push(hint(KEYS, RenameKey::Toggle));
     }
+    let press = hint(KEYS, RenameKey::Press);
     v.push(if f.focus == RenameItem::Cancel {
-        ("⏎", "cancel", Enter)
+        press.label("cancel")
     } else {
-        ("⏎", "rename", Enter)
+        press
     });
-    v.push(("esc", "cancel", Esc));
+    v.push(hint(KEYS, RenameKey::Cancel));
     v
 }
 

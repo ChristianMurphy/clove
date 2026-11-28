@@ -2,10 +2,12 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, trunc_left, width};
+use crate::keys::{Ask, Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::ui::*;
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
@@ -31,30 +33,41 @@ impl App {
         mut o: ResolveOffer,
         k: KeyEvent,
     ) -> (Option<Modal>, Vec<Effect>) {
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('q') => (None, vec![]),
-            KeyCode::Left | KeyCode::Right | KeyCode::Tab | KeyCode::BackTab => {
+        match find(KEYS, k) {
+            Some(Ask::No) => (None, vec![]),
+            Some(Ask::Swap) => {
                 o.focus_no = !o.focus_no;
                 (Some(Modal::ResolveOffer(o)), vec![])
             }
-            KeyCode::Enter | KeyCode::Char(' ') if o.focus_no => (None, vec![]),
-            KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Char('y') | KeyCode::Char('R') => (
+            Some(Ask::Press) if o.focus_no => (None, vec![]),
+            Some(Ask::Press | Ask::Yes) => (
                 None,
                 vec![Effect::Resolve {
                     root: o.root,
                     name: o.name,
                 }],
             ),
-            _ => (Some(Modal::ResolveOffer(o)), vec![]),
+            Some(Ask::Force) | None => (Some(Modal::ResolveOffer(o)), vec![]),
         }
     }
 }
 
 // ---- drawing -----------------------------------------------------------
 
+pub const KEYS: &[Binding<Ask>] = &[
+    bind(&[Any(Char('y')), Any(Char('R'))], "y", "resolve", Ask::Yes),
+    bind(&[Any(Enter), Any(Char(' '))], "⏎", "ok", Ask::Press),
+    bind(
+        &[Any(Right), Any(Left), Any(Tab), Any(BackTab)],
+        "←→",
+        "move",
+        Ask::Swap,
+    ),
+    bind(&[Any(Esc), Any(Char('n')), Any(Char('q'))], "esc", "no", Ask::No),
+];
+
 pub fn hints() -> Vec<Hint> {
-    use KeyCode::*;
-    vec![("y", "resolve", Char('y')), ("esc", "no", Esc)]
+    vec![hint(KEYS, Ask::Yes), hint(KEYS, Ask::No)]
 }
 
 /// After an update stops on conflicts: hand them to the resolver?
