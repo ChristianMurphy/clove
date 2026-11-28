@@ -318,6 +318,26 @@ pub async fn installed_apps() -> CmdResult<Vec<String>> {
     block(|| Ok(crate::apps::installed())).await
 }
 
+/// Opens a web link in the default browser. Only http(s): links come from
+/// agent logs, so other schemes (file:, app handlers) are refused.
+#[tauri::command]
+pub async fn open_url(url: String) -> CmdResult<()> {
+    block(move || {
+        let lower = url.to_ascii_lowercase();
+        if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+            anyhow::bail!("not a web link: {url}");
+        }
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        clove_core::util::output(Command::new(opener).arg(&url))?;
+        Ok(())
+    })
+    .await
+}
+
 /// Opens a folder in an editor, a terminal, or the file manager (`finder`).
 #[tauri::command]
 pub async fn open_in(path: PathBuf, app: String) -> CmdResult<()> {
@@ -737,4 +757,257 @@ pub async fn stop_processes(
     kill: bool,
 ) -> CmdResult<clove_core::Stopped> {
     block(move || Clove::open(&root)?.stop_processes(&name, pids.as_deref(), kill)).await
+}
+
+/// The agents clove reads sessions from (`SESSION_SOURCES`): id, label and
+/// glyph for the UI's icons, and whether each is installed here.
+#[derive(Serialize)]
+pub struct SessionSourceInfo {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub glyph: &'static str,
+    pub installed: bool,
+    pub can_read: bool,
+    pub can_resume: bool,
+}
+
+#[tauri::command]
+pub async fn session_sources() -> CmdResult<Vec<SessionSourceInfo>> {
+    block(|| {
+        let home = clove_core::util::home();
+        Ok(clove_core::sessions::SESSION_SOURCES
+            .iter()
+            .map(|s| SessionSourceInfo {
+                id: s.id,
+                label: s.label,
+                glyph: s.glyph,
+                installed: s.installed(&home),
+                can_read: s.conversation.is_some(),
+                can_resume: s.resume.is_some(),
+            })
+            .collect())
+    })
+    .await
+}
+
+/// Agent sessions linked to each clone of the repo. Refreshes the index
+/// first: the bytes appended since the last look (ms when warm), or the
+/// last 30 days of logs on the very first call (about a second).
+#[tauri::command]
+pub async fn clone_sessions(root: PathBuf) -> CmdResult<clove_core::sessions::Links> {
+    block(move || Ok(Clove::open(&root)?.sessions()?.0)).await
+}
+
+/// A page of a session's conversation: the `limit` lines before `end`
+/// (the last ones when null), or from `start` on when given (a live tail). The log's line index stays in memory, so
+/// paging back through a 500 MB log reads only the lines asked for.
+#[derive(Serialize)]
+pub struct ConversationPage {
+    pub session: clove_core::sessions::Session,
+    #[serde(flatten)]
+    pub page: clove_core::sessions::conv::Page,
+}
+
+static TRANSCRIPTS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<PathBuf, clove_core::sessions::conv::Transcript>>,
+> = std::sync::LazyLock::new(Default::default);
+
+#[tauri::command]
+pub async fn session_conversation(
+    id: String,
+    end: Option<usize>,
+    limit: usize,
+    start: Option<usize>,
+) -> CmdResult<ConversationPage> {
+    block(move || {
+        let (_, session, _) = clove_core::sessions::lookup(&id)?;
+        let mut cache = TRANSCRIPTS
+            .lock()
+            .map_err(|_| anyhow::anyhow!("transcript cache poisoned"))?;
+        let t = match cache.entry(session.log.clone()) {
+            std::collections::hash_map::Entry::Occupied(e) => {
+                let t = e.into_mut();
+                t.grow()?;
+                t
+            }
+            std::collections::hash_map::Entry::Vacant(v) => {
+                v.insert(clove_core::sessions::conv::Transcript::open(&session)?)
+            }
+        };
+        let limit = limit.clamp(1, 2000);
+        let page = match start {
+            Some(start) => t.after(start, limit)?,
+            None => t.page(end, limit)?,
+        };
+        Ok(ConversationPage { session, page })
+    })
+    .await
+}
+
+/// A conversation being watched for appends, and how many views follow it.
+struct Watching {
+    _watch: clove_core::sessions::conv::LogWatch,
+    views: usize,
+}
+
+static WATCHES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Watching>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Lines appended to a watched conversation, from `start` (the old end).
+#[derive(Serialize, Clone)]
+pub struct ConversationAppended {
+    pub id: String,
+    pub items: Vec<clove_core::sessions::conv::Item>,
+    pub start: usize,
+    pub end: usize,
+    pub total: usize,
+}
+
+/// Reads what was appended to a session's log and tells the windows.
+fn emit_appended(app: &tauri::AppHandle, id: &str, log: &std::path::Path) {
+    use tauri::Emitter;
+    let page = {
+        let Ok(mut cache) = TRANSCRIPTS.lock() else {
+            return;
+        };
+        let Some(t) = cache.get_mut(log) else { return };
+        let from = t.len();
+        match t.appended(from) {
+            Ok(Some(p)) => p,
+            _ => return,
+        }
+    };
+    let _ = app.emit(
+        "conversation-appended",
+        ConversationAppended {
+            id: id.to_string(),
+            items: page.items,
+            start: page.start,
+            end: page.end,
+            total: page.total,
+        },
+    );
+}
+
+/// Follows a session's log: on writes (settled for 150ms) the new lines go
+/// out as `conversation-appended`. One watch per session, shared by views.
+#[tauri::command]
+pub async fn session_watch(app: tauri::AppHandle, id: String) -> CmdResult<()> {
+    block(move || {
+        let mut watches = WATCHES
+            .lock()
+            .map_err(|_| anyhow::anyhow!("watch list poisoned"))?;
+        if let Some(w) = watches.get_mut(&id) {
+            w.views += 1;
+            return Ok(());
+        }
+        let (_, session, _) = clove_core::sessions::lookup(&id)?;
+        let path = {
+            let mut cache = TRANSCRIPTS
+                .lock()
+                .map_err(|_| anyhow::anyhow!("transcript cache poisoned"))?;
+            if !cache.contains_key(&session.log) {
+                let t = clove_core::sessions::conv::Transcript::open(&session)?;
+                cache.insert(session.log.clone(), t);
+            }
+            (session.log.clone(), cache[&session.log].path.clone())
+        };
+        let (key, file) = path;
+        let who = id.clone();
+        let watch =
+            clove_core::sessions::conv::watch_log(&file, std::time::Duration::from_millis(150), move || {
+                emit_appended(&app, &who, &key)
+            })?;
+        watches.insert(
+            id,
+            Watching {
+                _watch: watch,
+                views: 1,
+            },
+        );
+        Ok(())
+    })
+    .await
+}
+
+/// A view stops following; the watch ends with the last one.
+#[tauri::command]
+pub async fn session_unwatch(id: String) -> CmdResult<()> {
+    block(move || {
+        let mut watches = WATCHES
+            .lock()
+            .map_err(|_| anyhow::anyhow!("watch list poisoned"))?;
+        if let Some(w) = watches.get_mut(&id) {
+            w.views = w.views.saturating_sub(1);
+            if w.views == 0 {
+                watches.remove(&id);
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// The paths a conversation names that exist under the session's folder,
+/// each with its full path, so the app links only those.
+#[tauri::command]
+pub async fn session_paths(cwd: PathBuf, paths: Vec<String>) -> CmdResult<Vec<(String, PathBuf)>> {
+    block(move || Ok(clove_core::sessions::conv::existing_paths(&cwd, &paths))).await
+}
+
+/// Rejoins a session in the user's terminal: its agent's resume command in
+/// the folder it ran in, through the login shell so the agent is on PATH.
+/// Refused while it still runs (a second copy would fight over the session).
+#[tauri::command]
+pub async fn resume_session(id: String, terminal: String) -> CmdResult<String> {
+    block(move || {
+        let (idx, s, f) = clove_core::sessions::lookup(&id)?;
+        let plan = clove_core::sessions::resume_plan(&idx, &s, &f)?;
+        if let Some(lv) = clove_core::sessions::running(&s.source, &plan) {
+            anyhow::bail!("it still runs (pid {}): switch to its terminal", lv.pid);
+        }
+        plan.ready()?;
+        let dir = std::env::temp_dir().join(format!("clove-resume-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let script = dir.join(format!("{}.command", plan.session.replace(['/', '.'], "-")));
+        std::fs::write(&script, resume_script(&plan))?;
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+        crate::apps::run_in_terminal(&terminal, &plan.cwd, &script)?;
+        Ok(plan.shell())
+    })
+    .await
+}
+
+/// The script a terminal runs to resume: cd, then the agent via the login shell.
+fn resume_script(plan: &clove_core::sessions::Resume) -> String {
+    let shell_cmd = plan.shell();
+    let (_, cmd) = shell_cmd.split_once(" && ").unwrap_or(("", &shell_cmd));
+    let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
+    format!(
+        "#!/bin/sh\ncd {} || exit 1\nexec \"${{SHELL:-{}}}\" -ilc {}\n",
+        q(&plan.cwd.to_string_lossy()),
+        if cfg!(target_os = "macos") {
+            "/bin/zsh"
+        } else {
+            "/bin/sh"
+        },
+        q(cmd)
+    )
+}
+
+#[cfg(test)]
+mod resume_tests {
+    #[test]
+    fn the_script_cds_then_runs_the_agent_in_a_login_shell() {
+        let plan = clove_core::sessions::Resume {
+            session: "s-1".into(),
+            program: "claude".into(),
+            args: vec!["--resume".into(), "s-1".into()],
+            cwd: "/w/it's here".into(),
+        };
+        let s = super::resume_script(&plan);
+        assert!(s.contains(r"cd '/w/it'\''s here' || exit 1"), "{s}");
+        assert!(s.contains("-ilc 'claude --resume s-1'"), "{s}");
+    }
 }

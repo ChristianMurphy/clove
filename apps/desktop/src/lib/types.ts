@@ -128,6 +128,97 @@ export type Stopped = {
   removed: string[];
 };
 
+/** An agent clove reads sessions from (`clove_core::sessions::SESSION_SOURCES`). */
+export type SessionSourceInfo = {
+  id: string;
+  label: string;
+  /** One character the TUI shows; the app maps `id` to an icon. */
+  glyph: string;
+  installed: boolean;
+  can_read: boolean;
+  can_resume: boolean;
+};
+
+/** A running agent process holding a session. */
+export type LiveSession = { pid: number; status: string | null };
+
+/** An agent session (`clove_core::sessions::Session`). */
+export type AgentSession = {
+  source: string;
+  source_label: string;
+  id: string;
+  /** `subagent` or `subagent:<type>`; null: a session of its own. */
+  kind: string | null;
+  parent: string | null;
+  /** Its title, a subagent's description, or its first prompt. */
+  title: string;
+  description: string | null;
+  parent_title: string | null;
+  cwd: string | null;
+  log: string;
+  first_at: number;
+  last_at: number;
+  prompts: number;
+  can_read: boolean;
+  can_resume: boolean;
+  live: LiveSession | null;
+};
+
+/** How sure a session-to-clone link is, strongest first. */
+export type Strength = "made" | "strong" | "medium" | "weak";
+
+/** A session linked to a clone (`clove_core::sessions::Link`). */
+export type SessionLink = AgentSession & { strength: Strength; why: string };
+
+/** Linked sessions by clone name, strongest and latest first. */
+export type CloneSessions = Record<string, SessionLink[]>;
+
+/** How a tool call's input can be drawn (`conv::ToolView`). */
+export type ToolView =
+  | { view: "edit"; path: string; old: string; new: string }
+  | { view: "write"; path: string; content: string }
+  | { view: "patch"; text: string }
+  | { view: "shell"; command: string }
+  | { view: "todos"; items: { text: string; status: string }[] };
+
+/** One thing in a conversation (`conv::Item`). */
+export type ConvItem =
+  | { kind: "user"; text: string; at: number }
+  | { kind: "assistant"; text: string; at: number }
+  | { kind: "thinking"; text: string; at: number }
+  | { kind: "note"; text: string; at: number }
+  | {
+      kind: "tool";
+      id: string;
+      name: string;
+      input: string;
+      detail: string;
+      result: string | null;
+      result_lines: number;
+      error: boolean;
+      agent: string | null;
+      view?: ToolView;
+      at: number;
+    };
+
+/** A page of a conversation: lines `start..end` of `total`. */
+export type ConversationPage = {
+  session: AgentSession;
+  items: ConvItem[];
+  start: number;
+  end: number;
+  total: number;
+};
+
+/** Lines appended to a watched conversation, from `start` (`conversation-appended`). */
+export type ConversationAppended = {
+  id: string;
+  items: ConvItem[];
+  start: number;
+  end: number;
+  total: number;
+};
+
 /** A frozen copy of a clone (`clove_core::CheckpointInfo`). */
 export type Checkpoint = {
   id: string;

@@ -176,6 +176,18 @@ pub fn load_procs(tx: Sender<Msg>, root: PathBuf) {
     });
 }
 
+/// Refreshes the agent-session index and links the repo's clones. A cold
+/// index (the first run) reads the last 30 days of logs: a second or so.
+pub fn load_sessions(tx: Sender<Msg>, root: PathBuf) {
+    std::thread::spawn(move || {
+        let result = guarded(|| {
+            let c = Clove::open(&root).map_err(|e| format!("{e:#}"))?;
+            c.sessions().map(|(l, _)| l).map_err(|e| format!("{e:#}"))
+        });
+        let _ = tx.send(Msg::Sessions { root, result });
+    });
+}
+
 /// The processes a "volume is busy" refusal names (`backend::busy_error`).
 pub fn busy_users(err: &str) -> Option<Vec<String>> {
     let rest = &err[err.find("the volume is busy: ")? + "the volume is busy: ".len()..];

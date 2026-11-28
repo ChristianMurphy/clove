@@ -399,6 +399,7 @@ impl Clove {
                 timings: timings.clone(),
                 total_ms,
                 forked_from: Some(from.to_string()),
+                past: vec![],
                 ..src.clone()
             };
             write_json(&self.clone_dir(&p.name).join("meta.json"), &meta).map_err(undo_all)?;

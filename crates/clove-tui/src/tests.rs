@@ -3505,3 +3505,131 @@ fn a_clone_removing_when_free_says_what_it_waits_on() {
     let (s, _) = render(&mut app, 120, 28);
     assert!(s.contains("removing when free: it goes once these exit"), "{s}");
 }
+
+fn link(
+    id: &str,
+    source: &str,
+    title: &str,
+    strength: clove_core::sessions::Strength,
+    ago: u64,
+) -> clove_core::sessions::Link {
+    let src = clove_core::sessions::source(source).unwrap();
+    clove_core::sessions::Link {
+        session: clove_core::sessions::Session {
+            source: source.into(),
+            source_label: src.label.into(),
+            id: id.into(),
+            kind: None,
+            parent: None,
+            title: title.into(),
+            description: None,
+            parent_title: None,
+            cwd: Some("/work/app.clove/feat-login/app".into()),
+            log: "/logs/x.jsonl".into(),
+            first_at: 1_000,
+            last_at: 1_700_000_000 - ago,
+            prompts: 3,
+            can_read: true,
+            can_resume: true,
+            live: None,
+        },
+        strength,
+        why: "ran in it (12 lines)".into(),
+    }
+}
+
+/// Synthetic sessions linked to feat-login: a maker, a subagent, a codex run.
+fn linked(app: &mut App) {
+    use clove_core::sessions::Strength;
+    app.now_unix = 1_700_000_000;
+    let mut sub = link(
+        "agent-a1b2c3",
+        "claude",
+        "Wire the login form",
+        Strength::Strong,
+        600,
+    );
+    sub.session.kind = Some("subagent".into());
+    sub.session.parent = Some("s-1".into());
+    sub.session.description = Some("Wire the login form".into());
+    sub.session.parent_title = Some("Login flow".into());
+    let mut maker = link("s-1", "claude", "Login flow", Strength::Made, 60);
+    maker.why = "ran clove new".into();
+    maker.session.live = Some(clove_core::sessions::Live {
+        pid: 4242,
+        status: Some("busy".into()),
+    });
+    let codex = link(
+        "0199-aaaa",
+        "codex",
+        "Review the login PR",
+        Strength::Medium,
+        7200,
+    );
+    let links: clove_core::sessions::Links = [
+        ("feat-login".to_string(), vec![maker, sub, codex]),
+        ("fix-race".to_string(), vec![]),
+    ]
+    .into_iter()
+    .collect();
+    app.on_msg(Msg::Sessions {
+        root: "/work/app".into(),
+        result: Ok(links),
+    });
+}
+
+#[test]
+fn a_clone_names_its_agent_sessions() {
+    let mut app = app();
+    app.service = Some(true);
+    linked(&mut app);
+    let (s, _) = render(&mut app, 160, 30);
+    insta::assert_snapshot!("sessions_in_detail", s);
+    // The subagent's description says what the clone is for.
+    assert!(s.contains("✻ Wire the login"), "{s}");
+    let (x, y) = find(&s, "J lists");
+    click(&mut app, x, y);
+    assert!(matches!(&app.modal, Some(Modal::Sessions(v)) if v.name == "feat-login"));
+}
+
+#[test]
+fn j_lists_sessions_and_joins_one() {
+    let mut app = app();
+    linked(&mut app);
+    key(&mut app, KeyCode::Char('J'));
+    assert!(matches!(&app.modal, Some(Modal::Sessions(v)) if v.name == "feat-login"));
+    assert_eq!(app.sessions_ms, None, "relinks as it opens");
+    // The first one still runs: joining it is refused with where it runs.
+    let fx = key(&mut app, KeyCode::Enter);
+    assert!(fx.is_empty());
+    assert!(app.toasts.iter().any(|t| t.text.contains("pid 4242")));
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Down);
+    let (s, _) = render(&mut app, 120, 30);
+    insta::assert_snapshot!("sessions_list", s);
+    // Its keys are in the dialog, and clickable.
+    let (x, y) = find(&s, "⏎ join it here");
+    let fx = click(&mut app, x, y);
+    assert!(
+        matches!(fx.as_slice(), [Effect::Resume { id }] if id == "0199-aaaa"),
+        "{fx:?}"
+    );
+    key(&mut app, KeyCode::Esc);
+    assert!(app.modal.is_none());
+}
+
+#[test]
+fn sessions_relink_slowly_and_only_while_focused() {
+    let mut app = app();
+    assert!(app.needs_sessions(), "first link right away");
+    app.sessions_ms = Some(app.now_ms);
+    app.now_ms += crate::app::SESSIONS_OPEN_MS;
+    assert!(!app.needs_sessions(), "main view: every SESSIONS_MS");
+    linked(&mut app);
+    key(&mut app, KeyCode::Char('J'));
+    app.sessions_ms = Some(app.now_ms);
+    app.now_ms += crate::app::SESSIONS_OPEN_MS;
+    assert!(app.needs_sessions(), "list open: every SESSIONS_OPEN_MS");
+    app.on_input(TermEvent::FocusLost);
+    assert!(!app.needs_sessions());
+}

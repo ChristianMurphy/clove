@@ -38,6 +38,7 @@ import {
   seedCheckpoints,
   worktreeCheck,
 } from "./fixtures";
+import { mockConversation, mockPaths, mockSessions, mockSources, mockUnwatch, mockWatch } from "./sessions";
 import { mockStats } from "./stats";
 
 const repos = seed();
@@ -983,6 +984,10 @@ const commands: Record<string, (a: Args) => unknown> = {
   },
   installed_apps: (): AppId[] => ["terminal", "ghostty", "vscode", "cursor", "zed"],
   open_in: () => null,
+  open_url: (a) => {
+    window.open(a.url as string, "_blank");
+    return null;
+  },
   copy_text: (a) => navigator.clipboard?.writeText(a.text as string).catch(() => undefined) ?? null,
   start_op: (a) => startOp(a.op as OpRequest),
   upgrade_status: () => mockUpgrade(),
@@ -1039,6 +1044,34 @@ const commands: Record<string, (a: Args) => unknown> = {
     };
   },
   clone_file: () => "",
+  session_sources: () => mockSources,
+  clone_sessions: (a) => {
+    const root = a.root as string;
+    return mockSessions(
+      root,
+      get(root).clones.map((c) => c.name),
+    );
+  },
+  session_conversation: (a) =>
+    mockConversation(
+      a.id as string,
+      (a.end as number | null) ?? null,
+      (a.limit as number) ?? 200,
+      (a.start as number | null) ?? null,
+    ),
+  session_paths: (a) => mockPaths(a.cwd as string, a.paths as string[]),
+  session_watch: (a) => {
+    mockWatch(a.id as string, (p) => emit("conversation-appended", p));
+    return null;
+  },
+  session_unwatch: (a) => {
+    mockUnwatch(a.id as string);
+    return null;
+  },
+  resume_session: async (a) => {
+    await sleep(300);
+    return `cd ~/src/mono && claude --resume ${a.id as string}`;
+  },
   clone_processes: (a) => {
     const root = a.root as string;
     return Object.fromEntries(

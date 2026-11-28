@@ -102,7 +102,7 @@ function Crumbs() {
         {params.clone}
       </span>,
       <span key="p" className="shrink-0 text-foreground/80">
-        Changes
+        {path.includes("/sessions/") ? "Agent sessions" : "Changes"}
       </span>,
     );
   }

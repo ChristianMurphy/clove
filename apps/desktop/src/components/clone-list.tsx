@@ -19,6 +19,7 @@ import {
   GitPullRequestArrow,
   HardDrive,
   History,
+  MessagesSquare,
   PencilLine,
   Plus,
   Sparkles,
@@ -59,6 +60,7 @@ import {
   usePrs,
   useRepoConfig,
   useRepoList,
+  useSessions,
 } from "@/lib/queries";
 import type { CloneInfo, CloneProcess, MergeCheck } from "@/lib/types";
 import { setBulbs, setUi, useUi } from "@/lib/ui";
@@ -66,6 +68,7 @@ import { cn } from "@/lib/utils";
 import { Empty } from "./empty";
 import { PointerMenu } from "./pointer-menu";
 import { holders, InUse, busy as inUseBy } from "./processes";
+import { SessionSubtitle, SessionsPill, useOpenSessions } from "./sessions";
 import { Shortcut } from "./shortcut";
 import { StatusDot } from "./status-dot";
 
@@ -502,6 +505,7 @@ function CloneRow({
   const prefs = usePrefs();
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const openDiff = useOpenDiff(root);
+  const links = useSessions(root).data?.[c.name];
   const failed = c.failed_steps.length > 0;
   const state = busy ? "busy" : c.issue ? "warn" : !c.mounted ? "unmounted" : failed ? "warn" : "mounted";
   return (
@@ -606,6 +610,7 @@ function CloneRow({
             ) : (
               c.mounted && <InUse root={root} name={c.name} procs={procs} />
             )}
+            <SessionsPill root={root} name={c.name} links={links} />
             {c.issue && (
               <span className="flex shrink-0 items-center gap-1 rounded-full bg-amber/12 px-1.5 text-[11px] leading-[18px] text-amber">
                 <TriangleAlert className="size-3" />
@@ -636,6 +641,7 @@ function CloneRow({
                 · <GitFork className="size-3" /> forked from {c.forked_from}
               </span>
             )}
+            <SessionSubtitle links={links} />
             {stale && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -851,6 +857,7 @@ export function CloneMenuItems({ clone: c, root }: { clone: CloneInfo; root: str
   const prefs = usePrefs();
   const mount = useMountToggle(root);
   const openDiff = useOpenDiff(root);
+  const openSessions = useOpenSessions(root);
   const resolver = useRepoConfig(c.operation ? root : undefined).data?.config.update?.resolver;
   const qc = useQueryClient();
   const allClones = useClones(root).data;
@@ -874,6 +881,9 @@ export function CloneMenuItems({ clone: c, root }: { clone: CloneInfo; root: str
           <DropdownMenuShortcut>D</DropdownMenuShortcut>
         </DropdownMenuItem>
       )}
+      <DropdownMenuItem onSelect={() => openSessions(c.name)}>
+        <MessagesSquare /> Agent sessions…
+      </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem onSelect={() => void copyPath(c.path)}>
         <Copy /> Copy path

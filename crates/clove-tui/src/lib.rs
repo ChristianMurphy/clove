@@ -89,6 +89,11 @@ pub fn run(start_dir: &Path) -> Result<()> {
         {
             effects.push(Effect::LoadProcs { root });
         }
+        if app.needs_sessions()
+            && let Some(root) = app.root()
+        {
+            effects.push(Effect::LoadSessions { root });
+        }
         if app.needs_upgrade_check() && std::env::var_os("CLOVE_NO_UPDATE_CHECK").is_none() {
             effects.push(Effect::CheckUpgrade { force: false });
         }
@@ -228,6 +233,21 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
                 worker::load_procs(tx.clone(), root);
             }
         }
+        Effect::LoadSessions { root } => {
+            if !app.sessions_loading {
+                app.sessions_loading = true;
+                app.sessions_ms = Some(app.now_ms);
+                worker::load_sessions(tx.clone(), root);
+            }
+        }
+        Effect::Resume { id } => {
+            match resume(term, &id) {
+                Ok(what) => app.toast(model::ToastKind::Ok, what),
+                Err(e) => app.toast(model::ToastKind::Err, format!("{e:#}")),
+            }
+            app.sessions_ms = None;
+            app.procs_ms = None;
+        }
         Effect::CheckUpgrade { force } => {
             app.upgrade_checked_ms = Some(app.now_ms);
             worker::check_upgrade(tx.clone(), force);
@@ -255,6 +275,33 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
             }
         }
     }
+}
+
+/// Rejoins an agent session: the screen goes to the agent, in the folder
+/// the session ran in, until it exits. Refused while the session runs.
+fn resume(term: &mut Term, id: &str) -> Result<String> {
+    use clove_core::sessions;
+    let (idx, s, f) = sessions::lookup(id)?;
+    let plan = sessions::resume_plan(&idx, &s, &f)?;
+    if let Some(lv) = sessions::running(&s.source, &plan) {
+        anyhow::bail!("it still runs (pid {}): switch to its terminal", lv.pid);
+    }
+    plan.ready()?;
+    let mut cmd = plan.command();
+    // The UI draws on stderr; stdout may be a pipe (`cd "$(clove)"`).
+    if let Ok(tty) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")
+    {
+        cmd.stdin(tty.try_clone()?).stdout(tty.try_clone()?).stderr(tty);
+    }
+    term.suspend();
+    eprintln!("→ {}\n  clove comes back when it exits", plan.shell());
+    let status = cmd.status();
+    term.resume()?;
+    let status = status.map_err(|e| anyhow::anyhow!("run {}: {e}", plan.program))?;
+    Ok(format!("{} exited ({status})", s.source_label))
 }
 
 /// Runs `$VISUAL`/`$EDITOR` on the path with the screen handed back to it.

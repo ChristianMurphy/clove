@@ -5,7 +5,7 @@ import { useWindowActive } from "@/hooks/use-window-active";
 import { api } from "./api";
 import { listen } from "./bridge";
 import { startOp } from "./ops";
-import { APP_LABELS } from "./prefs";
+import { APP_LABELS, getPrefs } from "./prefs";
 import type { AppId, CloneProcess, Layer, Removed, RepoRef } from "./types";
 import { setUi } from "./ui";
 
@@ -24,6 +24,8 @@ export const keys = {
   diff: (root: string, name: string) => ["diff", root, name] as const,
   checkpoints: (root: string, name: string) => ["checkpoints", root, name] as const,
   processes: (root: string) => ["processes", root] as const,
+  sessions: (root: string) => ["sessions", root] as const,
+  sessionSources: ["session-sources"] as const,
   config: (root: string) => ["config", root] as const,
   prs: (root: string) => ["prs", root] as const,
   service: ["service"] as const,
@@ -125,6 +127,40 @@ export async function stopProcesses(
   }
   void qc.invalidateQueries({ queryKey: keys.processes(root) });
   void qc.invalidateQueries({ queryKey: keys.clones(root) });
+}
+
+/**
+ * Agent sessions linked to each clone. Each call refreshes clove's index of
+ * the agents' logs (milliseconds once warm; about a second the first time),
+ * so it polls slowly, only while the window is in front.
+ */
+export const SESSIONS_MS = 60_000;
+
+export function useSessions(root: string | undefined) {
+  const active = useWindowActive();
+  return useQuery({
+    queryKey: keys.sessions(root ?? ""),
+    queryFn: () => api.sessions(root as string),
+    enabled: !!root,
+    refetchInterval: active ? SESSIONS_MS : false,
+    staleTime: 10_000,
+  });
+}
+
+/** The agents clove reads sessions from: labels and capabilities. */
+export function useSessionSources() {
+  return useQuery({ queryKey: keys.sessionSources, queryFn: api.sessionSources, staleTime: Infinity });
+}
+
+/** Rejoins a session in the preferred terminal, and says so. */
+export async function resumeSession(id: string, label: string) {
+  const terminal = getPrefs().terminal;
+  try {
+    await api.resumeSession(id, terminal);
+    toast.success(`Resuming in ${APP_LABELS[terminal]}`, { description: label });
+  } catch (e) {
+    toast.error("Couldn't resume the session", { description: String(e) });
+  }
 }
 
 /** Git repos clove could manage, scanned from the usual code folders. */

@@ -22,6 +22,9 @@ clove update                     # in a clone: rebase onto the latest base, reru
 clove setup                      # in a clone, after a pull: rerun the setup steps that changed
 clove ps                         # what uses this clone: pid, program, the app it runs in, ports, age (--all: every clone)
 clove ps feat-login --stop       # stop them, asking first (--pid N: just one, --kill: SIGKILL what ignores it after 3s)
+clove sessions                   # agent sessions linked to this clone: made it, ran in it, on its branch (--all: every clone)
+clove sessions show 7d1c2a40     # print one's conversation (--last N lines, --full results)
+clove sessions resume 7d1c2a40   # rejoin it: its agent's resume command, in the folder it ran in (--dry-run prints it)
 
 # clean up
 clove rm feat-login              # unmount, delete, and delete the branch unless it has unpushed work (--keep-branch keeps it)
@@ -58,8 +61,9 @@ Every feature is in three places:
   - A sidebar lists every repo, its clones, and whether its golden image is fresh.
   - `s` settings (Enter edits or toggles, ←/→ picks the file it saves to, `x` resets) · `g` clean up · `L` removal history · `t` clone timings · `A` add a repo · Enter quits into the selected clone.
   - `p` lists the processes using the selected clone (also shown in its details, and as ◉ on its row), and stops one (`x`) or all (`X`) after asking.
+  - `J` lists the agent sessions linked to the selected clone (the best title is in its details); Enter joins one: the agent takes the terminal and the TUI comes back when it exits.
   - `v` shows a clone's changes: a file list (`g` groups it by package) beside a split or unified diff (`s`), syntax-highlighted, with changed words marked. Lockfiles, generated and large files start folded (`z` opens one); `e` opens a file in `$EDITOR`.
-- **The desktop app** (macOS and Linux): the same sidebar, settings, cleanup and history, plus a popover listing every clone. `D` on a clone opens the same diff view, built on [@pierre/diffs](https://diffs.com). A clone's details on the map list the processes using it, with stop buttons; the list and map mark clones in use, and the palette has "Processes using …". On macOS it opens from the menu bar; on Linux from the tray icon's menu ("Quick open…").
+- **The desktop app** (macOS and Linux): the same sidebar, settings, cleanup and history, plus a popover listing every clone. `D` on a clone opens the same diff view, built on [@pierre/diffs](https://diffs.com). A clone's details on the map list the processes using it, with stop buttons; the list and map mark clones in use, and the palette has "Processes using …". The same details list its agent sessions; a row shows what the clone is for (its best session title) and a count that opens them all. A session opens as a conversation (markdown, edits as diffs, commands with their output, todo lists, subagents a click away) with "Resume in terminal". On macOS it opens from the menu bar; on Linux from the tray icon's menu ("Quick open…").
 
 ## Processes using a clone
 
@@ -68,6 +72,28 @@ A clone can't be removed, rewound or unmounted cleanly while something has files
 Stopping sends SIGHUP to shells (an interactive shell ignores SIGTERM; closing its window sends the same) and SIGTERM to the rest. clove re-checks that each process still uses the clone first, and never stops itself, its UIs, the shell running the command, or another user's process.
 
 Cost: one `lsof` for all of a repo's clones (about 130ms on macOS whatever the clone count; a walk of /proc on Linux), plus syscalls for each process. The TUI scans every 10s while its main view shows and every 3s with the list open; the app every 20s for its markers and every 4s while a list shows. Both pause while their window is in the background, and rescan after a stop or a manual refresh. The background service never scans.
+
+## Agent sessions
+
+Coding agents keep logs of their sessions. `clove sessions` reads them to say which sessions worked on a clone, and how sure the link is:
+
+- **made:** it ran `clove new` (or `fork`) for the clone: the path the command printed, or the name it gave within 15 minutes of the clone's birth.
+- **worked:** it ran inside the clone's folder.
+- **branch:** it ran in the main checkout on the clone's branch.
+- **touched:** 3+ of its tool calls name the clone's folder. Coordinating sessions touch many clones, so these never name a clone.
+
+A renamed clone keeps its sessions: clove records its past names and folders. A subagent's one-line description is usually the best answer to "what is this clone for".
+
+| Agent | Logs | Conversation | Resume |
+|---|---|---|---|
+| Claude Code (and subagents) | `~/.claude/projects` | yes | `claude --resume <id>` in its project folder |
+| Codex | `~/.codex/sessions` | yes | `codex resume <id>` |
+| pi | `~/.pi/agent/sessions` | yes | `pi --session <log>` |
+| Antigravity (`agy`) | `~/.gemini/antigravity-cli` | yes (its transcript copy) | `agy --conversation <id>` |
+
+Each agent is one entry in `SESSION_SOURCES` (`crates/clove-core/src/sessions`); the index, the links, the CLI and both UIs read that table. Resuming refuses while the session still runs (Claude says which sessions run in `~/.claude/sessions`; for the others clove looks for the id in their processes' command lines) and mounts the clone first when needed.
+
+Everything stays on the machine and clove only reads the agents' folders. Its index (`~/.clove/sessions/index.json`) records, per log file, its size and how far it was read, so a refresh reads only appended bytes: the first scan of 30 days (`CLOVE_SESSIONS_DAYS`) of logs took 1.3s for 5.6 GB here, a warm one 20ms. A conversation is read a page at a time from an index of line offsets. Nothing scans in the background: only `clove sessions`, the TUI (every minute while in front) and the app (the same) do.
 
 ## Updating a clone
 

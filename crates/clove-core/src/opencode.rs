@@ -325,6 +325,7 @@ mod tests {
                 failed_steps: vec![],
                 setup_commit: None,
                 forked_from: None,
+                past: vec![],
             },
         )
         .unwrap();
