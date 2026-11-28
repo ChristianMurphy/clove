@@ -294,6 +294,34 @@ export class Scene<D> {
     this.kick();
   }
 
+  /**
+   * Renamed cloves: one gone from `targets` and one new there that `same`
+   * says is the same clove keep their springs under the new id, so they glide
+   * to their new place and their label fades across, instead of flying off
+   * and growing back.
+   */
+  carryRenames(targets: SceneTarget<D>[], same: (a: D, b: D) => boolean) {
+    if (this.first) return;
+    const ids = new Set(targets.map((t) => t.id));
+    const fresh = targets.filter((t) => !this.nodes.has(t.id));
+    for (const n of [...this.nodes.values()]) {
+      // A flying one too: the list may have shown neither name for a moment.
+      if (ids.has(n.id) || (n.leaving && n.leaving !== "fly")) continue;
+      const twins = fresh.filter((t) => same(n.data, t.data));
+      if (twins.length !== 1) continue;
+      const to = twins[0].id;
+      const from = n.id;
+      this.nodes.delete(from);
+      n.id = to;
+      n.leaving = false;
+      n.fly = null;
+      n.swap = { x: n.rx.v, y: n.ry.v, at: performance.now() };
+      this.nodes.set(to, n);
+      for (const m of this.nodes.values()) if (m.parent === from) m.parent = to;
+      fresh.splice(fresh.indexOf(twins[0]), 1);
+    }
+  }
+
   /** A clove let go mid-pull: it carries on from where it was dropped, on the same springs. */
   absorb(id: string, dx: number, dy: number) {
     for (const m of this.lineage(id)) {

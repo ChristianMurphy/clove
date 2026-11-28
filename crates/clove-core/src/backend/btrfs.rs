@@ -686,6 +686,15 @@ impl Store for Pool {
         Ok(())
     }
 
+    fn checkpoints_follow(&self, c: &Clove, from: &str, to: &str) -> Result<()> {
+        Self::attach(c)?;
+        let dir = |n: &str| c.clone_root().join(CHECKPOINTS).join(n);
+        if dir(from).exists() {
+            std::fs::rename(dir(from), dir(to))?;
+        }
+        Ok(())
+    }
+
     fn checkpoint_delete(&self, c: &Clove, name: &str, id: &str) -> Result<()> {
         if image_path(c).exists() {
             Self::attach(c)?;

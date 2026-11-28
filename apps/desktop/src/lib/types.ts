@@ -117,6 +117,18 @@ export type Rewound = {
   total_ms: number;
 };
 
+/** What a rename did (`clove_core::Renamed`). */
+export type Renamed = {
+  from: string;
+  old_path: string;
+  /** The branch before the rename. */
+  old_branch: string | null;
+  branch_renamed: boolean;
+  /** Why the branch kept its name, when that wasn't asked for. */
+  branch_note: string | null;
+  clone: CloneInfo;
+};
+
 /** A plain git worktree clove didn't make (clove_core::OtherWorktree). */
 export type OtherWorktree = {
   name: string;

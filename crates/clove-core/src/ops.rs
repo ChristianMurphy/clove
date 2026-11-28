@@ -1724,6 +1724,14 @@ impl Clove {
     pub fn gc(&self, apply: bool) -> Result<Vec<String>> {
         let _lock = self.lock()?;
         let mut actions = vec![];
+        if let Some((from, to)) = self.interrupted_rename() {
+            actions.push(format!(
+                "put back clone {from}: its rename to {to} was interrupted"
+            ));
+            if apply {
+                self.recover_rename_locked()?;
+            }
+        }
         let names = self.clone_names()?;
         let store = self.store()?;
 
@@ -1894,7 +1902,7 @@ impl Clove {
 /// Inside a clone's state dir: removal asked while the clone was in use.
 pub const PENDING_FILE: &str = "remove-when-free.json";
 
-fn admin_registration_matches(dir: &Path, wt: &Path) -> bool {
+pub(crate) fn admin_registration_matches(dir: &Path, wt: &Path) -> bool {
     dir.symlink_metadata().is_ok_and(|meta| meta.is_dir())
         && std::fs::read_to_string(dir.join("gitdir"))
             .is_ok_and(|gitdir| Path::new(gitdir.trim()) == wt.join(".git"))

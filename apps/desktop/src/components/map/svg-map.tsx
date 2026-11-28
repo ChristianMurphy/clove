@@ -54,17 +54,20 @@ const deg = (rad: number) => (rad * 180) / Math.PI;
 export function SceneView({ layout, ctx, scene }: { layout: RingsLayout; ctx: MapCtx; scene: MapScene }) {
   // Targets: where everything should be; the scene eases there.
   useLayoutEffect(() => {
+    const targets = layout.nodes.map((n) => {
+      const data: SceneNode = {
+        ...n,
+        rel: { x: n.label.x - n.x, y: n.label.y - n.y },
+        leaderRel: n.leader && [n.leader[0] - n.x, n.leader[1] - n.y, n.leader[2] - n.x, n.leader[3] - n.y],
+      };
+      return { id: n.clone.name, x: n.x, y: n.y, rel: data.rel, parent: n.parent, data };
+    });
+    // A rename keeps the clone's creation time: same clove, new name.
+    scene.carryRenames(targets, (a, b) => a.clone.created_at === b.clone.created_at);
     scene.setTargets(
       { x: layout.cx, y: layout.cy },
       layout.rings.map((r) => ({ id: `ring-${r.ring}`, r: r.r })),
-      layout.nodes.map((n) => {
-        const data: SceneNode = {
-          ...n,
-          rel: { x: n.label.x - n.x, y: n.label.y - n.y },
-          leaderRel: n.leader && [n.leader[0] - n.x, n.leader[1] - n.y, n.leader[2] - n.x, n.leader[3] - n.y],
-        };
-        return { id: n.clone.name, x: n.x, y: n.y, rel: data.rel, parent: n.parent, data };
-      }),
+      targets,
       (id) => layout.hiddenInto.get(id),
     );
   }, [layout, scene]);

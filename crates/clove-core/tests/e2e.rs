@@ -727,6 +727,157 @@ fn full_lifecycle() {
         .unwrap();
     }
 
+    // Rename: folder, mount point, git registration and branch move together,
+    // and git keeps working in the clone afterwards.
+    {
+        use clove_core::{BranchChoice, RenameOptions};
+        let opts = |branch| RenameOptions {
+            branch,
+            ..Default::default()
+        };
+        let gen_ = c.new_clone(&NewOptions::default(), &Silent).unwrap();
+        let generated = gen_.name.clone();
+        assert_eq!(gen_.branch.as_deref(), Some(generated.as_str()));
+        let old_path = gen_.path.clone();
+        let d = c
+            .rename(&generated, "login", &opts(BranchChoice::Auto), &Silent)
+            .unwrap();
+        assert_eq!(d.clone.name, "login");
+        assert_eq!(
+            d.clone.branch.as_deref(),
+            Some("login"),
+            "named after it: follows"
+        );
+        assert!(d.branch_renamed && d.branch_note.is_none());
+        assert_eq!(d.clone.path, c.clone_worktree("login"));
+        assert!(d.clone.mounted);
+        assert!(!old_path.exists() && !c.clone_mount(&generated).exists());
+        assert!(!c.clone_dir(&generated).exists() && !c.clone_admin(&generated).exists());
+        let p = d.clone.path.clone();
+        assert_eq!(git(&p, &["status", "--porcelain"]), "");
+        assert_eq!(git(&p, &["branch", "--show-current"]), "login");
+        sh(
+            &p,
+            "echo signed > login.txt && git add login.txt && git commit -qm login",
+        );
+        assert!(git(&root, &["log", "--oneline", "login"]).contains("login"));
+        let list = git(&root, &["worktree", "list", "--porcelain"]);
+        assert!(list.contains(&format!("worktree {}", p.display())), "{list}");
+        assert!(!list.contains(&old_path.display().to_string()), "{list}");
+        assert!(!git(&root, &["branch", "--list", &generated]).contains(&generated));
+        let lock = std::fs::read_to_string(c.clone_admin("login").join("locked")).unwrap();
+        assert!(lock.contains("clove rm login"), "{lock}");
+        let env = std::fs::read_to_string(c.clone_mount("login").join(".clove-env")).unwrap();
+        assert!(env.contains("CLOVE_NAME=login"), "{env}");
+        assert!(c.resolve(&generated).is_err());
+        assert!(c.gc(false).unwrap().is_empty(), "{:?}", c.gc(false).unwrap());
+
+        // A slash in the new name stays in the branch.
+        let d = c
+            .rename("login", "feat/sign-in", &opts(BranchChoice::Auto), &Silent)
+            .unwrap();
+        assert_eq!(d.clone.name, "feat-sign-in");
+        assert_eq!(d.clone.branch.as_deref(), Some("feat/sign-in"));
+        let p = d.clone.path.clone();
+
+        // A pushed branch stays unless asked by name.
+        sh(&p, "git push -q -u origin feat/sign-in");
+        let d = c
+            .rename("feat-sign-in", "sign-in", &opts(BranchChoice::Auto), &Silent)
+            .unwrap();
+        assert_eq!(d.clone.branch.as_deref(), Some("feat/sign-in"));
+        assert!(!d.branch_renamed);
+        assert!(
+            d.branch_note.as_deref().is_some_and(|n| n.contains("pushed")),
+            "{:?}",
+            d.branch_note
+        );
+        let d = c
+            .rename(
+                "sign-in",
+                "sign-in",
+                &opts(BranchChoice::To("feat/signin".into())),
+                &Silent,
+            )
+            .unwrap();
+        assert!(d.branch_renamed);
+        assert_eq!(d.clone.branch.as_deref(), Some("feat/signin"));
+        assert_eq!(git(&d.clone.path, &["branch", "--show-current"]), "feat/signin");
+        // --keep-branch leaves it alone.
+        let d = c
+            .rename("sign-in", "keep-me", &opts(BranchChoice::Keep), &Silent)
+            .unwrap();
+        assert_eq!(d.clone.branch.as_deref(), Some("feat/signin"));
+        assert!(!d.branch_renamed);
+        // Taken or empty names are refused.
+        for (to, why) in [("feat-b", "already exists"), ("//", "can't be a clone name")] {
+            let e = c
+                .rename("keep-me", to, &opts(BranchChoice::Auto), &Silent)
+                .unwrap_err();
+            assert!(format!("{e:#}").contains(why), "{to}: {e:#}");
+        }
+
+        // In use: refused, naming the process, unless forced.
+        let p = c.clone_worktree("keep-me");
+        let mut busy = Command::new("sleep").arg("60").current_dir(&p).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let e = c
+            .rename("keep-me", "busy", &opts(BranchChoice::Auto), &Silent)
+            .unwrap_err();
+        let e = format!("{e:#}");
+        // `sleep` may be coreutils' multicall binary.
+        assert!(e.contains("in use by") && e.contains("--force"), "{e}");
+        assert!(c.clone_meta("keep-me").unwrap().is_some() && p.exists());
+        let forced = RenameOptions {
+            force: true,
+            ..Default::default()
+        };
+        let d = c.rename("keep-me", "busy", &forced, &Silent).unwrap();
+        let _ = busy.kill();
+        let _ = busy.wait();
+        assert_eq!(git(&d.clone.path, &["status", "--porcelain"]), "");
+
+        // Unmounted: it mounts first, and remounts from its new image later.
+        c.unmount("busy", false).unwrap();
+        let d = c
+            .rename("busy", "parked", &opts(BranchChoice::Auto), &Silent)
+            .unwrap();
+        assert!(d.clone.mounted);
+        c.unmount("parked", false).unwrap();
+        assert!(!c.info("parked", false).unwrap().mounted);
+        let p = c.mount("parked").unwrap();
+        assert_eq!(git(&p, &["status", "--porcelain"]), "");
+        assert_eq!(git(&p, &["log", "-1", "--format=%s"]), "login");
+
+        // Killed midway (state folder and mount point moved, nothing else):
+        // gc names it and puts it back.
+        std::fs::write(c.state.join("renaming.json"), r#"{"from":"parked","to":"half"}"#).unwrap();
+        std::fs::rename(c.clone_dir("parked"), c.clone_dir("half")).unwrap();
+        std::fs::rename(c.clone_mount("parked"), c.clone_mount("half")).unwrap();
+        let plan = c.gc(false).unwrap();
+        assert!(
+            plan.iter().any(|a| a.contains("put back clone parked")),
+            "{plan:?}"
+        );
+        c.gc(true).unwrap();
+        assert!(c.clone_names().unwrap().contains(&"parked".to_string()));
+        assert!(!c.clone_dir("half").exists() && !c.clone_mount("half").exists());
+        assert!(c.info("parked", false).unwrap().mounted);
+        assert_eq!(git(&p, &["status", "--porcelain"]), "");
+        assert!(git(&root, &["worktree", "list"]).contains(&p.display().to_string()));
+
+        c.remove(
+            "parked",
+            &RemoveOptions {
+                delete_branch: true,
+                force: true,
+                ..Default::default()
+            },
+            &Silent,
+        )
+        .unwrap();
+    }
+
     // remove refuses dirty clones without --force
     std::fs::write(a.path.join("app.txt"), "dirty\n").unwrap();
     assert!(

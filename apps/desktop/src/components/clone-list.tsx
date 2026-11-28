@@ -18,6 +18,7 @@ import {
   GitPullRequestArrow,
   HardDrive,
   History,
+  PencilLine,
   Plus,
   Sparkles,
   SquareTerminal,
@@ -182,6 +183,8 @@ export function CloneList({
         return openDiff(c);
       case "m":
         return mount.mutate({ name: c.name, mounted: c.mounted });
+      case "r":
+        return setUi({ rename: { root, clone: c } });
       case "backspace":
         return pickedClones.length
           ? removePicked()
@@ -218,7 +221,7 @@ export function CloneList({
     }
     if (k === "arrowdown" || k === "j") setSelected((s) => Math.min(shown.length - 1, s + 1));
     else if (k === "arrowup" || k === "k") setSelected((s) => Math.max(0, s - 1));
-    else if (c && !(e.metaKey || e.ctrlKey) && ["enter", "e", "t", "f", "c", "d", "m"].includes(k)) act(c, k);
+    else if (c && !(e.metaKey || e.ctrlKey) && ["enter", "e", "t", "f", "c", "d", "m", "r"].includes(k)) act(c, k);
     else if (c && k === "backspace" && (e.metaKey || e.ctrlKey)) act(c, "backspace");
     else if (c && k === " ") togglePick(selected);
     else if (k === "escape" && picked.size > 0) setPicked(new Set());
@@ -363,6 +366,7 @@ export function CloneList({
         <Hint keys="d" label="changes" />
         <Hint keys="c" label="copy path" />
         <Hint keys="m" label="mount" />
+        <Hint keys="r" label="rename" />
         <Hint keys="space" label="select" />
         {parents.length > 0 && <Hint keys="left+right" label="forks" />}
         <Hint keys="mod+backspace" label={pickedClones.length ? `remove ${pickedClones.length}` : "remove"} />
@@ -898,6 +902,10 @@ export function CloneMenuItems({ clone: c, root }: { clone: CloneInfo; root: str
         {c.mounted ? <Unplug /> : <HardDrive />}
         {c.mounted ? "Unmount" : "Mount"}
         <DropdownMenuShortcut>M</DropdownMenuShortcut>
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => setUi({ rename: { root, clone: c } })}>
+        <PencilLine /> Rename…
+        <DropdownMenuShortcut>R</DropdownMenuShortcut>
       </DropdownMenuItem>
       <DropdownMenuItem
         variant="destructive"

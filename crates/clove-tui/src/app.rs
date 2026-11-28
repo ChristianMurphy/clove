@@ -813,6 +813,20 @@ impl App {
                 toasts.push((ToastKind::Info, s.clone()));
                 Ok(s)
             }
+            Ok(Outcome::Renamed(d)) => {
+                let mut s = format!("renamed {} to {}", d.from, d.clone.name);
+                if d.branch_renamed
+                    && let (Some(old), Some(new)) = (&d.old_branch, &d.clone.branch)
+                {
+                    s.push_str(&format!(" · branch {old} → {new}"));
+                }
+                toasts.push((ToastKind::Ok, s.clone()));
+                if let Some(note) = &d.branch_note {
+                    toasts.push((ToastKind::Info, note.clone()));
+                }
+                self.pending_select = Some(d.clone.name.clone());
+                Ok(s)
+            }
             Ok(Outcome::Removed) => {
                 let s = match job.forks().len() {
                     0 => format!("removed {}", job.subject()),
@@ -1448,6 +1462,7 @@ impl App {
             KeyCode::Left => self.fork_key(false),
             KeyCode::Right => self.fork_key(true),
             KeyCode::Char('*') => self.toggle_all_forks(),
+            KeyCode::Char('N') => self.open_rename(),
             KeyCode::Char('/') => {
                 self.filtering = true;
             }
@@ -2027,6 +2042,128 @@ impl App {
         self.modal = Some(Modal::Remove(f));
     }
 
+    fn open_rename(&mut self) {
+        if self.selected_worktree().is_some() {
+            self.toast(
+                ToastKind::Info,
+                "N renames a clone; for a plain git worktree, `git worktree move`",
+            );
+            return;
+        }
+        let Some(c) = self.selected_clone().cloned() else {
+            return;
+        };
+        if self.busy(&c.name).is_some() {
+            return;
+        }
+        self.modal = Some(Modal::Rename(RenameForm {
+            input: Input::new(&c.name),
+            name: c.name,
+            path: c.path,
+            branch: c.branch,
+            keep_branch: false,
+            force: false,
+            focus: RenameItem::Name,
+        }));
+    }
+
+    /// What renaming to the typed name does, or why it can't: (summary, error).
+    /// The branch line is the likely outcome; the core decides for sure
+    /// (a branch with an upstream but no origin ref also stays).
+    pub fn rename_preview(&self, f: &RenameForm) -> (Vec<String>, Option<String>) {
+        let raw = f.input.text.trim();
+        let to = sanitize_name(raw);
+        if to.is_empty() {
+            return (vec![], Some("type a name: letters, digits, . _ -".into()));
+        }
+        if to == f.name {
+            return (vec![], Some("that's its name already".into()));
+        }
+        let d = self.current();
+        if d.is_some_and(|d| d.clones.iter().any(|c| c.name == to)) {
+            return (vec![], Some(format!("clone `{to}` already exists")));
+        }
+        let mut lines = vec![];
+        if let Some(d) = d {
+            lines.push(format!(
+                "→ {}",
+                fmt::tilde(&d.status.clone_root.join(&to).join(&d.status.name))
+            ));
+        }
+        let has = |kind: RefKind, n: &str| self.refs.iter().any(|r| r.kind == kind && r.name == n);
+        match &f.branch {
+            None => {}
+            Some(b) if f.keep_branch => lines.push(format!("branch {b} stays")),
+            Some(b) if sanitize_name(b) != f.name => {
+                lines.push(format!("branch {b} stays: it isn't named after the clone"))
+            }
+            Some(b) if has(RefKind::Remote, &format!("origin/{b}")) => {
+                lines.push(format!("branch {b} stays: it was pushed"))
+            }
+            Some(b) => {
+                let target = if sanitize_name(raw) == to && !raw.contains(char::is_whitespace) {
+                    raw.to_string()
+                } else {
+                    to.clone()
+                };
+                if &target == b {
+                    lines.push(format!("branch {b} stays"));
+                } else if has(RefKind::Local, &target) {
+                    lines.push(format!("branch {b} stays: a branch {target} exists"));
+                } else {
+                    lines.push(format!("branch {b} → {target}"));
+                }
+            }
+        }
+        (lines, None)
+    }
+
+    fn rename_key(&mut self, mut f: RenameForm, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let typing = f.focus == RenameItem::Name;
+        match k.code {
+            KeyCode::Esc => return (None, vec![]),
+            KeyCode::Tab | KeyCode::Down => f.move_focus(1),
+            KeyCode::BackTab | KeyCode::Up => f.move_focus(-1),
+            KeyCode::Enter if f.focus == RenameItem::Cancel => return (None, vec![]),
+            KeyCode::Enter => {
+                if let (_, Some(err)) = self.rename_preview(&f) {
+                    self.toast(ToastKind::Err, err);
+                    return (Some(Modal::Rename(f)), vec![]);
+                }
+                let task = Task::Rename {
+                    name: f.name.clone(),
+                    to: f.input.text.trim().to_string(),
+                    keep_branch: f.keep_branch,
+                    force: f.force,
+                };
+                return (None, self.spawn(task, After::Nothing));
+            }
+            KeyCode::Char(' ') if !typing => {
+                if !f.toggle(f.focus) {
+                    let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+                    return self.rename_key(f, enter);
+                }
+            }
+            KeyCode::Left if !typing => f.move_focus(-1),
+            KeyCode::Right if !typing => f.move_focus(1),
+            _ if !typing => {}
+            KeyCode::Left => f.input.left(),
+            KeyCode::Right => f.input.right(),
+            KeyCode::Home => f.input.home(),
+            KeyCode::End => f.input.end(),
+            KeyCode::Backspace => f.input.backspace(),
+            KeyCode::Delete => f.input.delete(),
+            KeyCode::Char('a') if ctrl => f.input.home(),
+            KeyCode::Char('e') if ctrl => f.input.end(),
+            KeyCode::Char('u') if ctrl => f.input.set(""),
+            KeyCode::Char('w') if ctrl => f.input.delete_word(),
+            KeyCode::Char(c) if !ctrl => f.input.insert(c),
+            _ => {}
+        }
+        (Some(Modal::Rename(f)), vec![])
+    }
+
     fn open_adopt(&mut self) {
         let Some(w) = self.selected_worktree().cloned() else {
             if self.selected_clone().is_some() {
@@ -2265,6 +2402,7 @@ impl App {
             Modal::Adopt(f) => self.adopt_key(f, k),
             Modal::Rewind(v) => self.rewind_key(v, k),
             Modal::Fork(f) => self.fork_key_input(f, k),
+            Modal::Rename(f) => self.rename_key(f, k),
             Modal::Gc(g) => self.gc_key(g, k),
             Modal::Doctor(d) => self.doctor_key(d, k),
             Modal::Removals(v) => self.removals_key(v, k),
@@ -3009,6 +3147,16 @@ impl App {
                     }
                     vec![]
                 }
+                Some(Hit::RenameRow(item)) => {
+                    let Some(Modal::Rename(f)) = &mut self.modal else {
+                        return vec![];
+                    };
+                    f.focus = item;
+                    if f.toggle(item) || item == RenameItem::Name {
+                        return vec![];
+                    }
+                    self.on_modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+                }
                 Some(Hit::Candidate(i)) => self.add_repo_click(i),
                 Some(Hit::Toast(i)) => {
                     if i < self.toasts.len() {
@@ -3067,6 +3215,7 @@ fn job_title(t: &Task) -> String {
         Task::Checkpoint { name } => format!("checkpoint {name}"),
         Task::Rewind { name, .. } => format!("rewind {name}"),
         Task::Fork { from, .. } => format!("fork {from}"),
+        Task::Rename { name, .. } => format!("rename {name}"),
         Task::RemoveWorktree { name, .. } => format!("remove worktree {name}"),
         Task::Adopt { name, .. } => format!("adopt {name}"),
         Task::Mount { name } => format!("mount {name}"),

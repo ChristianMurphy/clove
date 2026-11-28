@@ -101,6 +101,14 @@ pub enum Task {
         /// Lift its `git worktree lock` first.
         unlock: bool,
     },
+    /// Give a clone a new name; its branch follows unless `keep_branch`.
+    Rename {
+        name: String,
+        to: String,
+        keep_branch: bool,
+        /// Rename even while processes use it.
+        force: bool,
+    },
     /// Turn a plain worktree into a clone on its branch.
     Adopt {
         path: PathBuf,
@@ -171,6 +179,7 @@ pub enum Outcome {
     Checkpointed(clove_core::CheckpointInfo),
     Rewound(clove_core::Rewound),
     Forked(CloneInfo),
+    Renamed(Box<clove_core::Renamed>),
 }
 
 pub use clove_core::Cleanup;
@@ -361,6 +370,7 @@ impl Job {
             Task::Checkpoint { name } => format!("checkpoint {name}"),
             Task::Rewind { name, id, .. } => format!("rewind {name} to {id}"),
             Task::Fork { from, name } => format!("fork {from} as {name}"),
+            Task::Rename { name, to, .. } => format!("rename {name} to {to}"),
             Task::RemoveWorktree { name, .. } => format!("remove worktree {name}"),
             Task::Adopt { name, .. } => format!("make {name} a clone"),
             Task::Mount { name } => format!("mount {name}"),
@@ -397,6 +407,7 @@ impl Job {
             Task::Rewind { .. } => "rewinding",
             Task::Fork { .. } => "forking",
             Task::Adopt { .. } => "adopting",
+            Task::Rename { .. } => "renaming",
             Task::Mount { .. } => "mounting",
             Task::Unmount { .. } => "unmounting",
             Task::New(_) => "creating",
@@ -413,6 +424,7 @@ impl Job {
             | Task::Checkpoint { name }
             | Task::Rewind { name, .. }
             | Task::Fork { from: name, .. }
+            | Task::Rename { name, .. }
             | Task::Mount { name }
             | Task::Unmount { name }
             | Task::Update { name, .. } => Some(name),
@@ -723,6 +735,55 @@ impl RemoveForm {
     }
 }
 
+/// What has focus in the rename dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RenameItem {
+    #[default]
+    Name,
+    KeepBranch,
+    Force,
+    Rename,
+    Cancel,
+}
+
+/// Gives a clone a new name.
+#[derive(Debug, Clone)]
+pub struct RenameForm {
+    pub name: String,
+    pub path: PathBuf,
+    pub branch: Option<String>,
+    pub input: Input,
+    pub keep_branch: bool,
+    pub force: bool,
+    pub focus: RenameItem,
+}
+
+impl RenameForm {
+    pub const ITEMS: [RenameItem; 5] = [
+        RenameItem::Name,
+        RenameItem::KeepBranch,
+        RenameItem::Force,
+        RenameItem::Rename,
+        RenameItem::Cancel,
+    ];
+
+    pub fn move_focus(&mut self, d: isize) {
+        let n = Self::ITEMS.len() as isize;
+        let i = Self::ITEMS.iter().position(|x| *x == self.focus).unwrap_or(0) as isize;
+        self.focus = Self::ITEMS[((i + d).rem_euclid(n)) as usize];
+    }
+
+    /// Flips a checkbox; false for the field and buttons.
+    pub fn toggle(&mut self, item: RenameItem) -> bool {
+        match item {
+            RenameItem::KeepBranch => self.keep_branch = !self.keep_branch,
+            RenameItem::Force => self.force = !self.force,
+            _ => return false,
+        }
+        true
+    }
+}
+
 /// Confirms turning a plain worktree into a clone.
 #[derive(Debug, Clone)]
 pub struct AdoptForm {
@@ -806,6 +867,7 @@ pub enum Modal {
     Stats(RemovalsView),
     New(NewForm),
     Remove(RemoveForm),
+    Rename(RenameForm),
     Adopt(AdoptForm),
     Rewind(RewindView),
     Fork(ForkForm),
@@ -881,6 +943,8 @@ pub enum Hit {
     DiffEntry(usize),
     /// A remove-dialog row: focus it and toggle it.
     RemoveRow(RemoveItem),
+    /// A rename-dialog row or button: focus it, toggle or press it.
+    RenameRow(RenameItem),
     /// A settings row: focus it.
     SettingsRow(SettingsAction),
     /// A "save to" choice in settings.

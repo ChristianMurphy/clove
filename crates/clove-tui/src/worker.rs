@@ -366,6 +366,25 @@ fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Res
             .map(Outcome::Clone)
             .map_err(e),
         Task::Mount { name } => c.mount(&name).map(Outcome::Mounted).map_err(e),
+        Task::Rename {
+            name,
+            to,
+            keep_branch,
+            force,
+        } => {
+            let opts = clove_core::RenameOptions {
+                branch: if keep_branch {
+                    clove_core::BranchChoice::Keep
+                } else {
+                    clove_core::BranchChoice::Auto
+                },
+                force,
+                ignore_pids: vec![],
+            };
+            c.rename(&name, &to, &opts, r)
+                .map(|d| Outcome::Renamed(Box::new(d)))
+                .map_err(e)
+        }
         Task::Update { name, step } => match step {
             UpdateStep::Run => c
                 .update(&name, &clove_core::update::UpdateOptions::default(), r)

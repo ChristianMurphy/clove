@@ -3158,3 +3158,156 @@ fn ctrl_r_reloads_and_rechecks_prs() {
     )));
     assert_eq!(fx, vec![Effect::Load, Effect::CheckPrs { force: true }]);
 }
+
+#[test]
+fn rename_dialog() {
+    let mut app = app();
+    app.on_msg(Msg::Refs {
+        root: "/work/app".into(),
+        refs: refs(),
+        candidates: candidates(),
+    });
+    // feat-login is on feat/login, named after it and only local.
+    key(&mut app, KeyCode::Char('N'));
+    let Some(Modal::Rename(f)) = &app.modal else {
+        panic!("no rename dialog");
+    };
+    assert_eq!(f.input.text, "feat-login", "prefilled with the current name");
+    key(&mut app, KeyCode::Char('u'));
+    app.on_input(TermEvent::Key(KeyEvent::new(
+        KeyCode::Char('u'),
+        KeyModifiers::CONTROL,
+    )));
+    typed(&mut app, "feat/sign-in");
+    let (s, _) = render(&mut app, 120, 30);
+    insta::assert_snapshot!(s);
+    assert!(s.contains("/work/app.clove/feat-sign-in/app"), "{s}");
+    assert!(s.contains("branch feat/login → feat/sign-in"), "{s}");
+
+    // An existing clone's name can't be taken.
+    let Some(Modal::Rename(f)) = &mut app.modal else {
+        panic!()
+    };
+    f.input.set("fix-race");
+    let n = app.jobs.len();
+    assert!(key(&mut app, KeyCode::Enter).is_empty());
+    assert_eq!(app.jobs.len(), n);
+    assert!(app.toasts.iter().any(|t| t.text.contains("already exists")));
+
+    // Keep the branch, then rename.
+    let Some(Modal::Rename(f)) = &mut app.modal else {
+        panic!()
+    };
+    f.input.set("sign-in");
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::Char(' '));
+    let (s, _) = render(&mut app, 120, 30);
+    assert!(s.contains("[x] keep the branch's name"), "{s}");
+    assert!(s.contains("branch feat/login stays"), "{s}");
+    let fx = key(&mut app, KeyCode::Enter);
+    assert!(matches!(&fx[..], [Effect::Spawn { .. }]));
+    assert!(app.modal.is_none());
+    let job = app.jobs.last().unwrap();
+    match &job.task {
+        Task::Rename {
+            name,
+            to,
+            keep_branch,
+            force,
+        } => {
+            assert_eq!((name.as_str(), to.as_str()), ("feat-login", "sign-in"));
+            assert!(*keep_branch && !*force);
+        }
+        t => panic!("{t:?}"),
+    }
+    assert_eq!(job.verb(), "renaming");
+
+    let id = job.id;
+    let renamed = clove_core::Renamed {
+        from: "feat-login".into(),
+        old_path: "/work/app.clove/feat-login/app".into(),
+        old_branch: Some("feat/login".into()),
+        branch_renamed: false,
+        branch_note: None,
+        clone: clone("sign-in", Some("feat/login"), true),
+    };
+    let fx = app.on_msg(Msg::Done(id, Ok(Outcome::Renamed(Box::new(renamed)))));
+    assert_eq!(fx, vec![Effect::Load]);
+    assert!(
+        app.toasts
+            .iter()
+            .any(|t| t.text == "renamed feat-login to sign-in")
+    );
+    let mut list = clones();
+    list[0] = clone("sign-in", Some("feat/login"), true);
+    app.apply_data(data("/work/app", status(true, list.len()), list));
+    assert_eq!(app.selected_clone().unwrap().name, "sign-in");
+}
+
+#[test]
+fn rename_keeps_a_pushed_or_unrelated_branch() {
+    let mut app = app();
+    app.on_msg(Msg::Refs {
+        root: "/work/app".into(),
+        refs: refs(),
+        candidates: candidates(),
+    });
+    let preview = |app: &App| {
+        let Some(Modal::Rename(f)) = &app.modal else {
+            panic!()
+        };
+        app.rename_preview(f).0.join("\n")
+    };
+    // fix/race is on origin.
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Char('N'));
+    let Some(Modal::Rename(f)) = &mut app.modal else {
+        panic!()
+    };
+    f.input.set("race");
+    assert!(preview(&app).contains("branch fix/race stays: it was pushed"));
+    key(&mut app, KeyCode::Esc);
+    assert!(app.modal.is_none());
+    // pierre-onboarding-flow is on pierre/onboarding-flow-v2: not named after it.
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Char('N'));
+    let Some(Modal::Rename(f)) = &mut app.modal else {
+        panic!()
+    };
+    f.input.set("onboarding");
+    assert!(preview(&app).contains("isn't named after the clone"));
+    // The same name is no rename; the button stays off.
+    let Some(Modal::Rename(f)) = &mut app.modal else {
+        panic!()
+    };
+    f.input.set("pierre-onboarding-flow");
+    let n = app.jobs.len();
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.jobs.len(), n);
+}
+
+#[test]
+fn rename_buttons_are_clickable() {
+    let mut app = app();
+    key(&mut app, KeyCode::Char('N'));
+    let Some(Modal::Rename(f)) = &mut app.modal else {
+        panic!()
+    };
+    f.input.set("login");
+    let (s, _) = render(&mut app, 120, 30);
+    let (x, y) = find(&s, "force: rename even if in use");
+    click(&mut app, x, y);
+    let Some(Modal::Rename(f)) = &app.modal else {
+        panic!()
+    };
+    assert!(f.force && f.focus == RenameItem::Force);
+    let (s, _) = render(&mut app, 120, 30);
+    let (x, y) = find(&s, "rename    cancel");
+    let fx = click(&mut app, x, y);
+    assert!(matches!(&fx[..], [Effect::Spawn { .. }]), "{fx:?}");
+    assert!(matches!(
+        &app.jobs.last().unwrap().task,
+        Task::Rename { force: true, .. }
+    ));
+}
