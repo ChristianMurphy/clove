@@ -831,7 +831,7 @@ fn hover_highlights_what_a_click_would_do() {
     let (_, buf) = render(&mut hov, 120, 24);
     assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
     assert_eq!(buf[(x + 2, y)].fg, crate::theme::SAGE);
-    assert_eq!(hov.pointer, Pointer::Hand, "hand pointer over a hint");
+    assert_eq!(hov.drawn.pointer, Pointer::Hand, "hand pointer over a hint");
     // A clone row.
     let (x, y) = find(&s, "fix-race");
     moved(&mut hov, x, y);
@@ -841,13 +841,13 @@ fn hover_highlights_what_a_click_would_do() {
     moved(&mut hov, 60, 20);
     let (_, buf) = render(&mut hov, 120, 24);
     assert!(!buf[(60, 20)].modifier.contains(Modifier::BOLD));
-    assert_eq!(hov.pointer, Pointer::Default);
+    assert_eq!(hov.drawn.pointer, Pointer::Default);
     // Behind an open modal: a click closes it, but hover highlights nothing.
     key(&mut hov, KeyCode::Char('s'));
     moved(&mut hov, 2, 2);
     let (_, buf) = render(&mut hov, 120, 24);
     assert_ne!(buf[(2, 2)].fg, crate::theme::SAGE);
-    assert_eq!(hov.pointer, Pointer::Default, "no hand over the backdrop");
+    assert_eq!(hov.drawn.pointer, Pointer::Default, "no hand over the backdrop");
     click(&mut hov, 2, 2);
     assert!(hov.modal.is_none(), "a click outside still closes it");
 }
@@ -1877,7 +1877,7 @@ fn hovering_or_dragging_a_divider_shows_resize_feedback() {
     let (x, y) = divider_x(&app, SplitId::Body, panes::DETAIL);
     mouse(&mut app, MouseEventKind::Moved, x, y);
     let (_, buf) = render(&mut app, 160, 30);
-    assert_eq!(app.pointer, Pointer::ColResize);
+    assert_eq!(app.drawn.pointer, Pointer::ColResize);
     assert_eq!(buf[(x, y)].fg, theme::BOTTLE);
     assert_eq!(buf[(x + 1, y)].fg, theme::BOTTLE);
 
@@ -1890,17 +1890,17 @@ fn hovering_or_dragging_a_divider_shows_resize_feedback() {
     assert_eq!(buf[(r.x, y)].fg, theme::BOTTLE);
     mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), x - 4, 0);
     render(&mut app, 160, 30);
-    assert_eq!(app.pointer, Pointer::ColResize);
+    assert_eq!(app.drawn.pointer, Pointer::ColResize);
     mouse(&mut app, MouseEventKind::Up(MouseButton::Left), x - 4, 0);
     render(&mut app, 160, 30);
-    assert_ne!(app.pointer, Pointer::ColResize);
+    assert_ne!(app.drawn.pointer, Pointer::ColResize);
 
     // The stacked layout's border is a row.
     render(&mut app, 96, 32);
     let r = app.panes.stack.divider(panes::STACK_DETAIL).unwrap();
     mouse(&mut app, MouseEventKind::Moved, r.x + 5, r.y);
     render(&mut app, 96, 32);
-    assert_eq!(app.pointer, Pointer::RowResize);
+    assert_eq!(app.drawn.pointer, Pointer::RowResize);
 }
 
 #[test]

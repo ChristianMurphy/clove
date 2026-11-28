@@ -74,7 +74,7 @@ impl App {
         let Some(action) = crate::keys::find(MAIN, k) else {
             return vec![];
         };
-        let page = self.list_height.max(1) as isize;
+        let page = self.drawn.list_height.max(1) as isize;
         match action {
             Main::Back if !self.marks.is_empty() => self.marks.clear(),
             Main::Back | Main::Quit => {

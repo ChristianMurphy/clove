@@ -445,9 +445,9 @@ pub fn hints(f: &RemoveForm) -> Vec<Hint> {
     v
 }
 
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, r: &RemoveForm) {
+pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
     if !r.batch.is_empty() {
-        return draw_remove_many(f, app, area, r);
+        return draw_remove_many(f, out, area, r);
     }
     let w: u16 = 62;
     let iw = (w - 6) as usize;
@@ -690,7 +690,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, r: &RemoveForm) {
     ]));
     let h = lines.len() as u16 + 4;
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled(if r.worktree { "remove worktree " } else { "remove " }, title()),
         Span::styled(
@@ -702,16 +702,16 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, r: &RemoveForm) {
         ),
     ]);
     let inner = block.inner(rect);
-    tips.place(&lines, inner, 0, &mut app.tips);
+    tips.place(&lines, inner, 0, &mut out.tips);
     f.render_widget(Paragraph::new(lines).block(block), rect);
     for (i, item) in toggles {
-        app.hits.push((row(inner, i as u16), Hit::RemoveRow(item)));
+        out.hits.push((row(inner, i as u16), Hit::RemoveRow(item)));
     }
     let bx = inner.x + (iw.saturating_sub(bw)) as u16;
     let by = inner.y + btn_line;
     if by < inner.bottom() {
-        app.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
-        app.hits.push((
+        out.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
+        out.hits.push((
             Rect::new(bx + b1w + 2, by, b2w, 1),
             Hit::Key(KeyCode::Esc, KeyModifiers::NONE),
         ));
@@ -719,7 +719,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, r: &RemoveForm) {
 }
 
 /// The remove dialog for marked rows: their names, then toggles for all.
-fn draw_remove_many(f: &mut Frame, app: &mut App, area: Rect, r: &RemoveForm) {
+fn draw_remove_many(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
     const SHOWN: usize = 8;
     let w: u16 = 62;
     let iw = (w - 6) as usize;
@@ -843,7 +843,7 @@ fn draw_remove_many(f: &mut Frame, app: &mut App, area: Rect, r: &RemoveForm) {
     ]));
     let h = lines.len() as u16 + 4;
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let wts = b.iter().filter(|t| t.worktree).count();
     let n = |k: usize, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
     let what = match (b.len() - wts, wts) {
@@ -853,16 +853,16 @@ fn draw_remove_many(f: &mut Frame, app: &mut App, area: Rect, r: &RemoveForm) {
     };
     let block = modal_block(vec![Span::styled("remove ", title()), Span::styled(what, bold())]);
     let inner = block.inner(rect);
-    tips.place(&lines, inner, 0, &mut app.tips);
+    tips.place(&lines, inner, 0, &mut out.tips);
     f.render_widget(Paragraph::new(lines).block(block), rect);
     for (i, item) in toggles {
-        app.hits.push((row(inner, i as u16), Hit::RemoveRow(item)));
+        out.hits.push((row(inner, i as u16), Hit::RemoveRow(item)));
     }
     let bx = inner.x + (iw.saturating_sub(bw)) as u16;
     let by = inner.y + btn_line;
     if by < inner.bottom() {
-        app.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
-        app.hits.push((
+        out.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
+        out.hits.push((
             Rect::new(bx + b1w + 2, by, b2w, 1),
             Hit::Key(KeyCode::Esc, KeyModifiers::NONE),
         ));

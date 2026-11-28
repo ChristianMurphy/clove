@@ -240,7 +240,7 @@ impl App {
         if v.editing.is_some() {
             return self.settings_edit_key(v, k);
         }
-        let page = self.settings_height.max(1);
+        let page = self.drawn.settings_height.max(1);
         let actions = self.settings_actions();
         let n = actions.len();
         let on = actions[v.cursor.min(n - 1)];
@@ -794,7 +794,7 @@ fn settings_lines(app: &App, iw: usize) -> SettingsLayout {
     out
 }
 
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: SettingsView) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &SettingsView) {
     let w = 92.min(area.width.saturating_sub(4));
     let iw = w.saturating_sub(6) as usize;
     let SettingsLayout {
@@ -806,12 +806,12 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: SettingsView) {
     } = settings_lines(app, iw);
     let h = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![Span::styled("settings", title())]);
     let inner = block.inner(rect);
     f.render_widget(block, rect);
     let view = inner.height as usize;
-    app.settings_height = view;
+    out.settings_height = view;
     let len = lines.len();
     let mut scroll = v.scroll;
     let cur_row = rows.iter().find(|(_, a)| {
@@ -827,24 +827,22 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: SettingsView) {
     }
     scroll.clamp(view, len);
     let off = scroll.offset().min(len.saturating_sub(view));
-    if let Some(Modal::Settings(sv)) = &mut app.modal {
-        sv.scroll = scroll;
-    }
-    tips.place(&lines, inner, off, &mut app.tips);
+    out.scrolled.modal = Some(scroll);
+    tips.place(&lines, inner, off, &mut out.tips);
     let visible: Vec<Line> = lines.into_iter().skip(off).take(view).collect();
     f.render_widget(Paragraph::new(visible), inner);
-    app.hits.push((rect, Hit::ScrollSettings));
+    out.hits.push((rect, Hit::ScrollSettings));
     let shown = |line: usize| line >= off && line < off + view;
     for (line, a) in rows {
         if shown(line) {
-            app.hits
+            out.hits
                 .push((row(inner, (line - off) as u16), Hit::SettingsRow(a)));
         }
     }
     for (line, x, w, layer) in chips {
         if shown(line) {
             let y = inner.y + (line - off) as u16;
-            app.hits
+            out.hits
                 .push((Rect::new(inner.x + x, y, w, 1), Hit::SettingsLayer(layer)));
         }
     }

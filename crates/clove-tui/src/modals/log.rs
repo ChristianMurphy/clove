@@ -81,7 +81,7 @@ pub fn hints() -> Vec<Hint> {
 
 /// `clove log` for this repo: when, by what, what, why, and how to get the
 /// branch back.
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: RemovalsView) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &RemovalsView) {
     use clove_core::history::{By, Kind};
     let w = 96.min(area.width.saturating_sub(4));
     let iw = w.saturating_sub(6) as usize;
@@ -142,7 +142,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: RemovalsView) {
     }
     let h = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![Span::styled("removed · clove log", title())]);
     let inner = block.inner(rect);
     f.render_widget(block, rect);
@@ -151,13 +151,11 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: RemovalsView) {
     let mut scroll = v.scroll;
     scroll.clamp(view, len);
     let off = scroll.offset().min(len.saturating_sub(view));
-    if let Some(Modal::Removals(rv)) = &mut app.modal {
-        rv.scroll = scroll;
-    }
-    tips.place(&lines, inner, off, &mut app.tips);
+    out.scrolled.modal = Some(scroll);
+    tips.place(&lines, inner, off, &mut out.tips);
     let visible: Vec<Line> = lines.into_iter().skip(off).take(view).collect();
     f.render_widget(Paragraph::new(visible), inner);
-    app.hits.push((rect, Hit::ScrollRemovals));
+    out.hits.push((rect, Hit::ScrollRemovals));
     scrollbar(
         f,
         Rect::new(rect.right() - 1, inner.y, 1, inner.height),

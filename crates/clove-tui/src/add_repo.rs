@@ -7,6 +7,7 @@ use crate::fmt::{self, pad, trunc, trunc_left, width};
 use crate::keys::{self, Binding, Hint, Key::Any, bind, hint};
 use crate::model::*;
 use crate::theme::*;
+use crate::ui::Drawn;
 use crate::ui::{button, centered, key_hit, modal_block, open_modal, put, row};
 use clove_core::{InitPreview, RepoCandidate};
 use ratatui::Frame;
@@ -411,17 +412,17 @@ pub fn hints(v: &AddRepo) -> Vec<Hint> {
 
 const W: u16 = 78;
 
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &AddRepo) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &AddRepo) {
     match &v.preview {
-        None => draw_pick(f, app, area, v),
-        Some(p) => draw_preview(f, app, area, p),
+        None => draw_pick(f, app, out, area, v),
+        Some(p) => draw_preview(f, app, out, area, p),
     }
 }
 
-fn draw_pick(f: &mut Frame, app: &mut App, area: Rect, v: &AddRepo) {
+fn draw_pick(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &AddRepo) {
     let h = area.height.saturating_sub(2).min(24);
     let rect = centered(area, W, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let t = if v.first_run {
         "welcome to clove · add a repo"
     } else {
@@ -465,7 +466,7 @@ fn draw_pick(f: &mut Frame, app: &mut App, area: Rect, v: &AddRepo) {
     f.set_cursor_position(Position::new(fr.x + lw + width(&before).min(tw) as u16, fr.y));
     y += 2;
 
-    let matches: Vec<RepoCandidate> = app.repo_matches(v).into_iter().cloned().collect();
+    let matches = app.repo_matches(v);
     let path_mode = looks_like_path(v.input.text.trim()) && !v.browsing;
     let head = match &v.found {
         None => Line::from(Span::styled(
@@ -532,7 +533,7 @@ fn draw_pick(f: &mut Frame, app: &mut App, area: Rect, v: &AddRepo) {
         if on {
             f.buffer_mut().set_style(rr, selected());
         }
-        app.hits.push((rr, Hit::Candidate(i)));
+        out.hits.push((rr, Hit::Candidate(i)));
     }
 
     let what = match app.add_repo_target(v) {
@@ -677,7 +678,7 @@ fn preview_lines<'a>(pr: &InitPreview, iw: usize, max_steps: usize) -> Vec<Line<
     lines
 }
 
-fn draw_preview(f: &mut Frame, app: &mut App, area: Rect, p: &Preview) {
+fn draw_preview(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, p: &Preview) {
     let iw = (W - 6) as usize;
     let max_h = area.height.saturating_sub(2);
     // Fixed rows besides steps: header, blank, ~8 fields, footer and buttons.
@@ -713,7 +714,7 @@ fn draw_preview(f: &mut Frame, app: &mut App, area: Rect, p: &Preview) {
     }
     let h = (lines.len() as u16 + 2 + 4).min(max_h);
     let rect = centered(area, W, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("add ", title()),
         Span::styled(title_name, bold()),
@@ -749,7 +750,7 @@ fn draw_preview(f: &mut Frame, app: &mut App, area: Rect, p: &Preview) {
         let bw = width(&b.content) as u16;
         let r = Rect::new(x, by, bw, 1).intersection(inner);
         put(f, r, Line::from(b));
-        app.hits.push((r, hit));
+        out.hits.push((r, hit));
         x += bw + 2;
     }
 }

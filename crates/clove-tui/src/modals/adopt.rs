@@ -96,7 +96,7 @@ pub fn hints(a: &AdoptForm) -> Vec<Hint> {
     ]
 }
 
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, a: &AdoptForm) {
+pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, a: &AdoptForm) {
     let w: u16 = 64;
     let iw = (w - 6) as usize;
     let mut lines = vec![];
@@ -154,7 +154,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, a: &AdoptForm) {
     ]));
     let h = lines.len() as u16 + 4;
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("make a clone of ", title()),
         Span::styled(a.name.clone(), bold()),
@@ -164,8 +164,8 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, a: &AdoptForm) {
     let bx = inner.x + (iw.saturating_sub(bw)) as u16;
     let by = inner.y + btn_line;
     if by < inner.bottom() {
-        app.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
-        app.hits.push((
+        out.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
+        out.hits.push((
             Rect::new(bx + b1w + 2, by, b2w, 1),
             Hit::Key(KeyCode::Esc, KeyModifiers::NONE),
         ));

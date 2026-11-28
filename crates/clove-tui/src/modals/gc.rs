@@ -101,7 +101,7 @@ pub fn hints(g: &GcView) -> Vec<Hint> {
     v
 }
 
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, g: &GcView) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, g: &GcView) {
     use clove_core::Verdict;
     let w: u16 = 76.min(area.width.saturating_sub(4));
     let iw = w.saturating_sub(6) as usize;
@@ -280,16 +280,16 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, g: &GcView) {
     }
     let h = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![Span::styled("cleanup", title())]);
     let inner = block.inner(rect);
-    tips.place(&lines, inner, 0, &mut app.tips);
+    tips.place(&lines, inner, 0, &mut out.tips);
     f.render_widget(Paragraph::new(lines).block(block), rect);
     if let Some((y, x, b1w, b2w)) = apply_line {
         let by = inner.y + y;
         if by < inner.bottom() {
-            app.hits.push((Rect::new(inner.x + x, by, b1w, 1), key_hit('a')));
-            app.hits.push((
+            out.hits.push((Rect::new(inner.x + x, by, b1w, 1), key_hit('a')));
+            out.hits.push((
                 Rect::new(inner.x + x + b1w + 2, by, b2w, 1),
                 Hit::Key(KeyCode::Esc, KeyModifiers::NONE),
             ));

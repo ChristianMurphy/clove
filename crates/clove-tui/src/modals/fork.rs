@@ -162,7 +162,7 @@ pub fn hints() -> Vec<Hint> {
 }
 
 /// The fork form: a name, prefilled, and what it will make.
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, form: &ForkForm) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, form: &ForkForm) {
     let w: u16 = 64;
     let iw = (w - 6) as usize;
     let mut lines = vec![];
@@ -192,7 +192,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, form: &ForkForm) {
     }
     let h = lines.len() as u16 + 4;
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("fork ", title()),
         Span::styled(trunc(&form.from, iw.saturating_sub(5)), bold()),

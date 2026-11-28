@@ -230,7 +230,7 @@ pub fn hints(f: &RenameForm) -> Vec<Hint> {
     v
 }
 
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, r: &RenameForm) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, r: &RenameForm) {
     let w: u16 = 62;
     let iw = (w - 6) as usize;
     let mut lines = vec![];
@@ -320,7 +320,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, r: &RenameForm) {
     ]));
     let h = lines.len() as u16 + 4;
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("rename ", title()),
         Span::styled(trunc(&r.name, (w as usize).saturating_sub(14)), bold()),
@@ -328,21 +328,21 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, r: &RenameForm) {
     let inner = block.inner(rect);
     f.render_widget(Paragraph::new(lines).block(block), rect);
     let fr = row(inner, field_line as u16);
-    app.hits.push((fr, Hit::RenameRow(RenameItem::Name)));
+    out.hits.push((fr, Hit::RenameRow(RenameItem::Name)));
     if typing && fr.height > 0 {
         let before: String = r.input.text.chars().take(r.input.cursor).collect();
         let cx = width(&before).min(tw) as u16;
         f.set_cursor_position(Position::new(fr.x + pw as u16 + cx, fr.y));
     }
     for (i, item) in toggles {
-        app.hits.push((row(inner, i as u16), Hit::RenameRow(item)));
+        out.hits.push((row(inner, i as u16), Hit::RenameRow(item)));
     }
     let bx = inner.x + (iw.saturating_sub(bw)) as u16;
     let by = inner.y + btn_line;
     if by < inner.bottom() {
-        app.hits
+        out.hits
             .push((Rect::new(bx, by, b1w, 1), Hit::RenameRow(RenameItem::Rename)));
-        app.hits.push((
+        out.hits.push((
             Rect::new(bx + b1w + 2, by, b2w, 1),
             Hit::RenameRow(RenameItem::Cancel),
         ));

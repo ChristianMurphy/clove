@@ -1,5 +1,6 @@
-//! Drawing. Every frame is a pure function of [`App`], except that it records
-//! clickable regions in `app.hits` and keeps scroll targets in view.
+//! Drawing. A frame is laid out first ([`layout`]: the split panes and the
+//! diff view settle their geometry), then drawn from a shared [`App`] into a
+//! [`Drawn`]: the clickable regions, tooltips and sizes input acts on next.
 
 use crate::app::App;
 use crate::fmt::{self, pad, trunc, trunc_left, width};
@@ -19,13 +20,170 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 
+/// What a frame leaves for input to act on: where the clickable things and
+/// tooltips are, and the sizes paging works with.
+#[derive(Debug)]
+pub struct Drawn {
+    pub hits: Vec<(Rect, Hit)>,
+    pub tips: Vec<(Rect, Tip)>,
+    /// Panel rects, for the hover border.
+    pub panels: Vec<Rect>,
+    /// The pointer shape for what is under the mouse.
+    pub pointer: Pointer,
+    /// Rows the clone list showed (page up/down).
+    pub list_height: usize,
+    /// Lines the settings view showed (page up/down).
+    pub settings_height: usize,
+    /// Lines the progress view's output showed (page up/down).
+    pub log_height: usize,
+    /// Scroll positions as drawn, kept in view of what they scroll.
+    pub scrolled: Scrolled,
+}
+
+impl Default for Drawn {
+    fn default() -> Self {
+        Self {
+            hits: vec![],
+            tips: vec![],
+            panels: vec![],
+            pointer: Pointer::Default,
+            list_height: 10,
+            settings_height: 10,
+            log_height: 10,
+            scrolled: Scrolled::default(),
+        }
+    }
+}
+
+impl Drawn {
+    /// A frame to draw after `prev`: sizes and the pointer carry over until
+    /// something draws them again.
+    fn after(prev: &Drawn) -> Self {
+        Self {
+            pointer: prev.pointer,
+            list_height: prev.list_height,
+            settings_height: prev.settings_height,
+            log_height: prev.log_height,
+            ..Default::default()
+        }
+    }
+}
+
+/// Scroll offsets a frame clamped or moved to keep a row in view.
+#[derive(Debug, Default)]
+pub struct Scrolled {
+    pub list: Option<Smooth>,
+    pub worktrees: Option<Smooth>,
+    /// The open modal's (settings, doctor, log, timings).
+    pub modal: Option<Smooth>,
+    pub job: Option<(u64, Smooth)>,
+}
+
+/// Where the main screen's parts go, worked out before drawing.
+pub struct Screen {
+    pub header: Rect,
+    pub footer: Rect,
+    pub sidebar: Option<Rect>,
+    /// The clone list, with the worktrees panel under it when there is one.
+    pub list: Rect,
+    pub clones: Rect,
+    pub worktrees: Option<Rect>,
+    pub detail: Option<Rect>,
+    /// Right of the sidebar, for the toasts.
+    pub main: Rect,
+    pub dividers: Vec<(Rect, Hit)>,
+    pub job: Option<job::JobLayout>,
+    pub diff: Option<crate::diffview::DiffLayout>,
+}
+
 pub fn draw(f: &mut Frame, app: &mut App) {
-    app.hits.clear();
-    app.tips.clear();
-    app.panels.clear();
+    let screen = layout(app, f.area());
+    let mut out = Drawn::after(&app.drawn);
+    render(f, app, screen.as_ref(), &mut out);
+    app.end_frame(out);
+}
+
+/// Lays out the frame: the split panes record where their dividers went (drags
+/// work against that), and the diff view builds its rows for its width. None
+/// when the terminal is too small for more than a notice.
+pub fn layout(app: &mut App, area: Rect) -> Option<Screen> {
+    use crate::panes::{DETAIL, SIDEBAR, SIDEBAR_WIDTH, STACK_DETAIL, SplitId, WORKTREES};
+    if area.width < 60 || area.height < 14 {
+        return None;
+    }
+    let [header, body, footer] =
+        Layout::vertical([Constraint::Length(4), Constraint::Min(5), Constraint::Length(1)]).areas(area);
+    // Wide terminals get a sidebar with every repo and the global tools;
+    // narrow ones keep the repo tabs in the header.
+    let sidebar = area.width >= SIDEBAR_MIN_WIDTH;
+    // Where the detail goes depends on default widths, so resizing a panel
+    // never flips it between the side and the bottom.
+    let main_w = body.width.saturating_sub(if sidebar { SIDEBAR_WIDTH } else { 0 });
+    let right = main_w >= 110;
+    let stacked = !right && body.height >= 26;
+    let split = &mut app.panes.body;
+    split.show(SIDEBAR, sidebar);
+    split.show(DETAIL, right);
+    let rects = split.layout(body);
+    let mut dividers: Vec<(Rect, Hit)> = split
+        .dividers()
+        .iter()
+        .map(|&(p, r)| (r, Hit::Divider(SplitId::Body, p)))
+        .collect();
+    let main = rects[1];
+    let (list, detail) = if right {
+        (main, Some(rects[DETAIL]))
+    } else if stacked {
+        let r = app.panes.stack.layout(main);
+        dividers.extend(
+            app.panes
+                .stack
+                .dividers()
+                .iter()
+                .map(|&(p, r)| (r, Hit::Divider(SplitId::Stack, p))),
+        );
+        (r[0], Some(r[STACK_DETAIL]))
+    } else {
+        (main, None)
+    };
+    // Plain git worktrees get their own panel under the clones when there
+    // is room for both; on short terminals they stay in the clone list.
+    let (clones, worktrees) = if !app.visible_worktrees().is_empty() && list.height >= 14 {
+        let s = &mut app.panes.worktrees;
+        let r = s.layout(list);
+        dividers.extend(
+            s.dividers()
+                .iter()
+                .map(|&(p, r)| (r, Hit::Divider(SplitId::Worktrees, p))),
+        );
+        (r[0], Some(r[WORKTREES]))
+    } else {
+        (list, None)
+    };
+    Some(Screen {
+        header,
+        footer,
+        sidebar: sidebar.then_some(rects[SIDEBAR]),
+        list,
+        clones,
+        worktrees,
+        detail,
+        main: if sidebar {
+            Rect::new(main.x, body.y, body.right() - main.x, body.height)
+        } else {
+            body
+        },
+        dividers,
+        job: job::layout(app, area),
+        diff: crate::diffview::layout(app, area),
+    })
+}
+
+/// Draws the frame laid out in `screen` into `f`, and what input needs of it into `out`.
+pub fn render(f: &mut Frame, app: &App, screen: Option<&Screen>, out: &mut Drawn) {
     fmt::take_cuts();
     let area = f.area();
-    if area.width < 60 || area.height < 14 {
+    let Some(s) = screen else {
         let msg = Paragraph::new(vec![
             Line::from(crate::theme::wordmark()),
             Line::from(Span::styled(
@@ -37,27 +195,22 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         let y = area.height.saturating_sub(2) / 2;
         f.render_widget(msg, Rect::new(area.x, area.y + y, area.width, 2.min(area.height)));
         return;
-    }
-    let [header, body, footer] =
-        Layout::vertical([Constraint::Length(4), Constraint::Min(5), Constraint::Length(1)]).areas(area);
-    // Wide terminals get a sidebar with every repo and the global tools;
-    // narrow ones keep the repo tabs in the header.
-    let sidebar = area.width >= SIDEBAR_MIN_WIDTH;
-    draw_header(f, app, header, !sidebar);
-    let (body, list) = draw_body(f, app, body, sidebar);
-    draw_footer(f, app, footer);
-    draw_modal(f, app, area, list);
-    draw_toasts(f, app, body);
-    tip_cuts(f, app);
-    draw_hover(f, app);
-    draw_tooltip(f, app);
+    };
+    draw_header(f, app, out, s.header, s.sidebar.is_none());
+    draw_body(f, app, out, s);
+    draw_footer(f, app, out, s.footer);
+    draw_modal(f, app, out, area, s);
+    draw_toasts(f, app, out, s.main);
+    tip_cuts(f, out);
+    draw_hover(f, app, out);
+    draw_tooltip(f, app, out);
 }
 
 /// Gives every text cut this frame (see `fmt::take_cuts`) a tooltip with its
 /// full text where it shows on screen, unless a tip is already there or the
 /// spot is behind an open modal. Ambiguous cuts (same shown text, different
 /// full texts) are skipped.
-fn tip_cuts(f: &mut Frame, app: &mut App) {
+fn tip_cuts(f: &mut Frame, out: &mut Drawn) {
     let mut cuts: Vec<(String, String)> = fmt::take_cuts();
     cuts.sort();
     cuts.dedup();
@@ -88,15 +241,15 @@ fn tip_cuts(f: &mut Frame, app: &mut App) {
                 }
                 let r = Rect::new(row[start].0, y, w, 1);
                 let at = Position::new(r.x, r.y);
-                let covered = app.tips.iter().any(|(t, _)| t.contains(at));
-                let behind_modal = app
+                let covered = out.tips.iter().any(|(t, _)| t.contains(at));
+                let behind_modal = out
                     .hits
                     .iter()
                     .rev()
                     .find(|(h, _)| h.contains(at))
                     .is_some_and(|(_, h)| matches!(h, Hit::Dismiss));
                 if !covered && !behind_modal {
-                    app.tips.push((r, Tip::new(full.clone())));
+                    out.tips.push((r, Tip::new(full.clone())));
                 }
             }
         }
@@ -105,12 +258,12 @@ fn tip_cuts(f: &mut Frame, app: &mut App) {
 
 /// The tooltip of whatever the mouse rests on, once it has rested long enough.
 /// Drawn last, over everything.
-fn draw_tooltip(f: &mut Frame, app: &App) {
+fn draw_tooltip(f: &mut Frame, app: &App, out: &Drawn) {
     let Some(at) = app.hover else { return };
     if app.tip_hidden || app.now_ms.saturating_sub(app.hover_ms) < crate::tooltip::DELAY_MS {
         return;
     }
-    let Some((_, tip)) = app.tips.iter().rev().find(|(r, _)| r.contains(at)) else {
+    let Some((_, tip)) = out.tips.iter().rev().find(|(r, _)| r.contains(at)) else {
         return;
     };
     let t = Tooltip::new(tip);
@@ -119,26 +272,26 @@ fn draw_tooltip(f: &mut Frame, app: &App) {
 }
 
 /// Drops the tooltips under `r`: something was drawn over them.
-pub(crate) fn occlude(app: &mut App, r: Rect) {
-    app.tips.retain(|(t, _)| !t.intersects(r));
+pub(crate) fn occlude(out: &mut Drawn, r: Rect) {
+    out.tips.retain(|(t, _)| !t.intersects(r));
 }
 
 /// Registers a tooltip for `r` when there is one.
-pub(crate) fn tip(app: &mut App, r: Rect, t: Option<Tip>) {
+pub(crate) fn tip(out: &mut Drawn, r: Rect, t: Option<Tip>) {
     if let Some(t) = t
         && !r.is_empty()
     {
-        app.tips.push((r, t));
+        out.tips.push((r, t));
     }
 }
 
 /// Highlights whatever a click would act on under the mouse (bold, green text),
 /// so it's clear the UI takes the mouse. The runtime also turns the pointer
 /// into a hand, or a resize arrow over a divider (hovered or dragged).
-fn draw_hover(f: &mut Frame, app: &mut App) {
-    hover_panel(f, app);
+fn draw_hover(f: &mut Frame, app: &App, out: &mut Drawn) {
+    hover_panel(f, app, out);
     let hit = app.hover.and_then(|p| {
-        app.hits
+        out.hits
             .iter()
             .rev()
             .find(|(r, _)| r.contains(p))
@@ -155,13 +308,13 @@ fn draw_hover(f: &mut Frame, app: &mut App) {
     };
     if let Some((r, id)) = divider {
         crate::split::paint_divider(f.buffer_mut(), r, BOTTLE);
-        app.pointer = match app.panes.get(id).dir() {
+        out.pointer = match app.panes.get(id).dir() {
             ratatui::layout::Direction::Horizontal => Pointer::ColResize,
             ratatui::layout::Direction::Vertical => Pointer::RowResize,
         };
         return;
     }
-    app.pointer = if hit.is_some() {
+    out.pointer = if hit.is_some() {
         Pointer::Hand
     } else {
         Pointer::Default
@@ -183,12 +336,12 @@ fn draw_hover(f: &mut Frame, app: &mut App) {
 
 /// Lights up the border of the panel under the mouse (SAGE, softer than the
 /// BOTTLE of focused modals). Only plain border cells change, not titles.
-fn hover_panel(f: &mut Frame, app: &App) {
+fn hover_panel(f: &mut Frame, app: &App, out: &Drawn) {
     if app.modal.is_some() || app.dragging.is_some() {
         return;
     }
     let Some(p) = app.hover else { return };
-    let Some(r) = app.panels.iter().rev().find(|r| r.contains(p)).copied() else {
+    let Some(r) = out.panels.iter().rev().find(|r| r.contains(p)).copied() else {
         return;
     };
     let buf = f.buffer_mut();
@@ -280,7 +433,7 @@ pub(crate) fn kv<'a>(label: &'a str, value: Vec<Span<'a>>) -> Line<'a> {
 
 // ---- header ------------------------------------------------------------
 
-fn draw_header(f: &mut Frame, app: &mut App, area: Rect, tabs: bool) {
+fn draw_header(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, tabs: bool) {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(border())
@@ -298,11 +451,12 @@ fn draw_header(f: &mut Frame, app: &mut App, area: Rect, tabs: bool) {
         draw_tabs(
             f,
             app,
+            out,
             Rect::new(area.x + 12, area.y, area.width.saturating_sub(14), 1),
         );
     }
 
-    let Some(repo) = app.repo().cloned() else {
+    let Some(repo) = app.repo() else {
         put(
             f,
             row(inner, 0),
@@ -310,7 +464,7 @@ fn draw_header(f: &mut Frame, app: &mut App, area: Rect, tabs: bool) {
         );
         return;
     };
-    let data = app.current().cloned();
+    let data = app.current();
 
     // Row 1: repo and clone counts.
     let right = match &data {
@@ -342,7 +496,7 @@ fn draw_header(f: &mut Frame, app: &mut App, area: Rect, tabs: bool) {
         Span::raw("  "),
         Span::styled(path, muted()),
     ]);
-    tips.place(std::slice::from_ref(&line), row(inner, 0), 0, &mut app.tips);
+    tips.place(std::slice::from_ref(&line), row(inner, 0), 0, &mut out.tips);
     put(f, row(inner, 0), line);
     if rw > 0 && inner.width > rw {
         put(
@@ -353,8 +507,8 @@ fn draw_header(f: &mut Frame, app: &mut App, area: Rect, tabs: bool) {
     }
 
     // Row 2: the golden image.
-    let (line, tips) = golden_line(app, data.as_ref(), inner.width as usize);
-    tips.place(std::slice::from_ref(&line), row(inner, 1), 0, &mut app.tips);
+    let (line, tips) = golden_line(app, data, inner.width as usize);
+    tips.place(std::slice::from_ref(&line), row(inner, 1), 0, &mut out.tips);
     put(f, row(inner, 1), line);
 }
 
@@ -485,7 +639,7 @@ fn golden_line<'a>(app: &App, data: Option<&RepoData>, w: usize) -> (Line<'a>, S
     (Line::from(spans), tips)
 }
 
-fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
+fn draw_tabs(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
     if app.repos.len() < 2 || area.width < 8 {
         return;
     }
@@ -508,10 +662,10 @@ fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
             let style = if i == app.repo_idx { selected() } else { muted() };
             let r = Rect::new(x, area.y, w, 1);
             put(f, r, Line::from(Span::styled(l.clone(), style)));
-            app.hits.push((r, Hit::Repo(i)));
+            out.hits.push((r, Hit::Repo(i)));
             let name = &app.repos[i].name;
             let t = (width(name) > 18).then(|| Tip::new(name.clone()));
-            tip(app, r, t);
+            tip(out, r, t);
             put(f, Rect::new(x + w, area.y, 1, 1), Line::from(" "));
             x += w + 1;
         }
@@ -523,7 +677,7 @@ fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
         if w <= area.width {
             let r = Rect::new(area.right() - w, area.y, w, 1);
             put(f, r, Line::from(Span::styled(s, fg(BOTTLE))));
-            app.hits.push((r, Hit::Key(KeyCode::Tab, KeyModifiers::NONE)));
+            out.hits.push((r, Hit::Key(KeyCode::Tab, KeyModifiers::NONE)));
         }
     }
 }
@@ -533,7 +687,7 @@ fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
 pub const SIDEBAR_MIN_WIDTH: u16 = 100;
 
 /// Every repo with its clone count and golden state, then the global tools.
-fn draw_sidebar(f: &mut Frame, app: &mut App, area: Rect) {
+fn draw_sidebar(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
     let block = panel(vec![Span::styled("repos", title())], false);
     let inner = block.inner(area).inner(Margin::new(1, 0));
     f.render_widget(block, area);
@@ -566,7 +720,7 @@ fn draw_sidebar(f: &mut Frame, app: &mut App, area: Rect) {
     // One row under the repos for "+ add repo".
     let list_h = inner.height.saturating_sub(tools_h + 1);
     let w = inner.width as usize;
-    let repos = app.repos.clone();
+    let repos = &app.repos;
     for (i, r) in repos.iter().enumerate().take(list_h as usize) {
         let rr = row(inner, i as u16);
         let current = i == app.repo_idx;
@@ -599,12 +753,12 @@ fn draw_sidebar(f: &mut Frame, app: &mut App, area: Rect) {
         let (name, name_tip) = cut(&r.name, name_w);
         let name_tip = name_tip.map(|t| t.note(fmt::tilde(&r.root)));
         tip(
-            app,
+            out,
             Rect::new(rr.x + 2, rr.y, width(&name) as u16, 1).intersection(rr),
             name_tip,
         );
         tip(
-            app,
+            out,
             Rect::new(rr.x + 3 + name_w as u16, rr.y, sw as u16, 1).intersection(rr),
             state_tip,
         );
@@ -627,7 +781,7 @@ fn draw_sidebar(f: &mut Frame, app: &mut App, area: Rect) {
             f.buffer_mut()
                 .set_style(rr, Style::new().add_modifier(Modifier::BOLD));
         }
-        app.hits.push((rr, Hit::Repo(i)));
+        out.hits.push((rr, Hit::Repo(i)));
     }
     if repos.len() > list_h as usize {
         put(
@@ -645,7 +799,7 @@ fn draw_sidebar(f: &mut Frame, app: &mut App, area: Rect) {
         add,
         Line::from(vec![Span::styled("+ ", key()), Span::styled("add repo", muted())]),
     );
-    app.hits.push((add, key_hit('A')));
+    out.hits.push((add, key_hit('A')));
     let top = inner.y + inner.height - tools.len() as u16;
     put(
         f,
@@ -676,83 +830,36 @@ fn draw_sidebar(f: &mut Frame, app: &mut App, area: Rect) {
                 }
                 _ => None,
             };
-            tip(app, rr, t);
+            tip(out, rr, t);
         }
         // The service row opens settings, where S toggles it with context.
         let k = if k == 'S' { 's' } else { k };
-        app.hits.push((r, key_hit(k)));
+        out.hits.push((r, key_hit(k)));
     }
 }
 
 // ---- body --------------------------------------------------------------
 
-/// Sidebar | clone list | detail, through the resizable splits in
-/// `app.panes`. Returns the area right of the sidebar and the list's rect.
-fn draw_body(f: &mut Frame, app: &mut App, area: Rect, sidebar: bool) -> (Rect, Rect) {
-    use crate::panes::{DETAIL, SIDEBAR, SIDEBAR_WIDTH, STACK_DETAIL, SplitId};
-    // Where the detail goes depends on default widths, so resizing a panel
-    // never flips it between the side and the bottom.
-    let main_w = area.width.saturating_sub(if sidebar { SIDEBAR_WIDTH } else { 0 });
-    let right = main_w >= 110;
-    let stacked = !right && area.height >= 26;
-    let body = &mut app.panes.body;
-    body.show(SIDEBAR, sidebar);
-    body.show(DETAIL, right);
-    let rects = body.layout(area);
-    let mut dividers: Vec<(Rect, Hit)> = body
-        .dividers()
-        .iter()
-        .map(|&(p, r)| (r, Hit::Divider(SplitId::Body, p)))
-        .collect();
-    let main = rects[1];
-    let (list, detail) = if right {
-        (main, Some(rects[DETAIL]))
-    } else if stacked {
-        let r = app.panes.stack.layout(main);
-        dividers.extend(
-            app.panes
-                .stack
-                .dividers()
-                .iter()
-                .map(|&(p, r)| (r, Hit::Divider(SplitId::Stack, p))),
-        );
-        (r[0], Some(r[STACK_DETAIL]))
-    } else {
-        (main, None)
-    };
-    if sidebar {
-        draw_sidebar(f, app, rects[SIDEBAR]);
+/// Sidebar | clone list | detail, where [`layout`] put them.
+fn draw_body(f: &mut Frame, app: &App, out: &mut Drawn, s: &Screen) {
+    if let Some(r) = s.sidebar {
+        draw_sidebar(f, app, out, r);
     }
-    // Plain git worktrees get their own panel under the clones when there
-    // is room for both; on short terminals they stay in the clone list.
-    let wts = !app.visible_worktrees().is_empty() && list.height >= 14;
-    if wts {
-        let s = &mut app.panes.worktrees;
-        let r = s.layout(list);
-        dividers.extend(
-            s.dividers()
-                .iter()
-                .map(|&(p, r)| (r, Hit::Divider(SplitId::Worktrees, p))),
-        );
-        draw_list(f, app, r[0], false);
-        draw_worktrees(f, app, r[crate::panes::WORKTREES]);
-    } else {
-        draw_list(f, app, list, true);
+    match s.worktrees {
+        Some(w) => {
+            draw_list(f, app, out, s.clones, false);
+            draw_worktrees(f, app, out, w);
+        }
+        None => draw_list(f, app, out, s.clones, true),
     }
-    if let Some(d) = detail {
-        draw_detail(f, app, d);
-        app.panels.push(d);
+    if let Some(d) = s.detail {
+        draw_detail(f, app, out, d);
+        out.panels.push(d);
     }
-    if sidebar {
-        app.panels.push(rects[SIDEBAR]);
+    if let Some(r) = s.sidebar {
+        out.panels.push(r);
     }
-    app.hits.extend(dividers);
-    let main = if sidebar {
-        Rect::new(main.x, area.y, area.right() - main.x, area.height)
-    } else {
-        area
-    };
-    (main, list)
+    out.hits.extend(s.dividers.iter().copied());
 }
 
 pub(crate) fn empty_state(f: &mut Frame, area: Rect, mut lines: Vec<Line>) {
@@ -772,7 +879,7 @@ pub(crate) fn empty_state(f: &mut Frame, area: Rect, mut lines: Vec<Line>) {
 
 /// The clone list. With `inline_wts`, plain worktrees follow the clones under
 /// a heading; otherwise `draw_worktrees` shows them in their own panel.
-fn draw_list(f: &mut Frame, app: &mut App, area: Rect, inline_wts: bool) {
+fn draw_list(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, inline_wts: bool) {
     let total = app.current().map(|d| d.clones.len()).unwrap_or(0);
     let total_wt = if inline_wts {
         app.current().map(|d| d.worktrees.len()).unwrap_or(0)
@@ -811,8 +918,8 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect, inline_wts: bool) {
     let block = panel(t, false);
     let inner = block.inner(area).inner(Margin::new(1, 0));
     f.render_widget(block, area);
-    app.panels.push(area);
-    app.hits.push((inner, Hit::ScrollList));
+    out.panels.push(area);
+    out.hits.push((inner, Hit::ScrollList));
 
     if app.repo().is_none() {
         let mut lines = vec![
@@ -843,7 +950,7 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect, inline_wts: bool) {
         empty_state(f, inner, lines);
         return;
     }
-    let Some(data) = app.current().cloned() else {
+    let Some(data) = app.current() else {
         empty_state(
             f,
             inner,
@@ -903,8 +1010,8 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect, inline_wts: bool) {
         );
         return;
     }
-    let clones: Vec<CloneInfo> = app.visible().into_iter().cloned().collect();
-    let all_wts: Vec<OtherWorktree> = app.visible_worktrees().into_iter().cloned().collect();
+    let clones = app.visible();
+    let all_wts = app.visible_worktrees();
     let tree = tree_marks(app);
     // Columns line up across both panels.
     let cols = columns(&clones, &all_wts, &tree, inner.width as usize);
@@ -938,7 +1045,7 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect, inline_wts: bool) {
         );
         return;
     }
-    draw_table(f, app, area, inner, &clones, &wts, &tree, cols);
+    draw_table(f, app, out, area, inner, &clones, &wts, &tree, cols);
 }
 
 /// Where a clone sits in the fork tree: connectors before its name, and
@@ -983,9 +1090,9 @@ fn tree_name(m: &TreeMark, name: &str, w: usize) -> (String, String, String) {
 
 /// Plain git worktrees in their own panel under the clones. Selection runs on
 /// from the last clone, so the same keys act on both.
-fn draw_worktrees(f: &mut Frame, app: &mut App, area: Rect) {
-    let clones: Vec<CloneInfo> = app.visible().into_iter().cloned().collect();
-    let wts: Vec<OtherWorktree> = app.visible_worktrees().into_iter().cloned().collect();
+fn draw_worktrees(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
+    let clones = app.visible();
+    let wts = app.visible_worktrees();
     let tree = tree_marks(app);
     let total = app.current().map(|d| d.worktrees.len()).unwrap_or(0);
     let count = if app.filter.is_empty() {
@@ -1005,8 +1112,8 @@ fn draw_worktrees(f: &mut Frame, app: &mut App, area: Rect) {
     );
     let inner = block.inner(area).inner(Margin::new(1, 0));
     f.render_widget(block, area);
-    app.panels.push(area);
-    app.hits.push((inner, Hit::ScrollList));
+    out.panels.push(area);
+    out.hits.push((inner, Hit::ScrollList));
     let cols = columns(&clones, &wts, &tree, inner.width as usize);
     let mut head = format!(
         "  {}  {}  {}",
@@ -1026,22 +1133,24 @@ fn draw_worktrees(f: &mut Frame, app: &mut App, area: Rect) {
     let h = inner.height.saturating_sub(1) as usize;
     let n = clones.len();
     let len = wts.len();
+    let mut scroll = app.wt_scroll;
     if let Some(sel) = app.selected.checked_sub(n).filter(|s| *s < len) {
-        app.wt_scroll.follow(sel, h, len);
+        scroll.follow(sel, h, len);
     }
-    app.wt_scroll.clamp(h, len);
-    let off = app.wt_scroll.offset().min(len.saturating_sub(h));
+    scroll.clamp(h, len);
+    let off = scroll.offset().min(len.saturating_sub(h));
+    out.scrolled.worktrees = Some(scroll);
     for (i, w) in wts.iter().enumerate().skip(off).take(h) {
         let r = row(inner, 1 + (i - off) as u16);
         put(f, r, worktree_row(app, w, &cols));
-        worktree_tips(app, w, &cols, r);
+        worktree_tips(out, w, &cols, r);
         if app.marked(&Mark::Worktree(w.path.clone())) {
             mark_gutter(f, r);
         }
         if n + i == app.selected {
             f.buffer_mut().set_style(r, selected());
         }
-        app.hits.push((r, Hit::Row(n + i)));
+        out.hits.push((r, Hit::Row(n + i)));
     }
     let track = Rect::new(area.right() - 1, inner.y + 1, 1, h as u16);
     scrollbar(f, track, off, h, len);
@@ -1056,7 +1165,7 @@ struct Cols {
     path: usize,
 }
 
-fn columns(clones: &[CloneInfo], wts: &[OtherWorktree], tree: &[TreeMark], w: usize) -> Cols {
+fn columns(clones: &[&CloneInfo], wts: &[&OtherWorktree], tree: &[TreeMark], w: usize) -> Cols {
     // The tree's connectors and notes widen the name column, up to a point.
     let extra = |i: usize| {
         tree.get(i)
@@ -1117,11 +1226,12 @@ enum ListLine<'a> {
 #[allow(clippy::too_many_arguments)]
 fn draw_table(
     f: &mut Frame,
-    app: &mut App,
+    app: &App,
+    out: &mut Drawn,
     area: Rect,
     inner: Rect,
-    clones: &[CloneInfo],
-    wts: &[OtherWorktree],
+    clones: &[&CloneInfo],
+    wts: &[&OtherWorktree],
     tree: &[TreeMark],
     cols: Cols,
 ) {
@@ -1161,7 +1271,7 @@ fn draw_table(
     }
     let h = inner.height.saturating_sub(1) as usize;
     let len = lines.len();
-    app.list_height = h;
+    out.list_height = h;
     // The selection counts rows; the worktrees sit below a heading.
     let sel_line = lines
         .iter()
@@ -1169,11 +1279,12 @@ fn draw_table(
         .unwrap_or(0);
     // Keep the heading in view above the first worktree.
     let first_wt = clones.len() == app.selected && sel_line > 0;
-    app.list_scroll
-        .follow(if first_wt { sel_line - 1 } else { sel_line }, h, len);
-    app.list_scroll.follow(sel_line, h, len);
-    app.list_scroll.clamp(h, len);
-    let off = app.list_scroll.offset().min(len.saturating_sub(h));
+    let mut scroll = app.list_scroll;
+    scroll.follow(if first_wt { sel_line - 1 } else { sel_line }, h, len);
+    scroll.follow(sel_line, h, len);
+    scroll.clamp(h, len);
+    let off = scroll.offset().min(len.saturating_sub(h));
+    out.scrolled.list = Some(scroll);
 
     for (li, l) in lines.iter().enumerate().skip(off).take(h) {
         let r = row(inner, 1 + (li - off) as u16);
@@ -1199,7 +1310,7 @@ fn draw_table(
             ListLine::Clone(vi, c) => {
                 let m = tree.get(*vi);
                 put(f, r, clone_row(app, c, &cols, m));
-                row_tips(app, c, &cols, r, m);
+                row_tips(app, out, c, &cols, r, m);
                 if app.marked(&Mark::Clone(c.name.clone())) {
                     mark_gutter(f, r);
                 }
@@ -1207,7 +1318,7 @@ fn draw_table(
             }
             ListLine::Worktree(vi, w) => {
                 put(f, r, worktree_row(app, w, &cols));
-                worktree_tips(app, w, &cols, r);
+                worktree_tips(out, w, &cols, r);
                 if app.marked(&Mark::Worktree(w.path.clone())) {
                     mark_gutter(f, r);
                 }
@@ -1217,7 +1328,7 @@ fn draw_table(
         if vi == app.selected {
             f.buffer_mut().set_style(r, selected());
         }
-        app.hits.push((r, Hit::Row(vi)));
+        out.hits.push((r, Hit::Row(vi)));
     }
     let track = Rect::new(area.right() - 1, inner.y + 1, 1, h as u16);
     scrollbar(f, track, off, h, len);
@@ -1297,7 +1408,7 @@ fn in_use_dot(app: &App, c: &CloneInfo) -> &'static str {
 
 /// Tooltips over a clone row's cells: the full text of cut ones, and what
 /// the dot and the CHANGES badges mean.
-fn row_tips(app: &mut App, c: &CloneInfo, cols: &Cols, r: Rect, tree: Option<&TreeMark>) {
+fn row_tips(app: &App, out: &mut Drawn, c: &CloneInfo, cols: &Cols, r: Rect, tree: Option<&TreeMark>) {
     let dot = Rect::new(r.x, r.y, 1, 1).intersection(r);
     let mut x = r.x + 2;
     let mut cell = |w: usize| {
@@ -1327,9 +1438,9 @@ fn row_tips(app: &mut App, c: &CloneInfo, cols: &Cols, r: Rect, tree: Option<&Tr
         },
         (None, false) => Tip::new("Not mounted: m mounts it."),
     };
-    tip(app, dot, Some(dot_tip));
+    tip(out, dot, Some(dot_tip));
     match tree {
-        None => tip(app, name, cut(&c.name, cols.name).1),
+        None => tip(out, name, cut(&c.name, cols.name).1),
         Some(m) => {
             let (gutter, shown, note) = tree_name(m, &c.name, cols.name);
             let gw = width(&gutter) as u16;
@@ -1339,16 +1450,16 @@ fn row_tips(app: &mut App, c: &CloneInfo, cols: &Cols, r: Rect, tree: Option<&Tr
             } else {
                 (shown != c.name).then(|| Tip::new(c.name.clone()))
             };
-            tip(app, at, t);
+            tip(out, at, t);
         }
     }
     if let Some(b) = &c.branch {
-        tip(app, branch, cut(b, cols.branch).1);
+        tip(out, branch, cut(b, cols.branch).1);
     }
     let base = app.current().map(|d| d.status.base.clone()).unwrap_or_default();
-    tip(app, changes, changes_tip(app, c, &base));
+    tip(out, changes, changes_tip(app, c, &base));
     tip(
-        app,
+        out,
         size,
         Some(
             Tip::new(format!(
@@ -1362,7 +1473,7 @@ fn row_tips(app: &mut App, c: &CloneInfo, cols: &Cols, r: Rect, tree: Option<&Tr
         ),
     );
     if cols.path > 0 {
-        tip(app, path, cut_left(&fmt::tilde(&c.path), cols.path).1);
+        tip(out, path, cut_left(&fmt::tilde(&c.path), cols.path).1);
     }
 }
 
@@ -1426,7 +1537,7 @@ fn changes_tip(app: &App, c: &CloneInfo, base: &str) -> Option<Tip> {
 }
 
 /// Tooltips over a plain worktree's row: what it is, and the full text of cut cells.
-fn worktree_tips(app: &mut App, w: &OtherWorktree, cols: &Cols, r: Rect) {
+fn worktree_tips(out: &mut Drawn, w: &OtherWorktree, cols: &Cols, r: Rect) {
     let dot = Rect::new(r.x, r.y, 1, 1).intersection(r);
     let name = Rect::new(r.x + 2, r.y, cols.name as u16, 1).intersection(r);
     let branch = Rect::new(name.right() + 2, r.y, cols.branch as u16, 1).intersection(r);
@@ -1434,10 +1545,10 @@ fn worktree_tips(app: &mut App, w: &OtherWorktree, cols: &Cols, r: Rect) {
     if let Some(b) = &w.blocker {
         what = what.note(b.clone());
     }
-    tip(app, dot, Some(what));
-    tip(app, name, cut(&w.name, cols.name).1);
+    tip(out, dot, Some(what));
+    tip(out, name, cut(&w.name, cols.name).1);
     if let Some(b) = &w.branch {
-        tip(app, branch, cut(b, cols.branch).1);
+        tip(out, branch, cut(b, cols.branch).1);
     }
     let state = Rect::new(branch.right() + 2, r.y, cols.changes as u16, 1).intersection(r);
     let mut lines: Vec<String> = vec![];
@@ -1466,12 +1577,12 @@ fn worktree_tips(app: &mut App, w: &OtherWorktree, cols: &Cols, r: Rect) {
         lines.push(format!("{n} commit(s) on no branch: removing it would lose them"));
     }
     if !lines.is_empty() {
-        tip(app, state, Some(Tip::new(lines.join("\n"))));
+        tip(out, state, Some(Tip::new(lines.join("\n"))));
     }
     if cols.path > 0 {
         let x = r.right().saturating_sub(cols.path as u16);
         let path = Rect::new(x, r.y, cols.path as u16, 1).intersection(r);
-        tip(app, path, cut_left(&fmt::tilde(&w.path), cols.path).1);
+        tip(out, path, cut_left(&fmt::tilde(&w.path), cols.path).1);
     }
 }
 
@@ -1636,7 +1747,7 @@ pub(crate) fn timing_lines(
 }
 
 /// With nothing selected, the detail pane describes the golden image.
-fn draw_golden_detail(f: &mut Frame, app: &mut App, area: Rect) -> bool {
+fn draw_golden_detail(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) -> bool {
     let Some(d) = app.current() else {
         return false;
     };
@@ -1684,7 +1795,7 @@ fn draw_golden_detail(f: &mut Frame, app: &mut App, area: Rect) -> bool {
         Span::styled("n", key()),
         Span::styled(" clones it in about a second", muted()),
     ]));
-    tips.place(&lines, inner, 0, &mut app.tips);
+    tips.place(&lines, inner, 0, &mut out.tips);
     f.render_widget(Paragraph::new(lines), inner);
     true
 }
@@ -1765,13 +1876,13 @@ fn draw_worktree_detail(f: &mut Frame, app: &App, area: Rect, w: &OtherWorktree)
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
-    if let Some(w) = app.selected_worktree().cloned() {
-        draw_worktree_detail(f, app, area, &w);
+fn draw_detail(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
+    if let Some(w) = app.selected_worktree() {
+        draw_worktree_detail(f, app, area, w);
         return;
     }
-    let Some(c) = app.selected_clone().cloned() else {
-        if draw_golden_detail(f, app, area) {
+    let Some(c) = app.selected_clone() else {
+        if draw_golden_detail(f, app, out, area) {
             return;
         }
         let block = panel(vec![Span::styled("details", title())], false);
@@ -1787,7 +1898,7 @@ fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
     // The title sits between the corners and its padding.
     let (name, name_tip) = cut(&c.name, area.width.saturating_sub(6) as usize);
     tip(
-        app,
+        out,
         Rect::new(area.x + 2, area.y, width(&name) as u16, 1).intersection(area),
         name_tip,
     );
@@ -2004,7 +2115,7 @@ fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
             }
         }
     }
-    tips.place(&lines, inner, 0, &mut app.tips);
+    tips.place(&lines, inner, 0, &mut out.tips);
     // "p lists" and "J lists" are buttons: their key and verb spans.
     for (at, c) in [(procs_key, 'p'), (sessions_key, 'J')] {
         if let Some((li, si)) = at
@@ -2016,7 +2127,7 @@ fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
             let w = width(&line.spans[si].content) + width(&line.spans[si + 1].content);
             let r = Rect::new(inner.x + x as u16, inner.y + li as u16, w as u16, 1).intersection(inner);
             if !r.is_empty() {
-                app.hits.push((r, key_hit(c)));
+                out.hits.push((r, key_hit(c)));
             }
         }
     }
@@ -2050,7 +2161,7 @@ pub(crate) fn hints(app: &App) -> Vec<Hint> {
     }
 }
 
-fn draw_footer(f: &mut Frame, app: &mut App, area: Rect) {
+fn draw_footer(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
     // Right: what is running.
     let running: Vec<&Job> = app.running().collect();
     let status = match running.as_slice() {
@@ -2088,7 +2199,7 @@ fn draw_footer(f: &mut Frame, app: &mut App, area: Rect) {
         put(f, r, status.clone());
         let badge = running.is_empty() && (app.upgraded_to.is_some() || app.upgrade_available().is_some());
         let t = if badge {
-            app.hits
+            out.hits
                 .push((r, Hit::Key(KeyCode::Char('K'), KeyModifiers::NONE)));
             Some(match &app.upgraded_to {
                 Some(v) => Tip::new(format!("clove {v} is installed; this TUI still runs the old one")),
@@ -2106,7 +2217,7 @@ fn draw_footer(f: &mut Frame, app: &mut App, area: Rect) {
                 .collect();
             Some(Tip::new(jobs.join("\n")).note("l watches the last one"))
         };
-        tip(app, r, t);
+        tip(out, r, t);
     }
 
     let mut list = hints(app);
@@ -2145,8 +2256,8 @@ fn draw_footer(f: &mut Frame, app: &mut App, area: Rect) {
                 Span::styled(h.label, muted()),
             ]),
         );
-        app.hits.push((r, Hit::Key(h.code, h.mods)));
-        tip(app, r, h.tip.map(Tip::new));
+        out.hits.push((r, Hit::Key(h.code, h.mods)));
+        tip(out, r, h.tip.map(Tip::new));
         x += w + 2;
     }
 }
@@ -2174,10 +2285,10 @@ fn upgrade_badge(app: &App) -> Line<'static> {
 
 /// Bottom-right corner of the body, newest at the bottom, older ones stacked
 /// above it.
-fn draw_toasts(f: &mut Frame, app: &mut App, body: Rect) {
+fn draw_toasts(f: &mut Frame, app: &App, out: &mut Drawn, body: Rect) {
     let mut bottom = body.bottom().saturating_sub(1);
     let maxw = 60.min(body.width.saturating_sub(4)) as usize;
-    let toasts: Vec<Toast> = app.toasts.iter().rev().cloned().collect();
+    let toasts: Vec<&Toast> = app.toasts.iter().rev().collect();
     let n = toasts.len();
     for (ri, t) in toasts.into_iter().enumerate() {
         let (icon, color) = match t.kind {
@@ -2196,9 +2307,9 @@ fn draw_toasts(f: &mut Frame, app: &mut App, body: Rect) {
         }
         let r = Rect::new(body.right() - tw as u16 - 2, bottom - h, tw as u16, h);
         f.render_widget(Clear, r);
-        occlude(app, r);
+        occlude(out, r);
         tip(
-            app,
+            out,
             r,
             cut_off.then(|| Tip::new(t.text.clone()).note("click dismisses")),
         );
@@ -2221,49 +2332,43 @@ fn draw_toasts(f: &mut Frame, app: &mut App, body: Rect) {
             })
             .collect();
         f.render_widget(Paragraph::new(content), inner);
-        app.hits.push((r, Hit::Toast(n - 1 - ri)));
+        out.hits.push((r, Hit::Toast(n - 1 - ri)));
         bottom -= h;
     }
 }
 
 // ---- modals ------------------------------------------------------------
 
-fn draw_modal(f: &mut Frame, app: &mut App, area: Rect, list: Rect) {
-    let Some(modal) = app.modal.clone() else {
+fn draw_modal(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, s: &Screen) {
+    let Some(modal) = &app.modal else {
         return;
     };
     // Centered modals cover everything but the footer.
     if !matches!(modal, Modal::New(_)) {
         occlude(
-            app,
+            out,
             Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1)),
         );
     }
     match modal {
-        Modal::New(form) => new::draw(f, app, list, &form),
-        Modal::Help => help::draw(f, app, area),
-        Modal::Remove(r) => remove::draw(f, app, area, &r),
-        Modal::Adopt(a) => adopt::draw(f, app, area, &a),
-        Modal::Rewind(v) => rewind::draw(f, app, area, &v),
-        Modal::Procs(v) => procs::draw(f, app, area, &v),
-        Modal::Sessions(v) => sessions::draw(f, app, area, &v),
-        Modal::Fork(form) => fork::draw(f, app, area, &form),
-        Modal::Rename(r) => rename::draw(f, app, area, &r),
-        Modal::ResolveOffer(o) => resolve::draw(f, app, area, &o),
-        Modal::Gc(g) => gc::draw(f, app, area, &g),
-        Modal::Doctor(d) => doctor::draw(f, app, area, d),
-        Modal::Removals(v) => log::draw(f, app, area, v),
-        Modal::Stats(v) => stats::draw(f, app, area, v),
-        Modal::Settings(v) => settings::draw(f, app, area, v),
-        Modal::Diff(mut v) => {
-            crate::diffview::draw(f, app, area, &mut v);
-            // Drawing settles scroll and rows: keep them for the next frame.
-            if matches!(app.modal, Some(Modal::Diff(_))) {
-                app.modal = Some(Modal::Diff(v));
-            }
-        }
-        Modal::Job(id) => job::draw(f, app, area, id),
-        Modal::AddRepo(v) => crate::add_repo::draw(f, app, area, &v),
+        Modal::New(form) => new::draw(f, app, out, s.list, form),
+        Modal::Help => help::draw(f, out, area),
+        Modal::Remove(r) => remove::draw(f, out, area, r),
+        Modal::Adopt(a) => adopt::draw(f, out, area, a),
+        Modal::Rewind(v) => rewind::draw(f, app, out, area, v),
+        Modal::Procs(v) => procs::draw(f, app, out, area, v),
+        Modal::Sessions(v) => sessions::draw(f, app, out, area, v),
+        Modal::Fork(form) => fork::draw(f, app, out, area, form),
+        Modal::Rename(r) => rename::draw(f, app, out, area, r),
+        Modal::ResolveOffer(o) => resolve::draw(f, out, area, o),
+        Modal::Gc(g) => gc::draw(f, app, out, area, g),
+        Modal::Doctor(d) => doctor::draw(f, app, out, area, d),
+        Modal::Removals(v) => log::draw(f, app, out, area, v),
+        Modal::Stats(v) => stats::draw(f, app, out, area, v),
+        Modal::Settings(v) => settings::draw(f, app, out, area, v),
+        Modal::Diff(v) => crate::diffview::draw(f, app, out, area, v, s.diff.as_ref()),
+        Modal::Job(id) => job::draw(f, app, out, *id, s.job.as_ref()),
+        Modal::AddRepo(v) => crate::add_repo::draw(f, app, out, area, v),
     }
 }
 

@@ -64,7 +64,7 @@ pub fn hints() -> Vec<Hint> {
     vec![hint(KEYS, Scroll::Lines(1)), hint(KEYS, Scroll::Close)]
 }
 
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, d: DoctorView) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, d: &DoctorView) {
     let w = 84.min(area.width.saturating_sub(4));
     let iw = w.saturating_sub(6) as usize;
     let mut lines: Vec<Line> = vec![];
@@ -129,7 +129,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, d: DoctorView) {
     }
     let h = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![Span::styled("doctor", title())]);
     let inner = block.inner(rect);
     f.render_widget(block, rect);
@@ -138,13 +138,11 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, d: DoctorView) {
     let mut scroll = d.scroll;
     scroll.clamp(view, len);
     let off = scroll.offset().min(len.saturating_sub(view));
-    if let Some(Modal::Doctor(dv)) = &mut app.modal {
-        dv.scroll = scroll;
-    }
-    tips.place(&lines, inner, off, &mut app.tips);
+    out.scrolled.modal = Some(scroll);
+    tips.place(&lines, inner, off, &mut out.tips);
     let visible: Vec<Line> = lines.into_iter().skip(off).take(view).collect();
     f.render_widget(Paragraph::new(visible), inner);
-    app.hits.push((rect, Hit::ScrollDoctor));
+    out.hits.push((rect, Hit::ScrollDoctor));
     scrollbar(
         f,
         Rect::new(rect.right() - 1, inner.y, 1, inner.height),

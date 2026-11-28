@@ -239,14 +239,14 @@ pub fn hints(v: &ProcsView) -> Vec<Hint> {
     .to_vec()
 }
 
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &ProcsView) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &ProcsView) {
     let w: u16 = 80.min(area.width.saturating_sub(4)).max(40);
     let iw = (w - 6) as usize;
     let removing = app
         .current()
         .and_then(|d| d.clones.iter().find(|c| c.name == v.name))
         .is_some_and(|c| c.removing_when_free);
-    let list = app.procs_of(&v.name).cloned();
+    let list = app.procs_of(&v.name);
     let mut lines = vec![];
     let mut buttons = None;
     let mut keys: Vec<(u16, u16, u16, KeyCode)> = vec![];
@@ -391,7 +391,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &ProcsView) {
     }
     let h = (lines.len() as u16 + 4).min(area.height);
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("processes in ", title()),
         Span::styled(trunc(&v.name, iw.saturating_sub(13)), bold()),
@@ -401,15 +401,15 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &ProcsView) {
     for (line, x, kw, code) in keys {
         let r = Rect::new(inner.x + x, inner.y + line, kw, 1).intersection(inner);
         if !r.is_empty() {
-            app.hits.push((r, Hit::Key(code, KeyModifiers::NONE)));
+            out.hits.push((r, Hit::Key(code, KeyModifiers::NONE)));
         }
     }
     if let Some((line, b1w, b2w, bw)) = buttons {
         let bx = inner.x + (iw.saturating_sub(bw)) as u16;
         let by = inner.y + line;
         if by < inner.bottom() {
-            app.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
-            app.hits.push((
+            out.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
+            out.hits.push((
                 Rect::new(bx + b1w + 2, by, b2w, 1),
                 Hit::Key(KeyCode::Char('n'), KeyModifiers::NONE),
             ));

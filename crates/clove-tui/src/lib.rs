@@ -105,9 +105,9 @@ pub fn run(start_dir: &Path) -> Result<()> {
         }
         let tick = app.tick_ms();
         term.terminal.draw(|f| ui::draw(f, &mut app))?;
-        if app.pointer != pointer_shown {
-            set_pointer(app.pointer);
-            pointer_shown = app.pointer;
+        if app.drawn.pointer != pointer_shown {
+            set_pointer(app.drawn.pointer);
+            pointer_shown = app.drawn.pointer;
         }
 
         let timeout = Duration::from_millis(tick);

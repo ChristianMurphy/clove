@@ -180,7 +180,7 @@ pub fn hints(v: &RewindView) -> Vec<Hint> {
 
 /// The rewind picker: a clone's checkpoints, newest first; or, after a
 /// refusal, who uses the clone and whether to rewind anyway.
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &RewindView) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &RewindView) {
     let w: u16 = 64;
     let iw = (w - 6) as usize;
     let mut lines = vec![];
@@ -290,7 +290,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &RewindView) {
     }
     let h = lines.len() as u16 + 4;
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("rewind ", title()),
         Span::styled(trunc(&v.name, iw.saturating_sub(7)), bold()),
@@ -301,8 +301,8 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &RewindView) {
         let bx = inner.x + (iw.saturating_sub(bw)) as u16;
         let by = inner.y + line;
         if by < inner.bottom() {
-            app.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
-            app.hits.push((
+            out.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
+            out.hits.push((
                 Rect::new(bx + b1w + 2, by, b2w, 1),
                 Hit::Key(KeyCode::Esc, KeyModifiers::NONE),
             ));

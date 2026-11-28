@@ -143,11 +143,11 @@ pub fn hints() -> Vec<Hint> {
         .to_vec()
 }
 
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &SessionsView) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &SessionsView) {
     use clove_core::sessions::Strength;
     let w: u16 = 96.min(area.width.saturating_sub(4)).max(44);
     let iw = (w - 6) as usize;
-    let list = app.sessions_of(&v.name).cloned();
+    let list = app.sessions_of(&v.name);
     let mut lines = vec![];
     let mut keys: Vec<(u16, u16, u16, KeyCode)> = vec![];
     match &list {
@@ -259,7 +259,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &SessionsView) {
     }
     let h = (lines.len() as u16 + 4).min(area.height);
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("agent sessions in ", title()),
         Span::styled(trunc(&v.name, iw.saturating_sub(18)), bold()),
@@ -269,7 +269,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &SessionsView) {
     for (line, x, kw, code) in keys {
         let r = Rect::new(inner.x + x, inner.y + line, kw, 1).intersection(inner);
         if !r.is_empty() {
-            app.hits.push((r, Hit::Key(code, KeyModifiers::NONE)));
+            out.hits.push((r, Hit::Key(code, KeyModifiers::NONE)));
         }
     }
 }

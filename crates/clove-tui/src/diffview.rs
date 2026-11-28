@@ -8,6 +8,7 @@ use crate::keys::{Binding, Hint, Key::Any, Key::Ctrl, bind, find, hint};
 use crate::model::{Hit, Modal, Msg, ToastKind};
 use crate::panes;
 use crate::theme::{self, AMBER, BOTTLE, LINE, MUTED, RED, SAGE, bold, fg, muted};
+use crate::ui::Drawn;
 use clove_core::diff::{CloneDiff, Package};
 use clove_core::patch::{self, Change, FilePatch, Fold, LineKind};
 use ratatui::Frame;
@@ -566,6 +567,19 @@ impl DiffView {
         }
     }
 
+    /// Keeps the current list entry in view of the list's `h` rows.
+    fn follow_list(&mut self, h: usize, prefs: DiffPrefs) {
+        let entries = self.entries(prefs);
+        if let Some(c) = self.current(&entries) {
+            if c < self.list_top {
+                self.list_top = c;
+            } else if c >= self.list_top + h {
+                self.list_top = c + 1 - h;
+            }
+        }
+        self.list_top = self.list_top.min(entries.len().saturating_sub(h));
+    }
+
     /// The file at the top of the diff pane. A gap between files belongs to
     /// the file below it.
     fn top_file(&self) -> Option<usize> {
@@ -818,11 +832,66 @@ fn gutter_width(d: &DiffData, split: bool) -> usize {
 
 // ---- drawing -------------------------------------------------------------
 
-pub fn draw(f: &mut Frame, app: &mut crate::app::App, area: Rect, v: &mut DiffView) {
+/// Where the diff view's panels go: the file list (tree mode) and the diff.
+pub struct DiffLayout {
+    list: Option<Rect>,
+    diff: Rect,
+}
+
+/// Lays out the open diff view and settles what depends on it: the rows for
+/// the diff's width, the page size, the list scrolled to its current entry.
+/// None while there is no diff to show.
+pub fn layout(app: &mut App, area: Rect) -> Option<DiffLayout> {
+    let prefs = app.diff_prefs;
+    let Some(Modal::Diff(v)) = &mut app.modal else {
+        return None;
+    };
+    let d = v.data().cloned()?;
+    if d.files.is_empty() {
+        return None;
+    }
+    let main = main_rect(area);
+    // file list | diff, a split like the main screen's.
+    let (list, diff) = if prefs.tree && main.width >= 70 {
+        let rects = app.panes.diff.layout(main);
+        (Some(rects[0]), rects[1])
+    } else {
+        (None, main)
+    };
+    v.page = diff.height.saturating_sub(2) as usize;
+    v.ensure_rows(diff.width.saturating_sub(2), prefs);
+    let max_top = v.rows.len().saturating_sub(v.page / 2);
+    v.top = v.top.min(max_top);
+    if let Some(r) = list {
+        v.follow_list(r.height.saturating_sub(2) as usize, prefs);
+    }
+    Some(DiffLayout { list, diff })
+}
+
+/// Below the header card, above the footer.
+fn main_rect(area: Rect) -> Rect {
+    let body = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
+    let head = 4.min(body.height);
+    Rect::new(
+        body.x,
+        body.y + head,
+        body.width,
+        body.height.saturating_sub(head),
+    )
+}
+
+pub fn draw(
+    f: &mut Frame,
+    app: &crate::app::App,
+    out: &mut Drawn,
+    area: Rect,
+    v: &DiffView,
+    laid: Option<&DiffLayout>,
+) {
     let prefs = app.diff_prefs;
     let body = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
     f.render_widget(ratatui::widgets::Clear, body);
-    app.hits.push((body, Hit::Inert));
+    out.hits.push((body, Hit::Inert));
     let data = v.data().cloned();
 
     // The header card, like the main screen's: what is compared, and how.
@@ -877,12 +946,7 @@ pub fn draw(f: &mut Frame, app: &mut crate::app::App, area: Rect, v: &mut DiffVi
     }
     crate::ui::put(f, crate::ui::row(head, 0), Line::from(l1));
     crate::ui::put(f, crate::ui::row(head, 1), Line::from(l2));
-    let main = Rect::new(
-        body.x,
-        body.y + head_rect.height,
-        body.width,
-        body.height.saturating_sub(head_rect.height),
-    );
+    let main = main_rect(area);
 
     let message = |f: &mut Frame, text: Line<'static>| {
         let block = crate::ui::panel(vec![Span::styled("files", theme::title())], true);
@@ -915,23 +979,13 @@ pub fn draw(f: &mut Frame, app: &mut crate::app::App, area: Rect, v: &mut DiffVi
         return;
     }
 
-    // file list | diff, a split like the main screen's: drag the border
-    // between them, or { } to move it, = to reset.
-    let tree = prefs.tree && main.width >= 70;
-    let (list_rect, diff_rect) = if tree {
-        let rects = app.panes.diff.layout(main);
-        (Some(rects[0]), rects[1])
-    } else {
-        (None, main)
-    };
-    // Rows are built for the inner width before the title needs the top file.
+    let Some(laid) = laid else { return };
+    // Drag the border between the list and the diff, or { } to move it, = to reset.
+    let (list_rect, diff_rect) = (laid.list, laid.diff);
+    let tree = list_rect.is_some();
     let inner_w = diff_rect.width.saturating_sub(2);
-    v.page = diff_rect.height.saturating_sub(2) as usize;
-    v.ensure_rows(inner_w, prefs);
-    let max_top = v.rows.len().saturating_sub(v.page / 2);
-    v.top = v.top.min(max_top);
     if let Some(r) = list_rect {
-        draw_list(f, app, r, v, &d, prefs);
+        draw_list(f, out, r, v, &d, prefs);
     }
     // The diff panel is titled with the file at its top.
     let mut title = vec![];
@@ -948,7 +1002,7 @@ pub fn draw(f: &mut Frame, app: &mut crate::app::App, area: Rect, v: &mut DiffVi
     f.render_widget(block, diff_rect);
     // Hits are found newest first: whole-panel scroll areas go in before
     // the rows and the divider drawn over them.
-    app.hits.push((diff_rect, Hit::ScrollDiff));
+    out.hits.push((diff_rect, Hit::ScrollDiff));
     draw_rows(f, inner, v, &d, prefs);
     crate::ui::scrollbar(
         f,
@@ -958,7 +1012,7 @@ pub fn draw(f: &mut Frame, app: &mut crate::app::App, area: Rect, v: &mut DiffVi
         v.rows.len(),
     );
     if tree {
-        app.hits.extend(
+        out.hits.extend(
             app.panes
                 .diff
                 .dividers()
@@ -975,14 +1029,7 @@ fn right_align(left: &mut Vec<Span<'static>>, right: Vec<Span<'static>>, w: usiz
     left.extend(right);
 }
 
-fn draw_list(
-    f: &mut Frame,
-    app: &mut crate::app::App,
-    area: Rect,
-    v: &mut DiffView,
-    d: &DiffData,
-    prefs: DiffPrefs,
-) {
+fn draw_list(f: &mut Frame, out: &mut Drawn, area: Rect, v: &DiffView, d: &DiffData, prefs: DiffPrefs) {
     let entries = v.entries(prefs);
     let cur = v.current(&entries);
     let groups_n = entries.iter().filter(|e| matches!(e, Entry::Group(_))).count();
@@ -1001,17 +1048,8 @@ fn draw_list(
     let outer = area;
     let area = block.inner(outer);
     f.render_widget(block, outer);
-    app.hits.push((outer, Hit::ScrollDiffList));
+    out.hits.push((outer, Hit::ScrollDiffList));
     let h = area.height as usize;
-    // Keep the current entry in view.
-    if let Some(c) = cur {
-        if c < v.list_top {
-            v.list_top = c;
-        } else if c >= v.list_top + h {
-            v.list_top = c + 1 - h;
-        }
-    }
-    v.list_top = v.list_top.min(entries.len().saturating_sub(h));
     // One column of padding on each side, like the clone list.
     let w = area.width.saturating_sub(2) as usize;
     let mut groups: std::collections::HashMap<&str, (usize, u32, u32)> = Default::default();
@@ -1102,7 +1140,7 @@ fn draw_list(
             );
         }
         crate::ui::put(f, r, line);
-        app.hits.push((r, Hit::DiffEntry(i)));
+        out.hits.push((r, Hit::DiffEntry(i)));
     }
     crate::ui::scrollbar(
         f,
@@ -1154,7 +1192,7 @@ fn clip_left(s: &str, w: usize) -> String {
     out.iter().rev().collect()
 }
 
-fn draw_rows(f: &mut Frame, area: Rect, v: &mut DiffView, d: &DiffData, prefs: DiffPrefs) {
+fn draw_rows(f: &mut Frame, area: Rect, v: &DiffView, d: &DiffData, prefs: DiffPrefs) {
     let Load::Ready(_, hl) = &v.load else { return };
     let hl = hl.clone();
     let tints = theme::tints();

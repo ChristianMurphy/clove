@@ -25,7 +25,7 @@ pub(crate) fn scroll_job(job: &mut Job, d: isize, page: usize) {
 
 impl App {
     pub(crate) fn job_key(&mut self, id: u64, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
-        let page = self.log_height.max(1);
+        let page = self.drawn.log_height.max(1);
         let Some(job) = self.job_mut(id) else {
             return (None, vec![]);
         };
@@ -55,7 +55,7 @@ impl App {
     }
 
     pub(crate) fn job_wheel(&mut self, d: isize) {
-        let page = self.log_height.max(1);
+        let page = self.drawn.log_height.max(1);
         if let Some(Modal::Job(id)) = self.modal
             && let Some(j) = self.job_mut(id)
         {
@@ -149,10 +149,22 @@ fn step_line<'a>(s: &StepRow, now_ms: u64, w: usize, li: usize, tips: &mut SpanT
     ])
 }
 
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, id: u64) {
-    let Some(job) = app.job(id).cloned() else {
-        return;
+/// Where the progress view's panels go: its rect, the steps, and the output
+/// (beside them when wide enough, through the resizable split, else below).
+pub struct JobLayout {
+    area: Rect,
+    rect: Rect,
+    steps: Rect,
+    log: Rect,
+    wide: bool,
+}
+
+/// Lays out the open progress view; None when no job shows.
+pub fn layout(app: &mut App, area: Rect) -> Option<JobLayout> {
+    let Some(Modal::Job(id)) = app.modal else {
+        return None;
     };
+    let job = app.job(id)?;
     // The output panel appears once a step prints something; a quick clone
     // with silent steps is just its step list.
     let has_log = !job.log.is_empty();
@@ -173,7 +185,34 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, id: u64) {
         .min(area.height.saturating_sub(4))
         .min(40);
     let rect = centered(area, w, h);
-    open_modal(f, &mut app.hits, area, rect);
+    let inner = panel(vec![], true).inner(rect).inner(Margin::new(2, 1));
+    let wide = inner.width >= 90;
+    let (steps, log) = if !has_log {
+        (inner, Rect::default())
+    } else if wide {
+        let r = app.panes.job.layout(inner);
+        (r[0], r[1])
+    } else {
+        let sh = (job.steps.len() as u16 + 3).max(4).min(inner.height / 2);
+        let [s, l] = Layout::vertical([Constraint::Length(sh), Constraint::Fill(1)]).areas(inner);
+        (s, l)
+    };
+    Some(JobLayout {
+        area,
+        rect,
+        steps,
+        log,
+        wide: has_log && wide,
+    })
+}
+
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, id: u64, laid: Option<&JobLayout>) {
+    let (Some(job), Some(laid)) = (app.job(id), laid) else {
+        return;
+    };
+    let has_log = !job.log.is_empty();
+    let (area, rect) = (laid.area, laid.rect);
+    open_modal(f, &mut out.hits, area, rect);
     let (icon, istyle) = match &job.result {
         None => (spinner(app.now_ms).to_string(), fg(BOTTLE)),
         Some(Ok(_)) => ("✓".into(), fg(SAGE)),
@@ -188,20 +227,8 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, id: u64) {
         ],
         true,
     );
-    let inner = block.inner(rect).inner(Margin::new(2, 1));
     f.render_widget(block, rect);
-
-    let wide = inner.width >= 90;
-    let (steps_area, log_area) = if !has_log {
-        (inner, Rect::default())
-    } else if wide {
-        let r = app.panes.job.layout(inner);
-        (r[0], r[1])
-    } else {
-        let sh = (job.steps.len() as u16 + 3).max(4).min(inner.height / 2);
-        let [s, l] = Layout::vertical([Constraint::Length(sh), Constraint::Fill(1)]).areas(inner);
-        (s, l)
-    };
+    let (steps_area, log_area) = (laid.steps, laid.log);
 
     // Steps, newest at the bottom; keep the tail when they overflow.
     let sw = steps_area.width as usize;
@@ -253,10 +280,10 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, id: u64) {
             shifted.add(li - skip, si, Some(t));
         }
     }
-    shifted.place(&shown, steps_area, 0, &mut app.tips);
+    shifted.place(&shown, steps_area, 0, &mut out.tips);
     f.render_widget(Paragraph::new(shown), steps_area);
     if matches!(job.result, Some(Ok(_))) && job.path.is_some() && n > 0 {
-        app.hits.push((
+        out.hits.push((
             Rect::new(steps_area.x, steps_area.y + last, 14, 1).intersection(steps_area),
             Hit::Key(KeyCode::Enter, KeyModifiers::NONE),
         ));
@@ -282,25 +309,23 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, id: u64) {
     );
     let li = block.inner(log_area).inner(Margin::new(1, 0));
     f.render_widget(block, log_area);
-    app.hits.push((log_area, Hit::ScrollLog));
-    if wide {
+    out.hits.push((log_area, Hit::ScrollLog));
+    if laid.wide {
         for &(p, r) in app.panes.job.dividers() {
-            app.hits.push((r, Hit::Divider(crate::panes::SplitId::Job, p)));
+            out.hits.push((r, Hit::Divider(crate::panes::SplitId::Job, p)));
         }
     }
     let view = li.height as usize;
-    app.log_height = view;
+    out.log_height = view;
     let len = job.log.len();
     let follow = job.follow;
-    let off = if let Some(j) = app.jobs.iter_mut().find(|j| j.id == id) {
-        if follow {
-            j.scroll.set(len.saturating_sub(view));
-        }
-        j.scroll.clamp(view, len);
-        j.scroll.offset().min(len.saturating_sub(view))
-    } else {
-        0
-    };
+    let mut scroll = job.scroll;
+    if follow {
+        scroll.set(len.saturating_sub(view));
+    }
+    scroll.clamp(view, len);
+    let off = scroll.offset().min(len.saturating_sub(view));
+    out.scrolled.job = Some((id, scroll));
     if len == 0 {
         let msg = if job.running() {
             "step output streams here"
@@ -344,7 +369,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, id: u64) {
             Line::from(s)
         })
         .collect();
-    tips.place(&lines, li, 0, &mut app.tips);
+    tips.place(&lines, li, 0, &mut out.tips);
     f.render_widget(Paragraph::new(lines), li);
     scrollbar(
         f,
@@ -365,7 +390,7 @@ pub fn draw(f: &mut Frame, app: &mut App, area: Rect, id: u64) {
                 1,
             );
             put(f, r, Line::from(Span::styled(s, fg(BOTTLE))));
-            app.hits.push((r, Hit::Key(KeyCode::End, KeyModifiers::NONE)));
+            out.hits.push((r, Hit::Key(KeyCode::End, KeyModifiers::NONE)));
         }
     }
 }

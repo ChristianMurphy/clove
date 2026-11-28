@@ -14,7 +14,7 @@ use ratatui::crossterm::event::{
     Event as TermEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
     MouseEventKind,
 };
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::Position;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -136,13 +136,11 @@ pub struct App {
     pub list_scroll: Smooth,
     /// Scroll of the plain-worktrees panel.
     pub wt_scroll: Smooth,
-    /// Panel rects drawn this frame, for the hover border.
-    pub panels: Vec<Rect>,
-    /// Rows the clone list showed last frame (for page up/down).
-    pub list_height: usize,
     pub filter: String,
     pub filtering: bool,
     pub modal: Option<Modal>,
+    /// What the last frame drew: where to click, tooltips, page sizes.
+    pub drawn: crate::ui::Drawn,
     pub jobs: Vec<Job>,
     next_id: u64,
     pub toasts: Vec<Toast>,
@@ -152,26 +150,20 @@ pub struct App {
     pub refs_root: Option<PathBuf>,
     pub now_ms: u64,
     pub now_unix: u64,
-    pub hits: Vec<(Rect, Hit)>,
     pub exit: Option<Exit>,
     /// Quit asked while operations run: exit once they finish.
     pub quitting: bool,
     /// Select this clone once it shows up in a load.
     pending_select: Option<String>,
     last_click: Option<(u64, usize)>,
-    pub log_height: usize,
     /// When the current repo's PRs were last checked.
     pub prs_checked: HashMap<PathBuf, u64>,
     /// Where the mouse is, for hover feedback.
     pub hover: Option<Position>,
-    /// Tooltip regions, filled during draw like `hits`.
-    pub tips: Vec<(Rect, crate::tooltip::Tip)>,
     /// When the mouse came to rest where it is (tooltips wait for it).
     pub hover_ms: u64,
     /// A key or click hid the tooltip until the mouse moves again.
     pub tip_hidden: bool,
-    /// The pointer shape for what is under the mouse.
-    pub pointer: Pointer,
     /// Resizable splits and their sizes.
     pub panes: Panes,
     /// The split whose divider the mouse is dragging.
@@ -190,8 +182,6 @@ pub struct App {
     pub agents: Option<clove_core::agents::State>,
     /// Split or unified, wrap, sort and grouping of the diff view.
     pub diff_prefs: crate::diffview::DiffPrefs,
-    /// Lines the settings view showed last frame (for page up/down).
-    pub settings_height: usize,
     /// The latest release and how clove was installed; None until asked.
     pub upgrade: Option<Box<clove_core::upgrade::Status>>,
     /// When the TUI last asked (see `UPGRADE_CHECK_MS`).
@@ -231,11 +221,10 @@ impl App {
             marks: vec![],
             list_scroll: Smooth::default(),
             wt_scroll: Smooth::default(),
-            panels: vec![],
-            list_height: 10,
             filter: String::new(),
             filtering: false,
             modal: None,
+            drawn: Default::default(),
             jobs: vec![],
             next_id: 1,
             toasts: vec![],
@@ -244,17 +233,13 @@ impl App {
             refs_root: None,
             now_ms: 0,
             now_unix: 0,
-            hits: vec![],
             exit: None,
             quitting: false,
             pending_select: None,
             last_click: None,
-            log_height: 10,
             hover: None,
-            tips: vec![],
             hover_ms: 0,
             tip_hidden: false,
-            pointer: Pointer::Default,
             panes: Panes::default(),
             dragging: None,
             prs_checked: HashMap::new(),
@@ -267,7 +252,6 @@ impl App {
             upgraded_to: None,
             diff_prefs: Default::default(),
             seen_removal: HashMap::new(),
-            settings_height: 10,
             folds: HashMap::new(),
             procs: HashMap::new(),
             procs_ms: None,
@@ -588,6 +572,29 @@ impl App {
         if let Some(Modal::Settings(v)) = &mut self.modal {
             v.scroll.snap();
         }
+    }
+
+    /// Keeps what a frame drew for input, and the scroll offsets it settled.
+    pub fn end_frame(&mut self, mut drawn: crate::ui::Drawn) {
+        let s = std::mem::take(&mut drawn.scrolled);
+        if let Some(x) = s.list {
+            self.list_scroll = x;
+        }
+        if let Some(x) = s.worktrees {
+            self.wt_scroll = x;
+        }
+        if let Some((id, x)) = s.job
+            && let Some(j) = self.job_mut(id)
+        {
+            j.scroll = x;
+        }
+        match (&mut self.modal, s.modal) {
+            (Some(Modal::Settings(v)), Some(x)) => v.scroll = x,
+            (Some(Modal::Doctor(v)), Some(x)) => v.scroll = x,
+            (Some(Modal::Removals(v) | Modal::Stats(v)), Some(x)) => v.scroll = x,
+            _ => {}
+        }
+        self.drawn = drawn;
     }
 
     // ---- jobs ----------------------------------------------------------
@@ -1415,6 +1422,7 @@ impl App {
             self.tip_hidden = true;
         }
         let hit = self
+            .drawn
             .hits
             .iter()
             .rev()
@@ -1425,6 +1433,7 @@ impl App {
                 let d: isize = if m.kind == MouseEventKind::ScrollUp { -1 } else { 1 };
                 // The wheel goes to the innermost scrollable region under it.
                 let target = self
+                    .drawn
                     .hits
                     .iter()
                     .rev()
@@ -1531,7 +1540,7 @@ impl App {
                 let same_tip = !self.tip_hidden
                     && self
                         .hover
-                        .and_then(|h| self.tips.iter().rev().find(|(r, _)| r.contains(h)))
+                        .and_then(|h| self.drawn.tips.iter().rev().find(|(r, _)| r.contains(h)))
                         .is_some_and(|(r, _)| r.contains(pos));
                 if self.hover != Some(pos) && !same_tip {
                     self.hover_ms = self.now_ms;

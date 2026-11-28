@@ -290,7 +290,7 @@ pub fn hints() -> Vec<Hint> {
     .to_vec()
 }
 
-pub fn draw(f: &mut Frame, app: &mut App, list: Rect, form: &NewForm) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, list: Rect, form: &NewForm) {
     // Inline composer at the bottom of the clone list.
     let h = 4;
     if list.height < h + 2 {
@@ -298,7 +298,7 @@ pub fn draw(f: &mut Frame, app: &mut App, list: Rect, form: &NewForm) {
     }
     let r = Rect::new(list.x + 1, list.bottom() - 1 - h, list.width - 2, h);
     f.render_widget(Clear, r);
-    occlude(app, r);
+    occlude(out, r);
     let block = panel(vec![Span::styled("new clone", title())], true);
     let inner = block.inner(r).inner(Margin::new(1, 0));
     f.render_widget(block, r);
@@ -323,14 +323,14 @@ pub fn draw(f: &mut Frame, app: &mut App, list: Rect, form: &NewForm) {
         } else {
             let (s, t) = cut_left(&input.text, tw);
             tip(
-                app,
+                out,
                 Rect::new(fr.x + pw, fr.y, width(&s) as u16, 1).intersection(*fr),
                 t,
             );
             Span::styled(s, if focus { bold() } else { Style::new() })
         };
         put(f, *fr, Line::from(vec![Span::styled(prefix, lstyle), shown]));
-        app.hits.push((*fr, Hit::Field(i)));
+        out.hits.push((*fr, Hit::Field(i)));
         if focus {
             let before: String = input.text.chars().take(input.cursor).collect();
             let cx = (width(&before).min(tw)) as u16;
@@ -342,12 +342,12 @@ pub fn draw(f: &mut Frame, app: &mut App, list: Rect, form: &NewForm) {
     let pl = match err {
         Some(e) => {
             let (s, t) = cut(&format!("✗ {e}"), inner.width as usize);
-            tip(app, pr, t);
+            tip(out, pr, t);
             Line::from(Span::styled(s, fg(RED)))
         }
         None => {
             let (s, t) = cut(&preview, (inner.width as usize).saturating_sub(2));
-            tip(app, pr, t);
+            tip(out, pr, t);
             Line::from(vec![Span::styled("→ ", fg(BOTTLE)), Span::styled(s, muted())])
         }
     };
@@ -370,7 +370,7 @@ pub fn draw(f: &mut Frame, app: &mut App, list: Rect, form: &NewForm) {
     let x = (field.x.saturating_sub(2)).min(list.right().saturating_sub(sw + 1));
     let sr = Rect::new(x, r.y - sh, sw, sh);
     f.render_widget(Clear, sr);
-    occlude(app, sr);
+    occlude(out, sr);
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(border());
@@ -381,7 +381,7 @@ pub fn draw(f: &mut Frame, app: &mut App, list: Rect, form: &NewForm) {
         let tag = ref_tag(app, s, form.focus);
         let nw = (si.width as usize).saturating_sub(tagw + 1);
         let (shown, t) = cut(s, nw);
-        tip(app, Rect::new(rr.x, rr.y, nw as u16, 1).intersection(rr), t);
+        tip(out, Rect::new(rr.x, rr.y, nw as u16, 1).intersection(rr), t);
         let mut spans = highlight(&shown, &q);
         spans.push(Span::raw(" ".repeat(nw.saturating_sub(width(&shown)) + 1)));
         spans.push(Span::styled(format!("{tag:>tagw$}"), muted()));
@@ -389,7 +389,7 @@ pub fn draw(f: &mut Frame, app: &mut App, list: Rect, form: &NewForm) {
         if form.pick == Some(i) {
             f.buffer_mut().set_style(rr, selected());
         }
-        app.hits.push((rr, Hit::Suggestion(i)));
+        out.hits.push((rr, Hit::Suggestion(i)));
     }
 }
 
