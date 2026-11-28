@@ -1,6 +1,6 @@
-//! Hover tooltips. Drawing code registers a [`Tip`] for a region in
-//! `app.tips` (like `app.hits`); after a short hover, [`Tooltip`] draws the
-//! topmost one next to the mouse, over everything else.
+//! Hover tooltips. Drawing code registers a [`Tip`] for a region in the
+//! frame's `Drawn::tips` (like its hits); after a short hover, [`Tooltip`]
+//! draws the topmost one next to the mouse, over everything else.
 
 use crate::fmt::{self, width};
 use crate::theme::*;

@@ -2,7 +2,9 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, width};
+use crate::jobs::Finish;
 use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
+use crate::lineage;
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::cut_left;
@@ -36,8 +38,8 @@ impl App {
         if self.busy(&c.name).is_some() {
             return vec![];
         }
-        if self.refs_root != self.root() {
-            self.refs.clear();
+        if self.branches.root != self.root() {
+            self.branches.refs.clear();
         }
         let auto = self.fork_name(&c.name, c.branch.as_deref());
         self.modal = Some(Modal::Fork(ForkForm {
@@ -74,7 +76,12 @@ impl App {
     }
 
     pub(crate) fn local_branch(&self, b: &str) -> bool {
-        self.refs_root == self.root() && self.refs.iter().any(|r| r.kind == RefKind::Local && r.name == b)
+        self.branches.root == self.root()
+            && self
+                .branches
+                .refs
+                .iter()
+                .any(|r| r.kind == RefKind::Local && r.name == b)
     }
 
     /// What the fork form will make: (name · branch, or an error).
@@ -140,6 +147,39 @@ impl App {
                 f.auto = Some(auto);
             }
         }
+    }
+
+    /// A fork is ready: selected, with the lineage it lands in unfolded.
+    pub(crate) fn forked(&mut self, id: u64, info: clove_core::CloneInfo, fin: &mut Finish) -> String {
+        let Some(job) = self.job_mut(id) else {
+            return String::new();
+        };
+        job.path = Some(info.path.clone());
+        let from = job.target().unwrap_or("").to_string();
+        let repo = job.repo.clone();
+        let s = fin.ok(format!(
+            "forked {from} as {} in {}",
+            info.name,
+            fmt::secs(info.total_ms)
+        ));
+        self.list.pending_select = Some(info.name);
+        let mut up: Vec<String> = vec![from.clone()];
+        if let Some(d) = self.data.get(&repo) {
+            let f = lineage::Forest::new(&d.clones);
+            let mut p = f.parent(&from);
+            while let Some(n) = p {
+                if up.iter().any(|u| u == n) {
+                    break;
+                }
+                up.push(n.to_string());
+                p = f.parent(n);
+            }
+        }
+        let folds = self.folds.entry(repo).or_default();
+        for n in &up {
+            folds.set(n, true);
+        }
+        s
     }
 }
 

@@ -2,6 +2,7 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, trunc_left, width};
+use crate::jobs::Finish;
 use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
@@ -115,7 +116,7 @@ impl App {
                 fmt::tilde(&d.status.clone_root.join(&to).join(&d.status.name))
             ));
         }
-        let has = |kind: RefKind, n: &str| self.refs.iter().any(|r| r.kind == kind && r.name == n);
+        let has = |kind: RefKind, n: &str| self.branches.refs.iter().any(|r| r.kind == kind && r.name == n);
         match &f.branch {
             None => {}
             Some(b) if f.keep_branch => lines.push(format!("branch {b} stays")),
@@ -187,6 +188,21 @@ impl App {
             return vec![];
         }
         self.on_modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+    }
+
+    pub(crate) fn renamed(&mut self, d: clove_core::Renamed, fin: &mut Finish) -> String {
+        let mut s = format!("renamed {} to {}", d.from, d.clone.name);
+        if d.branch_renamed
+            && let (Some(old), Some(new)) = (&d.old_branch, &d.clone.branch)
+        {
+            s.push_str(&format!(" · branch {old} → {new}"));
+        }
+        let s = fin.ok(s);
+        if let Some(note) = d.branch_note {
+            fin.toast(ToastKind::Info, note);
+        }
+        self.list.pending_select = Some(d.clone.name);
+        s
     }
 }
 

@@ -6,6 +6,7 @@ use crate::keys::{Ask, Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
 use crate::ui::*;
+use clove_core::update::{Strategy, resolver_name};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -49,6 +50,35 @@ impl App {
             ),
             Some(Ask::Force) | None => (Some(Modal::ResolveOffer(o)), vec![]),
         }
+    }
+
+    /// An update stopped on conflicts: offers the resolver when one is set
+    /// (and nothing else is open). Returns what to tell the user.
+    pub(crate) fn conflicted(&mut self, name: &str, strategy: Strategy, files: Vec<String>) -> String {
+        let resolver = self.current().and_then(|d| d.config.update.resolver.clone());
+        if let (Some(r), Some(root)) = (&resolver, self.current().map(|d| d.root.clone()))
+            && self.modal.is_none()
+        {
+            self.modal = Some(Modal::ResolveOffer(ResolveOffer {
+                root,
+                name: name.to_string(),
+                strategy,
+                files: files.clone(),
+                who: resolver_name(r),
+                focus_no: false,
+            }));
+        }
+        let who = resolver
+            .map(|r| format!("R resolves with {}, ", resolver_name(&r)))
+            .unwrap_or_default();
+        let files = match files.len() {
+            1 => files[0].rsplit('/').next().unwrap_or(&files[0]).to_string(),
+            n => format!("{n} files"),
+        };
+        format!(
+            "{name}: {} stopped on conflicts ({files}). {who}or fix them, then U continues, X aborts",
+            strategy.word(),
+        )
     }
 }
 

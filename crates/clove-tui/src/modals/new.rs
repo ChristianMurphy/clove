@@ -3,6 +3,7 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, width};
+use crate::jobs::Finish;
 use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
@@ -50,9 +51,9 @@ impl App {
             if q.is_empty() {
                 return vec![];
             }
-            self.candidates.iter().map(|b| b.name.as_str()).collect()
+            self.branches.candidates.iter().map(|b| b.name.as_str()).collect()
         } else {
-            self.refs.iter().map(|r| r.name.as_str()).collect()
+            self.branches.refs.iter().map(|r| r.name.as_str()).collect()
         };
         let mut prefix = vec![];
         let mut inner = vec![];
@@ -99,8 +100,13 @@ impl App {
         {
             return (String::new(), Some(format!("clone `{name}` already exists")));
         }
-        let local = self.refs.iter().any(|r| r.kind == RefKind::Local && r.name == b);
+        let local = self
+            .branches
+            .refs
+            .iter()
+            .any(|r| r.kind == RefKind::Local && r.name == b);
         let remote = self
+            .branches
             .refs
             .iter()
             .any(|r| r.kind == RefKind::Remote && r.name == format!("origin/{b}"));
@@ -128,8 +134,8 @@ impl App {
             return vec![];
         }
         let base = self.current().map(|d| d.status.base.clone()).unwrap_or_default();
-        if self.refs_root != self.root() {
-            self.refs.clear();
+        if self.branches.root != self.root() {
+            self.branches.refs.clear();
         }
         self.modal = Some(Modal::New(NewForm {
             base: Input::new(&base),
@@ -250,6 +256,23 @@ impl App {
             f.focus = i;
             f.pick = None;
         }
+    }
+
+    /// A new clone is ready: it gets selected once a load lists it.
+    pub(crate) fn cloned(&mut self, id: u64, info: clove_core::CloneInfo, fin: &mut Finish) -> String {
+        if let Some(job) = self.job_mut(id) {
+            job.path = Some(info.path.clone());
+        }
+        // The core's own timing: the TUI clock can miss a clone faster than a tick.
+        let s = fin.ok(format!("{} ready in {}", info.name, fmt::secs(info.total_ms)));
+        if !info.failed_steps.is_empty() {
+            fin.toast(
+                ToastKind::Warn,
+                format!("setup failed: {} (clone is usable)", info.failed_steps.join(", ")),
+            );
+        }
+        self.list.pending_select = Some(info.name);
+        s
     }
 }
 
@@ -411,9 +434,9 @@ fn highlight<'a>(s: &str, q: &str) -> Vec<Span<'a>> {
 }
 
 fn ref_tag(app: &App, name: &str, focus: usize) -> &'static str {
-    let has = |k: RefKind, n: &str| app.refs.iter().any(|r| r.kind == k && r.name == n);
+    let has = |k: RefKind, n: &str| app.branches.refs.iter().any(|r| r.kind == k && r.name == n);
     if focus == 0 {
-        match app.candidates.iter().find(|b| b.name == name) {
+        match app.branches.candidates.iter().find(|b| b.name == name) {
             Some(b) if b.remote => "origin",
             _ => "local",
         }

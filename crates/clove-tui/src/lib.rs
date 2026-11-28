@@ -8,6 +8,7 @@ mod add_repo;
 mod app;
 mod diffview;
 mod fmt;
+mod jobs;
 mod keys;
 mod lineage;
 mod list;
@@ -76,7 +77,7 @@ pub fn run(start_dir: &Path) -> Result<()> {
         })
         .ok()
     };
-    app.watching = watcher.is_some();
+    app.poll.watching = watcher.is_some();
 
     while app.exit.is_none() {
         app.now_ms = start.elapsed().as_millis() as u64;
@@ -130,7 +131,7 @@ pub fn run(start_dir: &Path) -> Result<()> {
         while let Ok(msg) = rx.try_recv() {
             effects.extend(app.on_msg(msg));
         }
-        if let (Some(w), Some(t)) = (&watcher, app.watch.take()) {
+        if let (Some(w), Some(t)) = (&watcher, app.poll.watch.take()) {
             w.sync(t);
         }
     }
@@ -180,16 +181,16 @@ fn shell_quote(s: &str) -> String {
 fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
     match e {
         Effect::Load => {
-            if app.loading {
-                app.reload_queued = true;
+            if app.poll.loading {
+                app.poll.reload_queued = true;
             } else if let Some(root) = app.root() {
-                app.loading = true;
+                app.poll.loading = true;
                 worker::load(tx.clone(), root);
             }
         }
         Effect::CheckPrs { force } => {
             if let Some(root) = app.root() {
-                app.prs_checked.insert(root.clone(), app.now_ms);
+                app.poll.prs_checked.insert(root.clone(), app.now_ms);
                 worker::check_prs(tx.clone(), root, force);
             }
         }
@@ -225,21 +226,21 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
                 ),
                 Err(e) => app.toast(model::ToastKind::Err, format!("{e:#}")),
             }
-            app.loaded_ms = None;
+            app.poll.loaded_ms = None;
         }
         Effect::LoadDiff { root, name } => diffview::load_diff(tx.clone(), root, name),
         Effect::LoadCheckpoints { root, name } => modals::rewind::load_checkpoints(tx.clone(), root, name),
         Effect::LoadProcs { root } => {
-            if !app.procs_loading {
-                app.procs_loading = true;
-                app.procs_ms = Some(app.now_ms);
+            if !app.poll.procs_loading {
+                app.poll.procs_loading = true;
+                app.poll.procs_ms = Some(app.now_ms);
                 modals::procs::load_procs(tx.clone(), root);
             }
         }
         Effect::LoadSessions { root } => {
-            if !app.sessions_loading {
-                app.sessions_loading = true;
-                app.sessions_ms = Some(app.now_ms);
+            if !app.poll.sessions_loading {
+                app.poll.sessions_loading = true;
+                app.poll.sessions_ms = Some(app.now_ms);
                 modals::sessions::load_sessions(tx.clone(), root);
             }
         }
@@ -248,11 +249,11 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
                 Ok(what) => app.toast(model::ToastKind::Ok, what),
                 Err(e) => app.toast(model::ToastKind::Err, format!("{e:#}")),
             }
-            app.sessions_ms = None;
-            app.procs_ms = None;
+            app.poll.sessions_ms = None;
+            app.poll.procs_ms = None;
         }
         Effect::CheckUpgrade { force } => {
-            app.upgrade_checked_ms = Some(app.now_ms);
+            app.poll.upgrade_checked_ms = Some(app.now_ms);
             worker::check_upgrade(tx.clone(), force);
         }
         Effect::FindRepos => add_repo::find(tx.clone()),
@@ -272,7 +273,7 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
                 // The editor may have changed anything: reload everything.
                 Ok(_) => {
                     app.toast(model::ToastKind::Ok, format!("opened {}", fmt::tilde(&path)));
-                    app.loaded_ms = None;
+                    app.poll.loaded_ms = None;
                 }
                 Err(e) => app.toast(model::ToastKind::Err, format!("{e:#}")),
             }

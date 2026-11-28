@@ -393,6 +393,16 @@ pub struct Job {
     pub follow: bool,
 }
 
+impl Task {
+    /// Works on the machine, not on a repo: runs with no repo, and reloads none.
+    pub fn global(&self) -> bool {
+        matches!(
+            self,
+            Task::Doctor | Task::Service { .. } | Task::Agents { .. } | Task::ShellInstall | Task::Upgrade
+        )
+    }
+}
+
 impl Job {
     pub fn running(&self) -> bool {
         self.ended_ms.is_none()

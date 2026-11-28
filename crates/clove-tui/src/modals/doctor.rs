@@ -45,6 +45,19 @@ impl App {
         self.modal = Some(Modal::Doctor(DoctorView::default()));
         self.spawn(Task::Doctor, After::Nothing)
     }
+
+    pub(crate) fn doctor_failed(&mut self, msg: &str) {
+        if let Some(Modal::Doctor(d)) = &mut self.modal {
+            d.error = Some(msg.to_string());
+        }
+    }
+
+    pub(crate) fn doctor_done(&mut self, checks: Vec<Check>) -> String {
+        if let Some(Modal::Doctor(d)) = &mut self.modal {
+            d.checks = Some(checks);
+        }
+        String::new()
+    }
 }
 
 // ---- drawing -----------------------------------------------------------

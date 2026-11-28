@@ -3,6 +3,7 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, trunc_left, width};
+use crate::jobs::Finish;
 use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
@@ -320,6 +321,58 @@ impl App {
             self.toast(ToastKind::Info, "settings show once the repo has loaded");
         }
     }
+
+    pub(crate) fn service_done(&mut self, on: bool, fin: &mut Finish) -> String {
+        self.service = Some(on);
+        fin.ok(if on {
+            "service installed: refreshes on fetch, remounts at login".into()
+        } else {
+            "service removed".into()
+        })
+    }
+
+    pub(crate) fn agents_done(
+        &mut self,
+        state: Option<clove_core::agents::State>,
+        install: bool,
+        opencode_skipped: bool,
+        skipped_foreign: usize,
+        fin: &mut Finish,
+    ) -> String {
+        self.agents = state;
+        let (kind, s) = if install && state == Some(clove_core::agents::State::Installed) {
+            (
+                ToastKind::Ok,
+                "coding agents now know clove; restart their sessions to pick it up",
+            )
+        } else if install {
+            (ToastKind::Info, "coding agent setup needs attention")
+        } else {
+            (ToastKind::Ok, "clove taken out of agent instructions")
+        };
+        fin.toast(kind, s);
+        if skipped_foreign > 0 {
+            fin.toast(
+                ToastKind::Warn,
+                format!(
+                    "skipped {skipped_foreign} existing file{} not written by clove",
+                    if skipped_foreign == 1 { "" } else { "s" }
+                ),
+            );
+        }
+        if opencode_skipped {
+            fin.toast(ToastKind::Warn, clove_core::agents::OPENCODE_SKIPPED_NOTICE);
+        }
+        s.to_string()
+    }
+}
+
+pub fn shell_installed(path: std::path::PathBuf, changed: bool, fin: &mut Finish) -> String {
+    let what = if changed { "added to" } else { "already in" };
+    fin.ok(format!(
+        "{what} {}; open a new terminal to use it",
+        fmt::tilde(&path)
+    ))
 }
 
 // ---- background work ---------------------------------------------------

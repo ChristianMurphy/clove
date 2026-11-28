@@ -3,6 +3,7 @@
 use crate::app::Exit;
 use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, width};
+use crate::jobs::Finish;
 use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
@@ -211,7 +212,7 @@ impl App {
     }
 
     pub(crate) fn open_remove(&mut self) {
-        if !self.marks.is_empty() {
+        if !self.list.marks.is_empty() {
             let batch = self.marked_forms();
             if batch.is_empty() {
                 return;
@@ -330,7 +331,7 @@ impl App {
                             t.name.clone()
                         }
                     }));
-                    self.marks.clear();
+                    self.list.marks.clear();
                     self.exit = Some(Exit::CdThen(root, args));
                     return (None, vec![]);
                 }
@@ -368,7 +369,7 @@ impl App {
                     };
                     fx.extend(self.spawn(task, After::Nothing));
                 }
-                self.marks.clear();
+                self.list.marks.clear();
                 return (None, fx);
             }
             None => {}
@@ -382,6 +383,29 @@ impl App {
             f.focus_on(item);
             f.toggle(item);
         }
+    }
+
+    pub(crate) fn removed(&self, id: u64, fin: &mut Finish) -> String {
+        let Some(job) = self.job(id) else {
+            return String::new();
+        };
+        fin.ok(match job.forks().len() {
+            0 => format!("removed {}", job.subject()),
+            1 => format!("removed {} and its fork", job.subject()),
+            n => format!("removed {} and its {n} forks", job.subject()),
+        })
+    }
+
+    /// In use: it goes as soon as nothing uses it.
+    pub(crate) fn removed_when_free(&self, id: u64, users: Vec<String>, fin: &mut Finish) -> String {
+        let subject = self.job(id).map_or("", |j| j.subject());
+        let s = format!(
+            "{subject} is in use by {}: removing it as soon as {} exit",
+            users.join(", "),
+            if users.len() == 1 { "it" } else { "they" }
+        );
+        fin.toast(ToastKind::Info, s.clone());
+        s
     }
 }
 

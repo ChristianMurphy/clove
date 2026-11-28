@@ -1,15 +1,12 @@
 //! App state and every input/message transition. Pure: side effects come back as
 //! [`Effect`]s for the runtime to perform, so tests drive this directly.
 
-use crate::fmt;
 use crate::lineage::{self, Folds, TreeRow};
 use crate::modals::help::help_key;
-use crate::modals::resolve::ResolveOffer;
-use crate::modals::rewind::RewindView;
 use crate::modals::settings::ConfigWrite;
 use crate::model::*;
 use crate::panes::{Panes, SplitId};
-use clove_core::{CloneInfo, Event, OtherWorktree};
+use clove_core::{CloneInfo, OtherWorktree};
 use ratatui::crossterm::event::{
     Event as TermEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
     MouseEventKind,
@@ -122,52 +119,26 @@ pub struct App {
     pub errors: HashMap<PathBuf, String>,
     /// Startup problem shown when there is no repo at all.
     pub notice: Option<String>,
-    pub loading: bool,
-    /// A reload was asked for while one was in flight (it may predate a change).
-    pub reload_queued: bool,
-    pub loaded_ms: Option<u64>,
-    /// A filesystem watcher tells us about changes (`Msg::FsChanged`).
-    pub watching: bool,
-    /// Watch targets from the last load of the current repo, for the runtime to apply.
-    pub watch: Option<Vec<clove_core::watch::Target>>,
-    pub selected: usize,
-    /// Rows marked with space in the current repo; `d` removes them together.
-    pub marks: Vec<Mark>,
-    pub list_scroll: Smooth,
-    /// Scroll of the plain-worktrees panel.
-    pub wt_scroll: Smooth,
-    pub filter: String,
-    pub filtering: bool,
+    /// When to load, scan and check again.
+    pub poll: Polling,
+    /// The clone list's cursor, marks, filter and scroll.
+    pub list: ListView,
+    pub mouse: Mouse,
+    /// Git refs of the repo, for branch completion and name checks.
+    pub branches: Branches,
     pub modal: Option<Modal>,
     /// What the last frame drew: where to click, tooltips, page sizes.
     pub drawn: crate::ui::Drawn,
     pub jobs: Vec<Job>,
-    next_id: u64,
+    pub(crate) next_id: u64,
     pub toasts: Vec<Toast>,
-    pub refs: Vec<GitRef>,
-    /// Branch suggestions for a new clone (see `Clove::branch_candidates`).
-    pub candidates: Vec<clove_core::BranchCandidate>,
-    pub refs_root: Option<PathBuf>,
     pub now_ms: u64,
     pub now_unix: u64,
     pub exit: Option<Exit>,
     /// Quit asked while operations run: exit once they finish.
     pub quitting: bool,
-    /// Select this clone once it shows up in a load.
-    pending_select: Option<String>,
-    last_click: Option<(u64, usize)>,
-    /// When the current repo's PRs were last checked.
-    pub prs_checked: HashMap<PathBuf, u64>,
-    /// Where the mouse is, for hover feedback.
-    pub hover: Option<Position>,
-    /// When the mouse came to rest where it is (tooltips wait for it).
-    pub hover_ms: u64,
-    /// A key or click hid the tooltip until the mouse moves again.
-    pub tip_hidden: bool,
     /// Resizable splits and their sizes.
     pub panes: Panes,
-    /// The split whose divider the mouse is dragging.
-    pub dragging: Option<SplitId>,
     /// Where `clove` was started: the shell's directory.
     pub start_dir: PathBuf,
     /// The shell integration is there to cd on exit.
@@ -184,24 +155,77 @@ pub struct App {
     pub diff_prefs: crate::diffview::DiffPrefs,
     /// The latest release and how clove was installed; None until asked.
     pub upgrade: Option<Box<clove_core::upgrade::Status>>,
-    /// When the TUI last asked (see `UPGRADE_CHECK_MS`).
-    pub upgrade_checked_ms: Option<u64>,
     /// The version an upgrade from here installed: this process is older.
     pub upgraded_to: Option<String>,
     /// Fork lineages opened or closed by hand, per repo.
     pub folds: HashMap<PathBuf, Folds>,
     /// The processes using each mounted clone, per repo, from the last scan.
     pub procs: HashMap<PathBuf, Procs>,
+    /// Agent sessions linked to each clone, per repo.
+    pub sessions: HashMap<PathBuf, clove_core::sessions::Links>,
+}
+
+/// When to load, scan and check again: what ran last, and what runs now.
+#[derive(Debug, Default)]
+pub struct Polling {
+    pub loading: bool,
+    /// A reload was asked for while one was in flight (it may predate a change).
+    pub reload_queued: bool,
+    pub loaded_ms: Option<u64>,
+    /// A filesystem watcher tells us about changes (`Msg::FsChanged`).
+    pub watching: bool,
+    /// Watch targets from the last load of the current repo, for the runtime to apply.
+    pub watch: Option<Vec<clove_core::watch::Target>>,
+    /// When each repo's PRs were last checked.
+    pub prs_checked: HashMap<PathBuf, u64>,
+    /// When the TUI last asked for a new clove (see `UPGRADE_CHECK_MS`).
+    pub upgrade_checked_ms: Option<u64>,
     /// When the current repo's processes were last scanned; None: scan now.
     pub procs_ms: Option<u64>,
     pub procs_loading: bool,
-    /// The terminal has focus (terminals that don't say count as focused).
-    pub focused: bool,
-    /// Agent sessions linked to each clone, per repo.
-    pub sessions: HashMap<PathBuf, clove_core::sessions::Links>,
     /// When the current repo's sessions were last linked; None: now.
     pub sessions_ms: Option<u64>,
     pub sessions_loading: bool,
+    /// The terminal has focus (terminals that don't say count as focused).
+    pub focused: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct ListView {
+    pub selected: usize,
+    /// Rows marked with space in the current repo; `d` removes them together.
+    pub marks: Vec<Mark>,
+    pub scroll: Smooth,
+    /// Scroll of the plain-worktrees panel.
+    pub wt_scroll: Smooth,
+    pub filter: String,
+    pub filtering: bool,
+    /// Select this clone once it shows up in a load.
+    pub pending_select: Option<String>,
+}
+
+/// The mouse between events: where it rests, and what it drags.
+#[derive(Debug, Default)]
+pub struct Mouse {
+    /// Where the mouse is, for hover feedback.
+    pub hover: Option<Position>,
+    /// When the mouse came to rest where it is (tooltips wait for it).
+    pub hover_ms: u64,
+    /// A key or click hid the tooltip until the mouse moves again.
+    pub tip_hidden: bool,
+    /// The split whose divider the mouse is dragging.
+    pub dragging: Option<SplitId>,
+    /// The last click on a row (when, which), to see a double click.
+    pub last_click: Option<(u64, usize)>,
+}
+
+#[derive(Debug, Default)]
+pub struct Branches {
+    /// The repo they were read from.
+    pub root: Option<PathBuf>,
+    pub refs: Vec<GitRef>,
+    /// Branch suggestions for a new clone (see `Clove::branch_candidates`).
+    pub candidates: Vec<clove_core::BranchCandidate>,
 }
 
 impl App {
@@ -212,54 +236,34 @@ impl App {
             data: HashMap::new(),
             errors: HashMap::new(),
             notice: None,
-            loading: false,
-            reload_queued: false,
-            loaded_ms: None,
-            watching: false,
-            watch: None,
-            selected: 0,
-            marks: vec![],
-            list_scroll: Smooth::default(),
-            wt_scroll: Smooth::default(),
-            filter: String::new(),
-            filtering: false,
             modal: None,
+            poll: Polling {
+                focused: true,
+                ..Default::default()
+            },
+            list: ListView::default(),
+            mouse: Mouse::default(),
+            branches: Branches::default(),
             drawn: Default::default(),
             jobs: vec![],
             next_id: 1,
             toasts: vec![],
-            refs: vec![],
-            candidates: vec![],
-            refs_root: None,
             now_ms: 0,
             now_unix: 0,
             exit: None,
             quitting: false,
-            pending_select: None,
-            last_click: None,
-            hover: None,
-            hover_ms: 0,
-            tip_hidden: false,
             panes: Panes::default(),
-            dragging: None,
-            prs_checked: HashMap::new(),
             start_dir: PathBuf::new(),
             integrated: false,
             service: None,
             agents: None,
             upgrade: None,
-            upgrade_checked_ms: None,
             upgraded_to: None,
             diff_prefs: Default::default(),
             seen_removal: HashMap::new(),
             folds: HashMap::new(),
             procs: HashMap::new(),
-            procs_ms: None,
-            procs_loading: false,
-            focused: true,
             sessions: HashMap::new(),
-            sessions_ms: None,
-            sessions_loading: false,
         }
     }
 
@@ -298,7 +302,7 @@ impl App {
         };
         let empty = Folds::default();
         let folds = self.folds.get(&d.root).unwrap_or(&empty);
-        lineage::tree_rows(&d.clones, &self.filter.to_lowercase(), folds)
+        lineage::tree_rows(&d.clones, &self.list.filter.to_lowercase(), folds)
     }
 
     /// Some clone of the current repo has a fork listed: the list draws a tree.
@@ -315,7 +319,7 @@ impl App {
     }
 
     pub fn selected_clone(&self) -> Option<&CloneInfo> {
-        self.visible().get(self.selected).copied()
+        self.visible().get(self.list.selected).copied()
     }
 
     /// Plain git worktrees matching the filter; they list after the clones.
@@ -323,7 +327,7 @@ impl App {
         let Some(d) = self.current() else {
             return vec![];
         };
-        let q = self.filter.to_lowercase();
+        let q = self.list.filter.to_lowercase();
         d.worktrees
             .iter()
             .filter(|w| {
@@ -337,7 +341,8 @@ impl App {
     /// Selection indexes run over the clones, then the worktrees.
     pub fn selected_worktree(&self) -> Option<&OtherWorktree> {
         let n = self.visible().len();
-        self.selected
+        self.list
+            .selected
             .checked_sub(n)
             .and_then(|i| self.visible_worktrees().get(i).copied())
     }
@@ -387,13 +392,15 @@ impl App {
         };
         (!d.clones.is_empty() || !d.worktrees.is_empty())
             && self
+                .poll
                 .prs_checked
                 .get(&d.root)
                 .is_none_or(|t| self.now_ms.saturating_sub(*t) >= PR_CHECK_MS)
     }
 
     pub fn needs_upgrade_check(&self) -> bool {
-        self.upgrade_checked_ms
+        self.poll
+            .upgrade_checked_ms
             .is_none_or(|t| self.now_ms.saturating_sub(t) >= UPGRADE_CHECK_MS)
     }
 
@@ -432,14 +439,15 @@ impl App {
             .is_some_and(|d| d.clones.iter().any(|c| c.status_pending));
         let every = if pending {
             PENDING_RELOAD_MS
-        } else if self.watching {
+        } else if self.poll.watching {
             RELOAD_MS
         } else {
             RELOAD_UNWATCHED_MS
         };
-        !self.loading
+        !self.poll.loading
             && self.repo().is_some()
             && self
+                .poll
                 .loaded_ms
                 .is_none_or(|t| self.now_ms.saturating_sub(t) >= every)
     }
@@ -452,10 +460,11 @@ impl App {
             Some(Modal::Procs(_)) => PROCS_OPEN_MS,
             Some(_) => return false,
         };
-        self.focused
-            && !self.procs_loading
+        self.poll.focused
+            && !self.poll.procs_loading
             && self.current().is_some_and(|d| d.clones.iter().any(|c| c.mounted))
             && self
+                .poll
                 .procs_ms
                 .is_none_or(|t| self.now_ms.saturating_sub(t) >= every)
     }
@@ -467,10 +476,11 @@ impl App {
             Some(Modal::Sessions(_)) => SESSIONS_OPEN_MS,
             Some(_) => return false,
         };
-        self.focused
-            && !self.sessions_loading
+        self.poll.focused
+            && !self.poll.sessions_loading
             && self.current().is_some_and(|d| !d.clones.is_empty())
             && self
+                .poll
                 .sessions_ms
                 .is_none_or(|t| self.now_ms.saturating_sub(t) >= every)
     }
@@ -522,8 +532,8 @@ impl App {
     fn advance(&mut self) -> bool {
         let now = self.now_ms;
         self.toasts.retain(|t| now.saturating_sub(t.born_ms) < t.ttl_ms());
-        let mut moving = self.list_scroll.tick();
-        moving |= self.wt_scroll.tick();
+        let mut moving = self.list.scroll.tick();
+        moving |= self.list.wt_scroll.tick();
         for j in &mut self.jobs {
             moving |= j.scroll.tick();
         }
@@ -547,22 +557,22 @@ impl App {
     fn waiting(&self) -> bool {
         !self.toasts.is_empty()
             || self.running().next().is_some()
-            || self.loading
+            || self.poll.loading
             || self.tip_pending()
             || matches!(&self.modal, Some(Modal::Diff(v)) if v.busy())
     }
 
     /// A tooltip may be about to show: keep redrawing so it appears on time.
     fn tip_pending(&self) -> bool {
-        self.hover.is_some()
-            && !self.tip_hidden
-            && self.now_ms.saturating_sub(self.hover_ms) <= crate::tooltip::DELAY_MS
+        self.mouse.hover.is_some()
+            && !self.mouse.tip_hidden
+            && self.now_ms.saturating_sub(self.mouse.hover_ms) <= crate::tooltip::DELAY_MS
     }
 
     /// Jumps every animation to its end (tests, and after a resize).
     pub fn settle(&mut self) {
-        self.list_scroll.snap();
-        self.wt_scroll.snap();
+        self.list.scroll.snap();
+        self.list.wt_scroll.snap();
         for j in &mut self.jobs {
             j.scroll.snap();
         }
@@ -578,10 +588,10 @@ impl App {
     pub fn end_frame(&mut self, mut drawn: crate::ui::Drawn) {
         let s = std::mem::take(&mut drawn.scrolled);
         if let Some(x) = s.list {
-            self.list_scroll = x;
+            self.list.scroll = x;
         }
         if let Some(x) = s.worktrees {
-            self.wt_scroll = x;
+            self.list.wt_scroll = x;
         }
         if let Some((id, x)) = s.job
             && let Some(j) = self.job_mut(id)
@@ -597,557 +607,16 @@ impl App {
         self.drawn = drawn;
     }
 
-    // ---- jobs ----------------------------------------------------------
-
-    pub fn spawn(&mut self, task: Task, after: After) -> Vec<Effect> {
-        let Some(repo) = self.repo().cloned() else {
-            if matches!(
-                task,
-                Task::Doctor
-                    | Task::Service { .. }
-                    | Task::Agents { .. }
-                    | Task::ShellInstall
-                    | Task::Upgrade
-            ) {
-                return self.spawn_at(None, String::new(), task, after);
-            }
-            self.toast(ToastKind::Err, "no repository");
-            return vec![];
-        };
-        self.spawn_at(Some(repo.root), repo.name, task, after)
-    }
-
-    pub(crate) fn spawn_at(
-        &mut self,
-        root: Option<PathBuf>,
-        repo_name: String,
-        task: Task,
-        after: After,
-    ) -> Vec<Effect> {
-        let id = self.next_id;
-        self.next_id += 1;
-        let job = Job {
-            id,
-            task,
-            after,
-            repo: root.clone().unwrap_or_default(),
-            repo_name,
-            started_ms: self.now_ms,
-            ended_ms: None,
-            steps: vec![],
-            log: vec![],
-            log_dropped: 0,
-            result: None,
-            path: None,
-            scroll: Smooth::default(),
-            follow: true,
-        };
-        if job.has_progress() && !matches!(self.modal, Some(Modal::Remove(_))) {
-            self.modal = Some(Modal::Job(id));
-        }
-        self.jobs.push(job);
-        // Keep finished history bounded.
-        while self.jobs.len() > 30 {
-            match self.jobs.iter().position(|j| !j.running()) {
-                Some(i) => {
-                    self.jobs.remove(i);
-                }
-                None => break,
-            }
-        }
-        vec![Effect::Spawn { id, root }]
-    }
-
-    fn on_event(&mut self, id: u64, ev: Event) {
-        let now = self.now_ms;
-        let Some(job) = self.job_mut(id) else { return };
-        let mut toast = None;
-        match ev {
-            Event::Start { step } => job.steps.push(StepRow {
-                name: step,
-                state: StepState::Running { since_ms: now },
-            }),
-            Event::Done { step, took } => {
-                let ms = took.as_secs_f64() * 1000.0;
-                match job
-                    .steps
-                    .iter_mut()
-                    .rev()
-                    .find(|s| s.name == step && matches!(s.state, StepState::Running { .. }))
-                {
-                    Some(s) => s.state = StepState::Done { ms },
-                    None => job.steps.push(StepRow {
-                        name: step,
-                        state: StepState::Done { ms },
-                    }),
-                }
-            }
-            Event::Skip { step, reason } => job.steps.push(StepRow {
-                name: step,
-                state: StepState::Skipped { reason },
-            }),
-            Event::Output { step, line } => job.push_log(LogLine {
-                step: Some(step),
-                text: fmt::clean_line(&line),
-                kind: LogKind::Out,
-            }),
-            Event::Info { message } => job.push_log(LogLine {
-                step: None,
-                text: fmt::clean_line(&message),
-                kind: LogKind::Info,
-            }),
-            Event::Warn { message } => {
-                for s in job.steps.iter_mut() {
-                    if matches!(s.state, StepState::Running { .. })
-                        && message.starts_with(&format!("{} failed", s.name))
-                    {
-                        s.state = StepState::Failed;
-                    }
-                }
-                for l in message.lines() {
-                    job.push_log(LogLine {
-                        step: None,
-                        text: fmt::clean_line(l),
-                        kind: LogKind::Warn,
-                    });
-                }
-                if !job.has_progress() {
-                    toast = Some(message.lines().next().unwrap_or("").to_string());
-                }
-            }
-        }
-        if let Some(t) = toast {
-            self.toast(ToastKind::Warn, t);
-        }
-    }
-
-    fn on_done(&mut self, id: u64, res: Result<Outcome, TaskError>) -> Vec<Effect> {
-        let now = self.now_ms;
-        let Some(job) = self.job_mut(id) else {
-            return vec![];
-        };
-        job.ended_ms = Some(now);
-        let failed = res.is_err();
-        for s in &mut job.steps {
-            if let StepState::Running { since_ms } = s.state {
-                s.state = if failed {
-                    StepState::Failed
-                } else {
-                    StepState::Done {
-                        ms: now.saturating_sub(since_ms) as f64,
-                    }
-                };
-            }
-        }
-        let elapsed = fmt::secs(job.elapsed_ms(now) as f64);
-        let after = job.after;
-        let repo = job.repo.clone();
-        let task = job.task.clone();
-        let mut effects = vec![];
-        let mut toasts: Vec<(ToastKind, String)> = vec![];
-        let summary: Result<String, String> = match res {
-            Err(e) => {
-                for l in e.message.lines() {
-                    job.push_log(LogLine {
-                        step: None,
-                        text: fmt::clean_line(l),
-                        kind: LogKind::Warn,
-                    });
-                }
-                let first = e.message.lines().next().unwrap_or("failed").to_string();
-                match &task {
-                    Task::Gc { .. } => {
-                        if let Some(Modal::Gc(g)) = &mut self.modal {
-                            g.running = false;
-                            g.error = Some(first.clone());
-                        }
-                    }
-                    Task::Doctor => {
-                        if let Some(Modal::Doctor(d)) = &mut self.modal {
-                            d.error = Some(first.clone());
-                        }
-                    }
-                    _ => {}
-                }
-                // A rewind refused because the clone is in use: say who, offer force.
-                let busy = match &task {
-                    Task::Rewind {
-                        name,
-                        id,
-                        force: false,
-                    } => match &e.refusal {
-                        Some(r @ clove_core::Refusal::Busy { .. }) => {
-                            Some((name.clone(), id.clone(), r.users()))
-                        }
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                match busy {
-                    Some((name, id, who)) if self.modal.is_none() => {
-                        self.modal = Some(Modal::Rewind(RewindView {
-                            name,
-                            list: None,
-                            cursor: 0,
-                            busy: Some((id, who)),
-                            focus_cancel: false,
-                        }));
-                    }
-                    _ => toasts.push((ToastKind::Err, format!("{}: {first}", job_title(&task)))),
-                }
-                Err(first)
-            }
-            Ok(Outcome::Golden(m)) => {
-                let s = format!(
-                    "golden gen {} at {} in {elapsed}",
-                    m.generation,
-                    fmt::short_commit(&m.commit)
-                );
-                toasts.push((ToastKind::Ok, s.clone()));
-                if m.dirty {
-                    toasts.push((
-                        ToastKind::Warn,
-                        "warm steps modified tracked files; clones will start dirty".into(),
-                    ));
-                }
-                Ok(s)
-            }
-            Ok(Outcome::Clone(info)) => {
-                job.path = Some(info.path.clone());
-                // The core's own timing: the TUI clock can miss a clone faster than a tick.
-                let s = format!("{} ready in {}", info.name, fmt::secs(info.total_ms));
-                toasts.push((ToastKind::Ok, s.clone()));
-                if !info.failed_steps.is_empty() {
-                    toasts.push((
-                        ToastKind::Warn,
-                        format!("setup failed: {} (clone is usable)", info.failed_steps.join(", ")),
-                    ));
-                }
-                self.pending_select = Some(info.name.clone());
-                Ok(s)
-            }
-            Ok(Outcome::RemovedWhenFree(users)) => {
-                let s = format!(
-                    "{} is in use by {}: removing it as soon as {} exit",
-                    job.subject(),
-                    users.join(", "),
-                    if users.len() == 1 { "it" } else { "they" }
-                );
-                toasts.push((ToastKind::Info, s.clone()));
-                Ok(s)
-            }
-            Ok(Outcome::Renamed(d)) => {
-                let mut s = format!("renamed {} to {}", d.from, d.clone.name);
-                if d.branch_renamed
-                    && let (Some(old), Some(new)) = (&d.old_branch, &d.clone.branch)
-                {
-                    s.push_str(&format!(" · branch {old} → {new}"));
-                }
-                toasts.push((ToastKind::Ok, s.clone()));
-                if let Some(note) = &d.branch_note {
-                    toasts.push((ToastKind::Info, note.clone()));
-                }
-                self.pending_select = Some(d.clone.name.clone());
-                Ok(s)
-            }
-            Ok(Outcome::Stopped(st)) => {
-                let n = st.stopped.len();
-                let mut s = format!("stopped {n} process{}", if n == 1 { "" } else { "es" });
-                if !st.removed.is_empty() {
-                    s.push_str(&format!("; removed {}", st.removed.join(", ")));
-                }
-                toasts.push((if n > 0 { ToastKind::Ok } else { ToastKind::Info }, s.clone()));
-                if !st.running.is_empty() {
-                    toasts.push((
-                        ToastKind::Warn,
-                        format!(
-                            "{} still running: x on it, then k forces",
-                            st.running
-                                .iter()
-                                .map(|p| format!("pid {p}"))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
-                    ));
-                }
-                for r in &st.refused {
-                    toasts.push((ToastKind::Info, format!("kept pid {}: {}", r.pid, r.reason)));
-                }
-                self.procs_ms = None;
-                Ok(s)
-            }
-            Ok(Outcome::Removed) => {
-                let s = match job.forks().len() {
-                    0 => format!("removed {}", job.subject()),
-                    1 => format!("removed {} and its fork", job.subject()),
-                    n => format!("removed {} and its {n} forks", job.subject()),
-                };
-                toasts.push((ToastKind::Ok, s.clone()));
-                Ok(s)
-            }
-            Ok(Outcome::Checkpointed(cp)) => {
-                let s = format!(
-                    "checkpoint {} of {} in {}",
-                    cp.meta.id,
-                    cp.meta.clone,
-                    fmt::secs(cp.meta.took_ms)
-                );
-                toasts.push((ToastKind::Ok, s.clone()));
-                Ok(s)
-            }
-            Ok(Outcome::Rewound(rw)) => {
-                let mut s = format!("{} is back at {}", rw.clone, rw.to);
-                if rw.saved.is_some() {
-                    s.push_str("; b, then before-rewind, undoes it");
-                }
-                toasts.push((ToastKind::Ok, s.clone()));
-                Ok(s)
-            }
-            Ok(Outcome::Forked(info)) => {
-                job.path = Some(info.path.clone());
-                let from = job.target().unwrap_or("").to_string();
-                let s = format!("forked {from} as {} in {}", info.name, fmt::secs(info.total_ms));
-                toasts.push((ToastKind::Ok, s.clone()));
-                self.pending_select = Some(info.name.clone());
-                // Unfold the lineage the fork lands in, so it shows.
-                let mut up: Vec<String> = vec![from.clone()];
-                if let Some(d) = self.data.get(&repo) {
-                    let f = lineage::Forest::new(&d.clones);
-                    let mut p = f.parent(&from);
-                    while let Some(n) = p {
-                        if up.iter().any(|u| u == n) {
-                            break;
-                        }
-                        up.push(n.to_string());
-                        p = f.parent(n);
-                    }
-                }
-                let folds = self.folds.entry(repo.clone()).or_default();
-                for n in &up {
-                    folds.set(n, true);
-                }
-                Ok(s)
-            }
-            Ok(Outcome::Mounted(p)) => {
-                let name = job.target().unwrap_or("").to_string();
-                match after {
-                    After::Cd => self.exit = Some(Exit::Cd(p)),
-                    After::Open => effects.push(Effect::OpenEditor(p)),
-                    After::Nothing => toasts.push((ToastKind::Ok, format!("mounted {name}"))),
-                }
-                Ok(format!("mounted {name}"))
-            }
-            Ok(Outcome::Updated(u)) => {
-                use clove_core::update::Update;
-                let name = job.target().unwrap_or("").to_string();
-                let (kind, s) = match u {
-                    None => (
-                        ToastKind::Ok,
-                        format!("{name}: back where it was before the update"),
-                    ),
-                    Some(Update::UpToDate { base }) => {
-                        (ToastKind::Info, format!("{name} is up to date with {base}"))
-                    }
-                    Some(Update::Updated {
-                        base,
-                        commits,
-                        hint,
-                        failed_steps,
-                        ..
-                    }) => {
-                        let mut s = format!("{name} is on {base}");
-                        if let Some(n) = commits {
-                            s.push_str(&format!(" ({n} new commit{})", if n == 1 { "" } else { "s" }));
-                        }
-                        if !failed_steps.is_empty() {
-                            s.push_str(&format!("; setup failed: {}", failed_steps.join(", ")));
-                        }
-                        if let Some(h) = hint {
-                            s.push_str(&format!("; {h}"));
-                        }
-                        let kind = if failed_steps.is_empty() {
-                            ToastKind::Ok
-                        } else {
-                            ToastKind::Warn
-                        };
-                        (kind, s)
-                    }
-                    Some(Update::Conflict { strategy, files, .. }) => {
-                        let resolver = self.current().and_then(|d| d.config.update.resolver.clone());
-                        if let (Some(r), Some(root)) = (&resolver, self.current().map(|d| d.root.clone()))
-                            && self.modal.is_none()
-                        {
-                            self.modal = Some(Modal::ResolveOffer(ResolveOffer {
-                                root,
-                                name: name.clone(),
-                                strategy,
-                                files: files.clone(),
-                                who: clove_core::update::resolver_name(r),
-                                focus_no: false,
-                            }));
-                        }
-                        let who = resolver
-                            .map(|r| format!("R resolves with {}, ", clove_core::update::resolver_name(&r)))
-                            .unwrap_or_default();
-                        let files = match files.len() {
-                            1 => files[0].rsplit('/').next().unwrap_or(&files[0]).to_string(),
-                            n => format!("{n} files"),
-                        };
-                        (
-                            ToastKind::Warn,
-                            format!(
-                                "{name}: {} stopped on conflicts ({files}). {who}or fix them, then U continues, X aborts",
-                                strategy.word(),
-                            ),
-                        )
-                    }
-                };
-                toasts.push((kind, s.clone()));
-                Ok(s)
-            }
-            Ok(Outcome::Unmounted) => {
-                let s = format!("unmounted {}", job.target().unwrap_or(""));
-                toasts.push((ToastKind::Ok, s.clone()));
-                Ok(s)
-            }
-            Ok(Outcome::Gc(cleanup)) => {
-                let apply = matches!(task, Task::Gc { apply: true });
-                if apply {
-                    let wt = cleanup.removed_worktrees.len();
-                    let n = cleanup.removed.len() + wt + cleanup.leftovers.len();
-                    toasts.push((
-                        ToastKind::Ok,
-                        match (cleanup.removed.len(), wt, cleanup.leftovers.len()) {
-                            (0, 0, 0) => "nothing to clean".to_string(),
-                            (c, 0, 0) => format!("removed {c} merged clone{}", if c == 1 { "" } else { "s" }),
-                            (0, w, 0) => {
-                                format!("removed {w} merged worktree{}", if w == 1 { "" } else { "s" })
-                            }
-                            _ => format!("cleaned {n} item{}", if n == 1 { "" } else { "s" }),
-                        },
-                    ));
-                }
-                if let Some(Modal::Gc(g)) = &mut self.modal {
-                    g.running = false;
-                    g.applied = apply;
-                    g.result = Some(cleanup);
-                }
-                Ok(String::new())
-            }
-            Ok(Outcome::ShellInstalled(path, changed)) => {
-                let s = if changed {
-                    format!("added to {}; open a new terminal to use it", fmt::tilde(&path))
-                } else {
-                    format!("already in {}; open a new terminal to use it", fmt::tilde(&path))
-                };
-                toasts.push((ToastKind::Ok, s.clone()));
-                Ok(s)
-            }
-            Ok(Outcome::Service(on)) => {
-                self.service = Some(on);
-                let s = if on {
-                    "service installed: refreshes on fetch, remounts at login"
-                } else {
-                    "service removed"
-                };
-                toasts.push((ToastKind::Ok, s.to_string()));
-                Ok(s.to_string())
-            }
-            Ok(Outcome::Agents {
-                state,
-                install,
-                opencode_skipped,
-                skipped_foreign,
-            }) => {
-                self.agents = state;
-                let (kind, s) = if install && state == Some(clove_core::agents::State::Installed) {
-                    (
-                        ToastKind::Ok,
-                        "coding agents now know clove; restart their sessions to pick it up",
-                    )
-                } else if install {
-                    (ToastKind::Info, "coding agent setup needs attention")
-                } else {
-                    (ToastKind::Ok, "clove taken out of agent instructions")
-                };
-                toasts.push((kind, s.to_string()));
-                if skipped_foreign > 0 {
-                    toasts.push((
-                        ToastKind::Warn,
-                        format!(
-                            "skipped {skipped_foreign} existing file{} not written by clove",
-                            if skipped_foreign == 1 { "" } else { "s" }
-                        ),
-                    ));
-                }
-                if opencode_skipped {
-                    toasts.push((
-                        ToastKind::Warn,
-                        clove_core::agents::OPENCODE_SKIPPED_NOTICE.to_string(),
-                    ));
-                }
-                Ok(s.to_string())
-            }
-            Ok(Outcome::Doctor(checks)) => {
-                if let Some(Modal::Doctor(d)) = &mut self.modal {
-                    d.checks = Some(checks);
-                }
-                Ok(String::new())
-            }
-            Ok(Outcome::Upgraded(u)) => {
-                let s = match u.to {
-                    Some(to) if clove_core::upgrade::newer(&to, &u.from) => {
-                        let s = format!("clove {} → {to}: quit and reopen the TUI to use it", u.from);
-                        self.upgraded_to = Some(to);
-                        s
-                    }
-                    Some(to) => format!("clove {to}: no newer CLI in the tap"),
-                    None => "upgraded".into(),
-                };
-                if let Some(v) = &u.app_pending {
-                    toasts.push((
-                        ToastKind::Warn,
-                        format!(
-                            "the app's v{v} isn't in the tap yet (Apple is notarizing it): update it later"
-                        ),
-                    ));
-                }
-                toasts.push((ToastKind::Ok, s.clone()));
-                Ok(s)
-            }
-        };
-        if let Some(job) = self.job_mut(id) {
-            job.result = Some(summary);
-        }
-        // The open progress view already shows how it went.
-        let watching = matches!(self.modal, Some(Modal::Job(j)) if j == id);
-        for (k, t) in toasts {
-            if !(watching && k == ToastKind::Ok) {
-                self.toast(k, t);
-            }
-        }
-        if self.repo().is_some_and(|r| r.root == repo)
-            && !matches!(
-                task,
-                Task::Doctor
-                    | Task::Service { .. }
-                    | Task::Agents { .. }
-                    | Task::ShellInstall
-                    | Task::Upgrade
-            )
-        {
-            effects.push(Effect::Load);
-        }
-        effects
-    }
-
     pub fn on_msg(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
-            Msg::Diff { root, name, result } => {
-                self.on_diff(root, name, result);
-                vec![]
+            Msg::Done(id, res) => {
+                let fx = self.on_done(id, res);
+                if self.quitting && self.running().next().is_none() {
+                    self.exit = Some(Exit::Quit);
+                }
+                return fx;
             }
-            Msg::DiffHighlighted => vec![],
+            Msg::Event(id, ev) => self.on_event(id, ev),
             Msg::Loaded {
                 root,
                 data,
@@ -1155,109 +624,83 @@ impl App {
                 service,
                 agents,
             } => {
-                self.loading = false;
                 self.service = Some(service);
                 self.agents = agents;
-                // A load for a repo we switched away from: reload the current one now.
-                let current = self.repo().is_some_and(|r| r.root == root);
-                self.loaded_ms = (current && !self.reload_queued).then_some(self.now_ms);
-                self.reload_queued = false;
-                self.merge_repos(repos);
-                match data {
-                    Ok(d) => {
-                        self.errors.remove(&root);
-                        self.apply_data(*d);
-                    }
-                    Err(e) => {
-                        self.errors.insert(root, e);
-                    }
-                }
-                vec![]
-            }
-            Msg::FsChanged => {
-                if self.loading {
-                    self.reload_queued = true;
-                } else {
-                    self.loaded_ms = None;
-                }
-                vec![]
+                self.on_loaded(root, data, repos);
             }
             Msg::Preview(d) => {
                 if !self.data.contains_key(&d.root) {
                     self.apply_data(*d);
                 }
-                vec![]
             }
-            Msg::PrsChecked => {
-                self.loaded_ms = None;
-                vec![]
-            }
-            Msg::Upgrade { status, forced } => {
-                if forced {
-                    match (&status.error, &status.latest) {
-                        (Some(e), _) => {
-                            self.toast(ToastKind::Err, format!("couldn't check for a new clove: {e}"))
-                        }
-                        (None, Some(l)) if status.available => self.toast(
-                            ToastKind::Info,
-                            format!("clove {} is available: K upgrades", l.version),
-                        ),
-                        _ => self.toast(ToastKind::Ok, format!("clove {} is up to date", status.current)),
-                    }
+            Msg::FsChanged => {
+                if self.poll.loading {
+                    self.poll.reload_queued = true;
+                } else {
+                    self.poll.loaded_ms = None;
                 }
-                self.upgrade = Some(status);
-                vec![]
             }
+            Msg::PrsChecked => self.poll.loaded_ms = None,
+            Msg::Upgrade { status, forced } => self.on_upgrade_status(status, forced),
             Msg::Refs {
                 root,
                 refs,
                 candidates,
             } => {
-                self.refs_root = Some(root);
-                self.refs = refs;
-                self.candidates = candidates;
+                self.branches.root = Some(root);
+                self.branches.refs = refs;
+                self.branches.candidates = candidates;
                 self.refs_changed_for_fork();
-                vec![]
             }
-            Msg::Procs { root, result } => {
-                self.on_procs(root, result);
-                vec![]
+            Msg::Procs { root, result } => self.on_procs(root, result),
+            Msg::Sessions { root, result } => self.on_sessions(root, result),
+            Msg::Checkpoints { root, name, result } => self.on_checkpoints(root, name, result),
+            Msg::Diff { root, name, result } => self.on_diff(root, name, result),
+            Msg::DiffHighlighted => {}
+            Msg::ReposFound(found) => self.on_repos_found(found),
+            Msg::InitPreview { path, result } => self.on_init_preview(path, result),
+        }
+        vec![]
+    }
+
+    fn on_loaded(&mut self, root: PathBuf, data: Result<Box<RepoData>, String>, repos: Vec<RepoTab>) {
+        self.poll.loading = false;
+        // A load for a repo we switched away from: reload the current one now.
+        let current = self.repo().is_some_and(|r| r.root == root);
+        self.poll.loaded_ms = (current && !self.poll.reload_queued).then_some(self.now_ms);
+        self.poll.reload_queued = false;
+        self.merge_repos(repos);
+        match data {
+            Ok(d) => {
+                self.errors.remove(&root);
+                self.apply_data(*d);
             }
-            Msg::Sessions { root, result } => {
-                self.on_sessions(root, result);
-                vec![]
-            }
-            Msg::Checkpoints { root, name, result } => {
-                self.on_checkpoints(root, name, result);
-                vec![]
-            }
-            Msg::Event(id, ev) => {
-                self.on_event(id, ev);
-                vec![]
-            }
-            Msg::Done(id, res) => {
-                let fx = self.on_done(id, res);
-                if self.quitting && self.running().next().is_none() {
-                    self.exit = Some(Exit::Quit);
-                }
-                fx
-            }
-            Msg::ReposFound(found) => {
-                self.on_repos_found(found);
-                vec![]
-            }
-            Msg::InitPreview { path, result } => {
-                self.on_init_preview(path, result);
-                vec![]
+            Err(e) => {
+                self.errors.insert(root, e);
             }
         }
+    }
+
+    /// The latest release; said out loud when asked for (`K`).
+    fn on_upgrade_status(&mut self, status: Box<clove_core::upgrade::Status>, forced: bool) {
+        if forced {
+            match (&status.error, &status.latest) {
+                (Some(e), _) => self.toast(ToastKind::Err, format!("couldn't check for a new clove: {e}")),
+                (None, Some(l)) if status.available => self.toast(
+                    ToastKind::Info,
+                    format!("clove {} is available: K upgrades", l.version),
+                ),
+                _ => self.toast(ToastKind::Ok, format!("clove {} is up to date", status.current)),
+            }
+        }
+        self.upgrade = Some(status);
     }
 
     /// Stores freshly loaded data, keeping the selection on the same clone.
     pub fn apply_data(&mut self, d: RepoData) {
         let is_current = self.repo().is_some_and(|r| r.root == d.root);
         if is_current {
-            self.watch = Some(d.watch.clone());
+            self.poll.watch = Some(d.watch.clone());
         }
         let keep = self.selected_clone().map(|c| c.name.clone());
         let keep_wt = self.selected_worktree().map(|w| w.path.clone());
@@ -1281,27 +724,27 @@ impl App {
         if !is_current {
             return;
         }
-        let want = self.pending_select.take().or(keep);
+        let want = self.list.pending_select.take().or(keep);
         let vis = self.visible();
         if let Some(w) = want
             && let Some(i) = vis.iter().position(|c| c.name == w)
         {
-            self.selected = i;
+            self.list.selected = i;
         } else if let Some(p) = keep_wt
             && let Some(i) = self.visible_worktrees().iter().position(|w| w.path == p)
         {
-            self.selected = vis.len() + i;
+            self.list.selected = vis.len() + i;
         }
         let n = self.rows();
-        self.selected = self.selected.min(n.saturating_sub(1));
+        self.list.selected = self.list.selected.min(n.saturating_sub(1));
         // Marks on rows that went away go too.
         if let Some(d) = self.current() {
             let live = |m: &Mark| match m {
                 Mark::Clone(n) => d.clones.iter().any(|c| &c.name == n),
                 Mark::Worktree(p) => d.worktrees.iter().any(|w| &w.path == p),
             };
-            let marks: Vec<Mark> = self.marks.iter().filter(|m| live(m)).cloned().collect();
-            self.marks = marks;
+            let marks: Vec<Mark> = self.list.marks.iter().filter(|m| live(m)).cloned().collect();
+            self.list.marks = marks;
         }
     }
 
@@ -1324,15 +767,15 @@ impl App {
 
     pub fn on_input(&mut self, ev: TermEvent) -> Vec<Effect> {
         if matches!(ev, TermEvent::Key(_) | TermEvent::Paste(_)) {
-            self.tip_hidden = true;
+            self.mouse.tip_hidden = true;
         }
         match ev {
             TermEvent::FocusGained => {
-                self.focused = true;
+                self.poll.focused = true;
                 vec![]
             }
             TermEvent::FocusLost => {
-                self.focused = false;
+                self.poll.focused = false;
                 vec![]
             }
             TermEvent::Key(k) if k.kind != KeyEventKind::Release => self.on_key(k),
@@ -1342,9 +785,9 @@ impl App {
                     self.new_paste(&s);
                 } else if let Some(Modal::AddRepo(_)) = &self.modal {
                     self.add_repo_paste(&s);
-                } else if self.filtering {
-                    self.filter.extend(s.chars().filter(|c| !c.is_control()));
-                    self.selected = 0;
+                } else if self.list.filtering {
+                    self.list.filter.extend(s.chars().filter(|c| !c.is_control()));
+                    self.list.selected = 0;
                 }
                 vec![]
             }
@@ -1360,7 +803,7 @@ impl App {
         if self.modal.is_some() {
             return self.on_modal_key(k);
         }
-        if self.filtering {
+        if self.list.filtering {
             return self.on_filter_key(k);
         }
         self.on_main_key(k)
@@ -1419,7 +862,7 @@ impl App {
     fn on_mouse(&mut self, m: MouseEvent) -> Vec<Effect> {
         let pos = Position::new(m.column, m.row);
         if !matches!(m.kind, MouseEventKind::Moved | MouseEventKind::Drag(_)) {
-            self.tip_hidden = true;
+            self.mouse.tip_hidden = true;
         }
         let hit = self
             .drawn
@@ -1470,12 +913,13 @@ impl App {
                 Some(Hit::Repo(i)) if self.modal.is_none() => self.switch_repo(i),
                 Some(Hit::Row(i)) if self.modal.is_none() => {
                     let double = self
+                        .mouse
                         .last_click
                         .is_some_and(|(t, r)| r == i && self.now_ms.saturating_sub(t) < DOUBLE_CLICK_MS);
-                    self.selected = i;
-                    self.last_click = Some((self.now_ms, i));
+                    self.list.selected = i;
+                    self.mouse.last_click = Some((self.now_ms, i));
                     if double {
-                        self.last_click = None;
+                        self.mouse.last_click = None;
                         return self.cd_selected();
                     }
                     vec![]
@@ -1515,66 +959,42 @@ impl App {
                 Some(Hit::Divider(id, pane)) => {
                     match self.panes.get_mut(id).press(pane, pos, self.now_ms) {
                         crate::split::Press::Reset => return vec![Effect::SaveLayout],
-                        crate::split::Press::Drag => self.dragging = Some(id),
+                        crate::split::Press::Drag => self.mouse.dragging = Some(id),
                     }
                     vec![]
                 }
                 _ => vec![],
             },
-            MouseEventKind::Drag(MouseButton::Left) if self.dragging.is_some() => {
-                self.hover = Some(pos);
-                if let Some(id) = self.dragging {
+            MouseEventKind::Drag(MouseButton::Left) if self.mouse.dragging.is_some() => {
+                self.mouse.hover = Some(pos);
+                if let Some(id) = self.mouse.dragging {
                     self.panes.get_mut(id).drag_to(pos);
                 }
                 vec![]
             }
-            MouseEventKind::Up(MouseButton::Left) if self.dragging.is_some() => {
-                self.hover = Some(pos);
-                match self.dragging.take() {
+            MouseEventKind::Up(MouseButton::Left) if self.mouse.dragging.is_some() => {
+                self.mouse.hover = Some(pos);
+                match self.mouse.dragging.take() {
                     Some(id) if self.panes.get_mut(id).release() => vec![Effect::SaveLayout],
                     _ => vec![],
                 }
             }
             MouseEventKind::Moved | MouseEventKind::Drag(_) => {
                 // Moving within what a showing or pending tooltip is about keeps it.
-                let same_tip = !self.tip_hidden
+                let same_tip = !self.mouse.tip_hidden
                     && self
+                        .mouse
                         .hover
                         .and_then(|h| self.drawn.tips.iter().rev().find(|(r, _)| r.contains(h)))
                         .is_some_and(|(r, _)| r.contains(pos));
-                if self.hover != Some(pos) && !same_tip {
-                    self.hover_ms = self.now_ms;
-                    self.tip_hidden = false;
+                if self.mouse.hover != Some(pos) && !same_tip {
+                    self.mouse.hover_ms = self.now_ms;
+                    self.mouse.tip_hidden = false;
                 }
-                self.hover = Some(pos);
+                self.mouse.hover = Some(pos);
                 vec![]
             }
             _ => vec![],
         }
-    }
-}
-
-fn job_title(t: &Task) -> String {
-    match t {
-        Task::Init => "init".into(),
-        Task::Refresh => "refresh".into(),
-        Task::New(_) => "new".into(),
-        Task::Remove { name, .. } | Task::RemoveTree { name, .. } => format!("remove {name}"),
-        Task::Checkpoint { name } => format!("checkpoint {name}"),
-        Task::Rewind { name, .. } => format!("rewind {name}"),
-        Task::Fork { from, .. } => format!("fork {from}"),
-        Task::Rename { name, .. } => format!("rename {name}"),
-        Task::StopProcs { name, .. } => format!("stop processes in {name}"),
-        Task::RemoveWorktree { name, .. } => format!("remove worktree {name}"),
-        Task::Adopt { name, .. } => format!("adopt {name}"),
-        Task::Mount { name } => format!("mount {name}"),
-        Task::Unmount { name } => format!("unmount {name}"),
-        Task::Gc { .. } => "gc".into(),
-        Task::Doctor => "doctor".into(),
-        Task::Service { .. } => "service".into(),
-        Task::Agents { .. } => "agents".into(),
-        Task::Update { name, .. } => format!("update {name}"),
-        Task::ShellInstall => "shell integration".into(),
-        Task::Upgrade => "upgrade".into(),
     }
 }

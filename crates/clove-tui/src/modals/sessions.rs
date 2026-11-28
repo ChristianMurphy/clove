@@ -35,7 +35,7 @@ impl App {
             name: c.name,
             cursor: 0,
         }));
-        self.sessions_ms = None;
+        self.poll.sessions_ms = None;
     }
 
     pub(crate) fn sessions_key(&mut self, mut v: SessionsView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
@@ -48,7 +48,7 @@ impl App {
             }
             Some(SessionsKey::Top) => v.cursor = 0,
             Some(SessionsKey::Bottom) => v.cursor = n.saturating_sub(1),
-            Some(SessionsKey::Relink) => self.sessions_ms = None,
+            Some(SessionsKey::Relink) => self.poll.sessions_ms = None,
             Some(SessionsKey::Join) => {
                 if let Some(l) = list.get(v.cursor) {
                     let s = &l.session;
@@ -74,9 +74,9 @@ impl App {
     }
 
     pub(crate) fn on_sessions(&mut self, root: PathBuf, result: Result<clove_core::sessions::Links, String>) {
-        self.sessions_loading = false;
+        self.poll.sessions_loading = false;
         if self.repo().is_some_and(|r| r.root == root) {
-            self.sessions_ms = Some(self.now_ms);
+            self.poll.sessions_ms = Some(self.now_ms);
         }
         match result {
             Ok(l) => {

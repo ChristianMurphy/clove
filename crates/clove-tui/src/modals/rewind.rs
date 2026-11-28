@@ -3,6 +3,7 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, width};
+use crate::jobs::Finish;
 use crate::keys::{ASK, Ask, Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
@@ -121,6 +122,41 @@ impl App {
             v.list = Some(result);
         }
     }
+
+    /// A rewind refused because the clone is in use: say who, offer force.
+    /// False when the failure is another one, or another modal is open.
+    pub(crate) fn rewind_refused(&mut self, task: &Task, e: &TaskError) -> bool {
+        let Task::Rewind {
+            name,
+            id,
+            force: false,
+        } = task
+        else {
+            return false;
+        };
+        let Some(r @ clove_core::Refusal::Busy { .. }) = &e.refusal else {
+            return false;
+        };
+        if self.modal.is_some() {
+            return false;
+        }
+        self.modal = Some(Modal::Rewind(RewindView {
+            name: name.clone(),
+            list: None,
+            cursor: 0,
+            busy: Some((id.clone(), r.users())),
+            focus_cancel: false,
+        }));
+        true
+    }
+}
+
+pub fn rewound(rw: clove_core::Rewound, fin: &mut Finish) -> String {
+    let mut s = format!("{} is back at {}", rw.clone, rw.to);
+    if rw.saved.is_some() {
+        s.push_str("; b, then before-rewind, undoes it");
+    }
+    fin.ok(s)
 }
 
 // ---- background work ---------------------------------------------------

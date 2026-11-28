@@ -2,6 +2,7 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, width};
+use crate::jobs::Finish;
 use crate::keys::{Ask, Binding, Hint, Key::Any, Key::Ctrl, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
@@ -49,7 +50,7 @@ impl App {
             focus_cancel: false,
         }));
         // Fresh as it opens.
-        self.procs_ms = None;
+        self.poll.procs_ms = None;
         vec![]
     }
 
@@ -95,7 +96,7 @@ impl App {
             Some(ProcsKey::Move(d)) => v.cursor = v.cursor.saturating_add_signed(d).min(n.saturating_sub(1)),
             Some(ProcsKey::Top) => v.cursor = 0,
             Some(ProcsKey::Bottom) => v.cursor = n.saturating_sub(1),
-            Some(ProcsKey::Rescan) => self.procs_ms = None,
+            Some(ProcsKey::Rescan) => self.poll.procs_ms = None,
             Some(ProcsKey::Stop) => {
                 if let Some(p) = list.get(v.cursor) {
                     match &p.keep {
@@ -113,9 +114,9 @@ impl App {
     }
 
     pub(crate) fn on_procs(&mut self, root: PathBuf, result: Result<Procs, String>) {
-        self.procs_loading = false;
+        self.poll.procs_loading = false;
         if self.repo().is_some_and(|r| r.root == root) {
-            self.procs_ms = Some(self.now_ms);
+            self.poll.procs_ms = Some(self.now_ms);
         }
         match result {
             Ok(p) => {
@@ -140,6 +141,27 @@ impl App {
                 .map_or(0, Vec::len);
             v.cursor = v.cursor.min(n.saturating_sub(1));
         }
+    }
+
+    pub(crate) fn stopped(&mut self, st: clove_core::Stopped, fin: &mut Finish) -> String {
+        let n = st.stopped.len();
+        let mut s = format!("stopped {n} process{}", if n == 1 { "" } else { "es" });
+        if !st.removed.is_empty() {
+            s.push_str(&format!("; removed {}", st.removed.join(", ")));
+        }
+        fin.toast(if n > 0 { ToastKind::Ok } else { ToastKind::Info }, s.clone());
+        if !st.running.is_empty() {
+            let pids: Vec<String> = st.running.iter().map(|p| format!("pid {p}")).collect();
+            fin.toast(
+                ToastKind::Warn,
+                format!("{} still running: x on it, then k forces", pids.join(", ")),
+            );
+        }
+        for r in &st.refused {
+            fin.toast(ToastKind::Info, format!("kept pid {}: {}", r.pid, r.reason));
+        }
+        self.poll.procs_ms = None;
+        s
     }
 }
 

@@ -2,6 +2,7 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, width};
+use crate::jobs::Finish;
 use crate::keys::{Ask, Binding, Hint, Key::Any, bind, find, hint};
 use crate::model::*;
 use crate::theme::*;
@@ -64,6 +65,36 @@ impl App {
             ..Default::default()
         }));
         self.spawn(Task::Gc { apply: false }, After::Nothing)
+    }
+
+    pub(crate) fn cleanup_failed(&mut self, msg: &str) {
+        if let Some(Modal::Gc(g)) = &mut self.modal {
+            g.running = false;
+            g.error = Some(msg.to_string());
+        }
+    }
+
+    /// A scan (or, `applied`, a cleanup) finished: the view shows what it found.
+    pub(crate) fn cleaned(&mut self, applied: bool, cleanup: Cleanup, fin: &mut Finish) -> String {
+        if applied {
+            let wt = cleanup.removed_worktrees.len();
+            let n = cleanup.removed.len() + wt + cleanup.leftovers.len();
+            fin.toast(
+                ToastKind::Ok,
+                match (cleanup.removed.len(), wt, cleanup.leftovers.len()) {
+                    (0, 0, 0) => "nothing to clean".to_string(),
+                    (c, 0, 0) => format!("removed {c} merged clone{}", if c == 1 { "" } else { "s" }),
+                    (0, w, 0) => format!("removed {w} merged worktree{}", if w == 1 { "" } else { "s" }),
+                    _ => format!("cleaned {n} item{}", if n == 1 { "" } else { "s" }),
+                },
+            );
+        }
+        if let Some(Modal::Gc(g)) = &mut self.modal {
+            g.running = false;
+            g.applied = applied;
+            g.result = Some(cleanup);
+        }
+        String::new()
     }
 }
 

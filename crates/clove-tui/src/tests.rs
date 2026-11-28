@@ -203,7 +203,7 @@ fn app_with(golden: bool, clones: Vec<CloneInfo>) -> App {
     let mut app = App::new(repos(), 0);
     app.now_unix = NOW;
     app.now_ms = 10_000;
-    app.loaded_ms = Some(10_000);
+    app.poll.loaded_ms = Some(10_000);
     let n = clones.len();
     app.apply_data(data("/work/app", status(golden, n), clones));
     app
@@ -1044,7 +1044,7 @@ fn enter_cds_or_mounts_first() {
     assert_eq!(app.exit, Some(Exit::Cd("/work/app.clove/feat-login/app".into())));
 
     let mut app = self::app();
-    app.selected = 2; // spike-cache, unmounted
+    app.list.selected = 2; // spike-cache, unmounted
     let fx = key(&mut app, KeyCode::Enter);
     let Some(Effect::Spawn { id, .. }) = fx.first().cloned() else {
         panic!("{fx:?}")
@@ -1093,7 +1093,7 @@ fn mouse_selects_rows_tabs_and_hints() {
         row: y,
         modifiers: KeyModifiers::NONE,
     }));
-    assert_eq!(app.selected, 3);
+    assert_eq!(app.list.selected, 3);
 
     // Footer hints are buttons.
     let (x, y) = find(&s, "? help");
@@ -1210,26 +1210,26 @@ fn reload_cadence() {
     assert!(!app.needs_reload());
     app.now_ms += crate::app::RELOAD_UNWATCHED_MS;
     assert!(app.needs_reload(), "polls fast without a watcher");
-    app.loading = true;
+    app.poll.loading = true;
     assert!(!app.needs_reload());
 }
 
 #[test]
 fn a_watcher_slows_polling_and_changes_reload_at_once() {
     let mut app = app();
-    app.watching = true;
+    app.poll.watching = true;
     app.now_ms += crate::app::RELOAD_UNWATCHED_MS;
     assert!(!app.needs_reload(), "the watcher covers the fast path");
     app.on_msg(Msg::FsChanged);
     assert!(app.needs_reload(), "a change on disk reloads right away");
     app.now_ms = 10_000;
-    app.loaded_ms = Some(10_000);
+    app.poll.loaded_ms = Some(10_000);
     app.now_ms += crate::app::RELOAD_MS;
     assert!(app.needs_reload(), "still polls now and then");
     // A change during a load: that load may predate it, so another follows.
-    app.loading = true;
+    app.poll.loading = true;
     app.on_msg(Msg::FsChanged);
-    assert!(app.reload_queued);
+    assert!(app.poll.reload_queued);
 }
 
 #[test]
@@ -1238,7 +1238,7 @@ fn a_load_hands_its_watch_targets_to_the_runtime() {
     let mut d = data("/work/app", status(true, 0), vec![]);
     d.watch = vec![clove_core::watch::repos_target()];
     app.apply_data(d);
-    assert_eq!(app.watch.as_ref().map(Vec::len), Some(1));
+    assert_eq!(app.poll.watch.as_ref().map(Vec::len), Some(1));
 }
 
 #[test]
@@ -1358,16 +1358,16 @@ fn long_list_scrolls_with_a_scrollbar() {
     key(&mut app, KeyCode::Home);
     let mut term = Terminal::new(TestBackend::new(100, 24)).unwrap();
     term.draw(|f| ui::draw(f, &mut app)).unwrap(); // draw sets the new target
-    let before = app.list_scroll.offset();
+    let before = app.list.scroll.offset();
     app.animate();
-    let after = app.list_scroll.offset();
+    let after = app.list.scroll.offset();
     assert!(after < before && after > 0, "{before} -> {after}");
 }
 
 #[test]
 fn switching_repo_mid_load_reloads_at_once() {
     let mut app = app();
-    app.loading = true;
+    app.poll.loading = true;
     let fx = key(&mut app, KeyCode::Tab);
     assert!(fx.is_empty(), "a load is in flight");
     app.on_msg(Msg::Loaded {
@@ -1379,18 +1379,18 @@ fn switching_repo_mid_load_reloads_at_once() {
     });
     assert!(app.needs_reload(), "mono should load now, not in 3s");
     // Branch suggestions from the old repo are not offered in the new one.
-    app.refs = refs();
-    app.refs_root = Some("/work/app".into());
+    app.branches.refs = refs();
+    app.branches.root = Some("/work/app".into());
     app.apply_data(data("/work/mono", status(true, 0), vec![]));
     key(&mut app, KeyCode::Char('n'));
-    assert!(app.refs.is_empty());
+    assert!(app.branches.refs.is_empty());
 }
 
 #[test]
 fn reload_requested_mid_load_runs_after_it() {
     let mut app = app();
-    app.loading = true;
-    app.reload_queued = true; // what the runtime does with a Load while loading
+    app.poll.loading = true;
+    app.poll.reload_queued = true; // what the runtime does with a Load while loading
     app.on_msg(Msg::Loaded {
         root: "/work/app".into(),
         data: Err("x".into()),
@@ -1760,7 +1760,7 @@ fn drag_resizes_panels_and_clamps() {
     assert_eq!(fx, vec![Effect::SaveLayout]);
     render(&mut app, 160, 30);
     assert_eq!(app.panes.body.laid_size(panes::SIDEBAR), 30);
-    assert!(app.dragging.is_none());
+    assert!(app.mouse.dragging.is_none());
 
     // Way past either end: held at the minimum and at 40% of the width.
     let (x, y) = divider_x(&app, SplitId::Body, panes::SIDEBAR);
@@ -2094,10 +2094,10 @@ fn a_first_load_shows_the_list_before_git_status_lands() {
         c.dirty = None;
     }
     let n = quick.len();
-    app.loading = true;
+    app.poll.loading = true;
     app.on_msg(Msg::Preview(Box::new(data("/work/app", status(true, n), quick))));
     assert_eq!(app.current().map(|d| d.clones.len()), Some(n));
-    assert!(app.loading, "the full load is still running");
+    assert!(app.poll.loading, "the full load is still running");
     // The full answer replaces it; a late preview never overwrites full data.
     let full = clones();
     app.apply_data(data("/work/app", status(true, n), full.clone()));
@@ -2667,7 +2667,7 @@ fn mark_several_and_remove_them_together() {
     // Space marks the selected row; again unmarks it.
     key(&mut app, KeyCode::Char(' '));
     key(&mut app, KeyCode::Char(' '));
-    assert!(app.marks.is_empty());
+    assert!(app.list.marks.is_empty());
     key(&mut app, KeyCode::Char(' '));
     key(&mut app, KeyCode::Down);
     key(&mut app, KeyCode::Down);
@@ -2676,7 +2676,7 @@ fn mark_several_and_remove_them_together() {
     key(&mut app, KeyCode::Up);
     key(&mut app, KeyCode::Up);
     key(&mut app, KeyCode::Char(' '));
-    assert_eq!(app.marks.len(), 3);
+    assert_eq!(app.list.marks.len(), 3);
     let (s, _) = render(&mut app, 120, 30);
     assert!(s.contains("3 marked") && s.contains("d remove marked"), "{s}");
     let row = s.lines().find(|l| l.contains("feat-login")).unwrap();
@@ -2699,7 +2699,7 @@ fn mark_several_and_remove_them_together() {
     // stays without force; marks clear.
     let fx = key(&mut app, KeyCode::Enter);
     assert_eq!(fx.len(), 2, "{fx:?}");
-    assert!(app.marks.is_empty());
+    assert!(app.list.marks.is_empty());
     let tasks: Vec<&Task> = app.jobs.iter().map(|j| &j.task).collect();
     match &tasks[..] {
         [
@@ -2747,7 +2747,7 @@ fn esc_unmarks_and_remove_without_marks_is_unchanged() {
     let mut app = app();
     key(&mut app, KeyCode::Char(' '));
     key(&mut app, KeyCode::Esc);
-    assert!(app.marks.is_empty());
+    assert!(app.list.marks.is_empty());
     assert!(app.exit.is_none() && !app.quitting, "esc only unmarked");
     key(&mut app, KeyCode::Char('d'));
     let Some(Modal::Remove(f)) = &app.modal else {
@@ -2760,9 +2760,9 @@ fn esc_unmarks_and_remove_without_marks_is_unchanged() {
     key(&mut app, KeyCode::Char(' '));
     key(&mut app, KeyCode::Char('d'));
     key(&mut app, KeyCode::Esc);
-    assert_eq!(app.marks.len(), 1);
+    assert_eq!(app.list.marks.len(), 1);
     key(&mut app, KeyCode::Tab);
-    assert!(app.marks.is_empty());
+    assert!(app.list.marks.is_empty());
 }
 
 #[test]
@@ -2910,7 +2910,7 @@ fn a_repo_without_forks_or_checkpoints_renders_as_before() {
     key(&mut app, KeyCode::Down);
     for k in [KeyCode::Left, KeyCode::Right, KeyCode::Char('*')] {
         key(&mut app, k);
-        assert_eq!(app.selected, 1);
+        assert_eq!(app.list.selected, 1);
     }
 }
 
@@ -3409,7 +3409,7 @@ fn p_lists_processes_and_stops_one_after_asking() {
     let fx = key(&mut app, KeyCode::Char('p'));
     assert!(fx.is_empty());
     assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.name == "feat-login"));
-    assert_eq!(app.procs_ms, None);
+    assert_eq!(app.poll.procs_ms, None);
     // The shell running clove is kept: x on it says so instead of asking.
     key(&mut app, KeyCode::Char('x'));
     assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.confirm.is_none()));
@@ -3442,7 +3442,7 @@ fn p_lists_processes_and_stops_one_after_asking() {
     ));
     // Back on the list, which rescans once the stop is done.
     assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.confirm.is_none()));
-    app.procs_ms = Some(app.now_ms);
+    app.poll.procs_ms = Some(app.now_ms);
     app.on_msg(Msg::Done(
         id,
         Ok(Outcome::Stopped(clove_core::Stopped {
@@ -3450,7 +3450,7 @@ fn p_lists_processes_and_stops_one_after_asking() {
             ..Default::default()
         })),
     ));
-    assert_eq!(app.procs_ms, None);
+    assert_eq!(app.poll.procs_ms, None);
     assert!(app.toasts.iter().any(|t| t.text == "stopped 1 process"));
 }
 
@@ -3479,7 +3479,7 @@ fn stop_all_asks_and_k_forces() {
     ));
     // An unmounted clone: nothing to list.
     key(&mut app, KeyCode::Esc);
-    app.selected = 2;
+    app.list.selected = 2;
     key(&mut app, KeyCode::Char('p'));
     assert!(app.modal.is_none());
 }
@@ -3488,11 +3488,11 @@ fn stop_all_asks_and_k_forces() {
 fn scans_only_while_focused_and_faster_with_the_list_open() {
     let mut app = app();
     assert!(app.needs_procs(), "first scan right away");
-    app.procs_ms = Some(app.now_ms);
+    app.poll.procs_ms = Some(app.now_ms);
     app.now_ms += crate::app::PROCS_OPEN_MS;
     assert!(!app.needs_procs(), "main view: every PROCS_MS");
     key(&mut app, KeyCode::Char('p'));
-    app.procs_ms = Some(app.now_ms);
+    app.poll.procs_ms = Some(app.now_ms);
     app.now_ms += crate::app::PROCS_OPEN_MS;
     assert!(app.needs_procs(), "list open: every PROCS_OPEN_MS");
     app.on_input(TermEvent::FocusLost);
@@ -3504,7 +3504,7 @@ fn scans_only_while_focused_and_faster_with_the_list_open() {
     assert!(!app.needs_procs());
     // ctrl-r rescans now.
     app.modal = None;
-    app.procs_ms = Some(app.now_ms);
+    app.poll.procs_ms = Some(app.now_ms);
     app.on_input(TermEvent::Key(KeyEvent::new(
         KeyCode::Char('r'),
         KeyModifiers::CONTROL,
@@ -3617,7 +3617,7 @@ fn j_lists_sessions_and_joins_one() {
     linked(&mut app);
     key(&mut app, KeyCode::Char('J'));
     assert!(matches!(&app.modal, Some(Modal::Sessions(v)) if v.name == "feat-login"));
-    assert_eq!(app.sessions_ms, None, "relinks as it opens");
+    assert_eq!(app.poll.sessions_ms, None, "relinks as it opens");
     // The first one still runs: joining it is refused with where it runs.
     let fx = key(&mut app, KeyCode::Enter);
     assert!(fx.is_empty());
@@ -3641,12 +3641,12 @@ fn j_lists_sessions_and_joins_one() {
 fn sessions_relink_slowly_and_only_while_focused() {
     let mut app = app();
     assert!(app.needs_sessions(), "first link right away");
-    app.sessions_ms = Some(app.now_ms);
+    app.poll.sessions_ms = Some(app.now_ms);
     app.now_ms += crate::app::SESSIONS_OPEN_MS;
     assert!(!app.needs_sessions(), "main view: every SESSIONS_MS");
     linked(&mut app);
     key(&mut app, KeyCode::Char('J'));
-    app.sessions_ms = Some(app.now_ms);
+    app.poll.sessions_ms = Some(app.now_ms);
     app.now_ms += crate::app::SESSIONS_OPEN_MS;
     assert!(app.needs_sessions(), "list open: every SESSIONS_OPEN_MS");
     app.on_input(TermEvent::FocusLost);
@@ -3661,7 +3661,7 @@ fn bound(app: &App, k: KeyEvent) -> bool {
         stats,
     };
     match &app.modal {
-        None if app.filtering => find(crate::list::FILTER, k).is_some(),
+        None if app.list.filtering => find(crate::list::FILTER, k).is_some(),
         None => find(crate::list::MAIN, k).is_some(),
         Some(Modal::Help) => find(help::KEYS, k).is_some(),
         Some(Modal::New(_)) => find(new::KEYS, k).is_some(),
@@ -3691,7 +3691,7 @@ fn bound(app: &App, k: KeyEvent) -> bool {
 /// Clicks replay a hint's key, so each one shown must be one the view binds.
 fn assert_hints_bound(app: &App, what: &str) {
     let mut hints = ui::hints(app);
-    if app.modal.is_none() && !app.filtering {
+    if app.modal.is_none() && !app.list.filtering {
         hints.extend(crate::list::tail());
     }
     assert!(!hints.is_empty(), "{what}: no hints");
@@ -3716,7 +3716,7 @@ fn every_footer_hint_is_a_bound_key() {
     // The main view, by what is selected.
     let mut a = app();
     check(&a, "a mounted clone");
-    a.selected = 2;
+    a.list.selected = 2;
     check(&a, "an unmounted clone");
     let mut v = clones();
     v[0].operation = Some(clove_core::update::Strategy::Rebase);
@@ -3727,7 +3727,7 @@ fn every_footer_hint_is_a_bound_key() {
     check(&app_with(false, vec![]), "no golden image");
     check(&App::new(vec![], 0), "no repo");
     let mut a = app_with_worktrees();
-    a.selected = 5;
+    a.list.selected = 5;
     check(&a, "a plain worktree");
     key(&mut a, KeyCode::Char(' '));
     check(&a, "marked rows");

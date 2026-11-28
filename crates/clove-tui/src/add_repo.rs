@@ -297,9 +297,9 @@ impl App {
             }
         };
         let mut fx = self.switch_repo(idx);
-        if fx.is_empty() && !self.loading {
+        if fx.is_empty() && !self.poll.loading {
             // Already the current index (first run): load it now.
-            self.loaded_ms = None;
+            self.poll.loaded_ms = None;
             fx.push(Effect::Load);
         }
         (fx, idx)

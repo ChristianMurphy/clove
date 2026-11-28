@@ -259,8 +259,8 @@ fn tip_cuts(f: &mut Frame, out: &mut Drawn) {
 /// The tooltip of whatever the mouse rests on, once it has rested long enough.
 /// Drawn last, over everything.
 fn draw_tooltip(f: &mut Frame, app: &App, out: &Drawn) {
-    let Some(at) = app.hover else { return };
-    if app.tip_hidden || app.now_ms.saturating_sub(app.hover_ms) < crate::tooltip::DELAY_MS {
+    let Some(at) = app.mouse.hover else { return };
+    if app.mouse.tip_hidden || app.now_ms.saturating_sub(app.mouse.hover_ms) < crate::tooltip::DELAY_MS {
         return;
     }
     let Some((_, tip)) = out.tips.iter().rev().find(|(r, _)| r.contains(at)) else {
@@ -290,7 +290,7 @@ pub(crate) fn tip(out: &mut Drawn, r: Rect, t: Option<Tip>) {
 /// into a hand, or a resize arrow over a divider (hovered or dragged).
 fn draw_hover(f: &mut Frame, app: &App, out: &mut Drawn) {
     hover_panel(f, app, out);
-    let hit = app.hover.and_then(|p| {
+    let hit = app.mouse.hover.and_then(|p| {
         out.hits
             .iter()
             .rev()
@@ -298,7 +298,7 @@ fn draw_hover(f: &mut Frame, app: &App, out: &mut Drawn) {
             .filter(|(_, h)| h.clickable())
             .map(|(r, h)| (*r, *h))
     });
-    let divider = match (app.dragging, hit) {
+    let divider = match (app.mouse.dragging, hit) {
         (Some(id), _) => {
             let s = app.panes.get(id);
             s.dragging().and_then(|p| s.divider(p)).map(|r| (r, id))
@@ -337,10 +337,10 @@ fn draw_hover(f: &mut Frame, app: &App, out: &mut Drawn) {
 /// Lights up the border of the panel under the mouse (SAGE, softer than the
 /// BOTTLE of focused modals). Only plain border cells change, not titles.
 fn hover_panel(f: &mut Frame, app: &App, out: &Drawn) {
-    if app.modal.is_some() || app.dragging.is_some() {
+    if app.modal.is_some() || app.mouse.dragging.is_some() {
         return;
     }
-    let Some(p) = app.hover else { return };
+    let Some(p) = app.mouse.hover else { return };
     let Some(r) = out.panels.iter().rev().find(|r| r.contains(p)).copied() else {
         return;
     };
@@ -889,7 +889,7 @@ fn draw_list(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, inline_wts: 
     let vis_len = app.visible().len();
     let mut t = vec![Span::styled("clones", title())];
     if app.current().is_some() {
-        let count = if app.filter.is_empty() {
+        let count = if app.list.filter.is_empty() {
             format!(" {total}")
         } else {
             format!(" {vis_len}/{total}")
@@ -905,13 +905,16 @@ fn draw_list(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, inline_wts: 
             ));
         }
     }
-    if !app.marks.is_empty() {
-        t.push(Span::styled(format!(" · {} marked", app.marks.len()), fg(AMBER)));
+    if !app.list.marks.is_empty() {
+        t.push(Span::styled(
+            format!(" · {} marked", app.list.marks.len()),
+            fg(AMBER),
+        ));
     }
-    if app.filtering || !app.filter.is_empty() {
+    if app.list.filtering || !app.list.filter.is_empty() {
         t.push(Span::styled("  /", key()));
-        t.push(Span::styled(app.filter.clone(), bold()));
-        if app.filtering {
+        t.push(Span::styled(app.list.filter.clone(), bold()));
+        if app.list.filtering {
             t.push(Span::styled("▏", fg(BOTTLE)));
         }
     }
@@ -1017,7 +1020,7 @@ fn draw_list(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, inline_wts: 
     let cols = columns(&clones, &all_wts, &tree, inner.width as usize);
     let wts = if inline_wts { all_wts } else { vec![] };
     if !inline_wts && clones.is_empty() {
-        let msg = if app.filter.is_empty() {
+        let msg = if app.list.filter.is_empty() {
             vec![
                 Span::styled("no clones yet · ", muted()),
                 Span::styled("n", key()),
@@ -1028,7 +1031,7 @@ fn draw_list(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, inline_wts: 
         } else {
             vec![
                 Span::styled("no clone matches ", muted()),
-                Span::styled(format!("/{}", app.filter), bold()),
+                Span::styled(format!("/{}", app.list.filter), bold()),
             ]
         };
         empty_state(f, inner, vec![Line::from(msg)]);
@@ -1040,7 +1043,7 @@ fn draw_list(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, inline_wts: 
             inner,
             vec![Line::from(vec![
                 Span::styled("no clone matches ", muted()),
-                Span::styled(format!("/{}", app.filter), bold()),
+                Span::styled(format!("/{}", app.list.filter), bold()),
             ])],
         );
         return;
@@ -1095,7 +1098,7 @@ fn draw_worktrees(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
     let wts = app.visible_worktrees();
     let tree = tree_marks(app);
     let total = app.current().map(|d| d.worktrees.len()).unwrap_or(0);
-    let count = if app.filter.is_empty() {
+    let count = if app.list.filter.is_empty() {
         format!(" {total}")
     } else {
         format!(" {}/{total}", wts.len())
@@ -1133,8 +1136,8 @@ fn draw_worktrees(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
     let h = inner.height.saturating_sub(1) as usize;
     let n = clones.len();
     let len = wts.len();
-    let mut scroll = app.wt_scroll;
-    if let Some(sel) = app.selected.checked_sub(n).filter(|s| *s < len) {
+    let mut scroll = app.list.wt_scroll;
+    if let Some(sel) = app.list.selected.checked_sub(n).filter(|s| *s < len) {
         scroll.follow(sel, h, len);
     }
     scroll.clamp(h, len);
@@ -1147,7 +1150,7 @@ fn draw_worktrees(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
         if app.marked(&Mark::Worktree(w.path.clone())) {
             mark_gutter(f, r);
         }
-        if n + i == app.selected {
+        if n + i == app.list.selected {
             f.buffer_mut().set_style(r, selected());
         }
         out.hits.push((r, Hit::Row(n + i)));
@@ -1275,11 +1278,13 @@ fn draw_table(
     // The selection counts rows; the worktrees sit below a heading.
     let sel_line = lines
         .iter()
-        .position(|l| matches!(l, ListLine::Clone(i, _) | ListLine::Worktree(i, _) if *i == app.selected))
+        .position(
+            |l| matches!(l, ListLine::Clone(i, _) | ListLine::Worktree(i, _) if *i == app.list.selected),
+        )
         .unwrap_or(0);
     // Keep the heading in view above the first worktree.
-    let first_wt = clones.len() == app.selected && sel_line > 0;
-    let mut scroll = app.list_scroll;
+    let first_wt = clones.len() == app.list.selected && sel_line > 0;
+    let mut scroll = app.list.scroll;
     scroll.follow(if first_wt { sel_line - 1 } else { sel_line }, h, len);
     scroll.follow(sel_line, h, len);
     scroll.clamp(h, len);
@@ -1325,7 +1330,7 @@ fn draw_table(
                 *vi
             }
         };
-        if vi == app.selected {
+        if vi == app.list.selected {
             f.buffer_mut().set_style(r, selected());
         }
         out.hits.push((r, Hit::Row(vi)));
@@ -2165,7 +2170,7 @@ fn draw_footer(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
     // Right: what is running.
     let running: Vec<&Job> = app.running().collect();
     let status = match running.as_slice() {
-        [] if app.loading && app.current().is_none() => {
+        [] if app.poll.loading && app.current().is_none() => {
             Line::from(Span::styled(format!("{} loading ", spinner(app.now_ms)), muted()))
         }
         [] => upgrade_badge(app),
@@ -2221,7 +2226,7 @@ fn draw_footer(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
     }
 
     let mut list = hints(app);
-    let tail: Vec<Hint> = if app.modal.is_none() && !app.filtering {
+    let tail: Vec<Hint> = if app.modal.is_none() && !app.list.filtering {
         crate::list::tail()
     } else {
         vec![]

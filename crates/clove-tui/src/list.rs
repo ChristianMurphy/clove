@@ -13,28 +13,28 @@ impl App {
     pub(crate) fn on_filter_key(&mut self, k: KeyEvent) -> Vec<Effect> {
         match crate::keys::find(FILTER, k) {
             Some(Filter::Clear) => {
-                self.filtering = false;
-                self.filter.clear();
-                self.selected = 0;
+                self.list.filtering = false;
+                self.list.filter.clear();
+                self.list.selected = 0;
             }
-            Some(Filter::Keep) => self.filtering = false,
+            Some(Filter::Keep) => self.list.filtering = false,
             Some(Filter::Back) => {
-                if self.filter.pop().is_none() {
-                    self.filtering = false;
+                if self.list.filter.pop().is_none() {
+                    self.list.filtering = false;
                 }
-                self.selected = 0;
+                self.list.selected = 0;
             }
             Some(Filter::Move) => return self.on_main_key(k),
             Some(Filter::Erase) => {
-                self.filter.clear();
-                self.selected = 0;
+                self.list.filter.clear();
+                self.list.selected = 0;
             }
             None => {
                 if let KeyCode::Char(c) = k.code
                     && !k.modifiers.contains(KeyModifiers::CONTROL)
                 {
-                    self.filter.push(c);
-                    self.selected = 0;
+                    self.list.filter.push(c);
+                    self.list.selected = 0;
                 }
             }
         }
@@ -44,11 +44,11 @@ impl App {
     pub(crate) fn move_sel(&mut self, delta: isize) {
         let n = self.rows();
         if n == 0 {
-            self.selected = 0;
+            self.list.selected = 0;
             return;
         }
-        let i = self.selected as isize + delta;
-        self.selected = i.clamp(0, n as isize - 1) as usize;
+        let i = self.list.selected as isize + delta;
+        self.list.selected = i.clamp(0, n as isize - 1) as usize;
     }
 
     pub fn switch_repo(&mut self, idx: usize) -> Vec<Effect> {
@@ -56,14 +56,14 @@ impl App {
             return vec![];
         }
         self.repo_idx = idx;
-        self.selected = 0;
-        self.marks.clear();
-        self.filter.clear();
-        self.filtering = false;
-        self.list_scroll = Smooth::default();
-        self.wt_scroll = Smooth::default();
-        self.loaded_ms = None;
-        if self.loading {
+        self.list.selected = 0;
+        self.list.marks.clear();
+        self.list.filter.clear();
+        self.list.filtering = false;
+        self.list.scroll = Smooth::default();
+        self.list.wt_scroll = Smooth::default();
+        self.poll.loaded_ms = None;
+        if self.poll.loading {
             // The in-flight load is for the old repo; let the next tick reload.
             return vec![];
         }
@@ -76,18 +76,18 @@ impl App {
         };
         let page = self.drawn.list_height.max(1) as isize;
         match action {
-            Main::Back if !self.marks.is_empty() => self.marks.clear(),
+            Main::Back if !self.list.marks.is_empty() => self.list.marks.clear(),
             Main::Back | Main::Quit => {
-                if !self.filter.is_empty() {
-                    self.filter.clear();
-                    self.selected = 0;
+                if !self.list.filter.is_empty() {
+                    self.list.filter.clear();
+                    self.list.selected = 0;
                 } else {
                     self.request_quit();
                 }
             }
             Main::Move(d) => self.move_sel(d),
             Main::Page(d) => self.move_sel(d * page),
-            Main::Top => self.selected = 0,
+            Main::Top => self.list.selected = 0,
             Main::Bottom => self.move_sel(isize::MAX / 2),
             Main::NextRepo if !self.repos.is_empty() => {
                 return self.switch_repo((self.repo_idx + 1) % self.repos.len());
@@ -105,8 +105,8 @@ impl App {
             Main::Reload => {
                 // A manual reload asks git again instead of trusting the memo.
                 clove_core::memo::clear();
-                self.procs_ms = None;
-                self.sessions_ms = None;
+                self.poll.procs_ms = None;
+                self.poll.sessions_ms = None;
                 return vec![Effect::Load, Effect::CheckPrs { force: true }];
             }
             Main::New => return self.open_new(),
@@ -131,7 +131,7 @@ impl App {
             Main::Fold(open) => self.fork_key(open),
             Main::FoldAll => self.toggle_all_forks(),
             Main::Rename => self.open_rename(),
-            Main::Filter => self.filtering = true,
+            Main::Filter => self.list.filtering = true,
             Main::Help => self.modal = Some(Modal::Help),
             Main::Diff => return self.open_diff(),
             Main::Cleanup => return self.open_gc(),
@@ -180,16 +180,16 @@ impl App {
     /// them, else goes to its first fork.
     pub(crate) fn fork_key(&mut self, right: bool) {
         let rows = self.tree();
-        let Some(row) = rows.get(self.selected) else {
+        let Some(row) = rows.get(self.list.selected) else {
             return;
         };
         let name = row.clone.name.clone();
         let (forks, open, parent) = (row.forks, row.open, row.parent.map(str::to_string));
         let next_is_kid = rows
-            .get(self.selected + 1)
+            .get(self.list.selected + 1)
             .is_some_and(|r| r.parent == Some(name.as_str()));
         let Some(root) = self.root() else { return };
-        let filtered = !self.filter.is_empty();
+        let filtered = !self.list.filter.is_empty();
         match (right, forks > 0, open) {
             (false, true, true) if !filtered => self.folds.entry(root).or_default().set(&name, false),
             (false, _, _) => {
@@ -198,7 +198,7 @@ impl App {
                 }
             }
             (true, true, false) => self.folds.entry(root).or_default().set(&name, true),
-            (true, true, true) if next_is_kid => self.selected += 1,
+            (true, true, true) if next_is_kid => self.list.selected += 1,
             _ => {}
         }
     }
@@ -245,7 +245,7 @@ impl App {
         }
         let vis: Vec<String> = self.visible().iter().map(|c| c.name.clone()).collect();
         if let Some(i) = chain.iter().find_map(|n| vis.iter().position(|v| v == n)) {
-            self.selected = i;
+            self.list.selected = i;
         }
     }
 
@@ -269,17 +269,17 @@ impl App {
     }
 
     pub fn marked(&self, m: &Mark) -> bool {
-        self.marks.contains(m)
+        self.list.marks.contains(m)
     }
 
     pub(crate) fn toggle_mark(&mut self) {
         let Some(m) = self.selected_mark() else {
             return;
         };
-        if let Some(i) = self.marks.iter().position(|x| *x == m) {
-            self.marks.remove(i);
+        if let Some(i) = self.list.marks.iter().position(|x| *x == m) {
+            self.list.marks.remove(i);
         } else {
-            self.marks.push(m);
+            self.list.marks.push(m);
         }
     }
 
@@ -680,7 +680,7 @@ pub const FILTER: &[Binding<Filter>] = &[
 /// The main view's footer: what the keys do to the selected row first,
 /// then the views anywhere. Without `?` and `q`: the footer adds them.
 pub fn hints(app: &App) -> Vec<Hint> {
-    if app.filtering {
+    if app.list.filtering {
         return [Filter::Keep, Filter::Clear, Filter::Move]
             .map(|a| hint(FILTER, a))
             .to_vec();
@@ -689,7 +689,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
     let mut v: Vec<Hint> = vec![];
     if app.current().is_some() && !app.has_golden() {
         v.push(h(Main::Init));
-    } else if !app.marks.is_empty() && app.rows() > 0 {
+    } else if !app.list.marks.is_empty() && app.rows() > 0 {
         v.extend([
             h(Main::Remove).label("remove marked"),
             h(Main::Mark),
@@ -738,13 +738,13 @@ pub fn hints(app: &App) -> Vec<Hint> {
         if c.checkpoints > 0 {
             v.push(h(Main::Rewind));
         }
-        if app.tree().get(app.selected).is_some_and(|r| r.forks > 0) {
+        if app.tree().get(app.list.selected).is_some_and(|r| r.forks > 0) {
             v.push(h(Main::Fold(true)));
         }
         v.extend([h(Main::Refresh), h(Main::Open), h(Main::Filter), h(Main::Mark)]);
     } else if app.current().is_some() {
         v.extend([h(Main::New), h(Main::Refresh)]);
-        if !app.filter.is_empty() {
+        if !app.list.filter.is_empty() {
             v.push(h(Main::Back).label("clear filter"));
         }
     }
