@@ -1,7 +1,8 @@
 //! New releases: the latest one on GitHub, how this clove was installed, and
 //! the Homebrew upgrade. One cache file (`upgrade-check.json` in the state
 //! folder) serves the CLI, the TUI and the app, so they agree and GitHub is
-//! asked at most once an hour between them.
+//! asked at most every 5 minutes between them: a HEAD of the releases page
+//! each time, the REST API only for a new release (or hourly, as a fallback).
 
 use crate::events::{Event, Reporter};
 use anyhow::{Context, Result, bail};
@@ -23,7 +24,10 @@ pub const CASK: &str = "clove-app";
 /// The macOS app's bundle id, to relaunch it.
 pub const APP_ID: &str = "dev.clove.desktop";
 /// Automatic checks wait this long after the last one; forced ones don't.
-pub const CHECK_EVERY: u64 = 3600;
+pub const CHECK_EVERY: u64 = 300;
+/// Without a new tag to fetch, the REST API is asked at most this often:
+/// its unauthenticated limit is 60 requests an hour per IP, 304s included.
+const API_EVERY: u64 = 3600;
 /// The CLI's "new version" hint shows at most this often per version.
 const HINT_EVERY: u64 = 24 * 3600;
 const API: &str = "https://api.github.com/repos/pierre-borckmans/clove/releases/latest";
@@ -50,6 +54,9 @@ pub struct Cache {
     /// Unix time of the last request, answered or not.
     #[serde(default)]
     pub checked_at: u64,
+    /// Unix time of the last REST API request.
+    #[serde(default)]
+    pub api_at: u64,
     /// GitHub's ETag for `latest`: an unchanged release costs a 304.
     #[serde(default)]
     pub etag: Option<String>,
@@ -127,13 +134,24 @@ fn status_of(c: &Cache, current: &str) -> Status {
     }
 }
 
-/// Asks GitHub for the latest release, unless someone did within the hour.
-/// `force` asks anyway. A failed request is recorded in the status, not
+/// Asks GitHub for the latest release, unless someone did in the last
+/// `CHECK_EVERY`. `force` asks anyway, and lifts the REST API's hourly limit. A failed request is recorded in the status, not
 /// returned as an error, so callers keep the last known release.
 pub fn check(force: bool) -> Status {
     let path = cache_path();
-    let c = check_at(&path, crate::util::now_unix(), force, &curl_latest);
+    let ask = if force { Ask::Now } else { Ask::IfStale };
+    let c = check_at(&path, crate::util::now_unix(), ask, &curl_head, &curl_latest);
     status_of(&c, VERSION)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// Only when the cache is stale.
+    IfStale,
+    /// Now, the caller already found it stale; the API keeps its hourly limit.
+    Due,
+    /// Now, the API included.
+    Now,
 }
 
 /// Whether an automatic check is due.
@@ -146,24 +164,55 @@ fn is_stale(c: &Cache, now: u64) -> bool {
     c.checked_at == 0 || now < c.checked_at || now - c.checked_at >= CHECK_EVERY
 }
 
-/// One HTTP answer: status code, ETag, body.
-#[derive(Debug, Clone, PartialEq)]
+/// One HTTP answer: status code, ETag, Location, body.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Response {
     pub code: u16,
     pub etag: Option<String>,
+    pub location: Option<String>,
     pub body: String,
 }
 
+type Head<'a> = &'a dyn Fn() -> Result<Response>;
 type Fetch<'a> = &'a dyn Fn(Option<&str>) -> Result<Response>;
 
-fn check_at(path: &Path, now: u64, force: bool, fetch: Fetch) -> Cache {
+fn check_at(path: &Path, now: u64, ask: Ask, head: Head, fetch: Fetch) -> Cache {
     let mut c = load_cache(path);
-    if !force && !is_stale(&c, now) {
+    if ask == Ask::IfStale && !is_stale(&c, now) {
         return c;
     }
+    c.checked_at = now;
+    let api_due = ask == Ask::Now || c.api_at == 0 || now < c.api_at || now - c.api_at >= API_EVERY;
+    match head().and_then(|r| latest_tag(&r)) {
+        Ok(version) => match c.latest.as_ref().filter(|l| l.version == version) {
+            None => {
+                ask_api(&mut c, now, fetch);
+                // The API can lag the page, or fail: show the tag meanwhile;
+                // its empty notes get the API asked again, hourly.
+                if c.latest.as_ref().is_none_or(|l| l.version != version) {
+                    c.latest = Some(Release {
+                        url: format!("https://github.com/{REPO}/releases/tag/v{version}"),
+                        version,
+                        notes: String::new(),
+                        published_at: None,
+                    });
+                }
+            }
+            Some(l) if l.notes.is_empty() && api_due => ask_api(&mut c, now, fetch),
+            Some(_) => c.error = None,
+        },
+        Err(_) if api_due => ask_api(&mut c, now, fetch),
+        // The last API answer's error, if any, still stands.
+        Err(_) => {}
+    }
+    let _ = save_cache(path, &c);
+    c
+}
+
+fn ask_api(c: &mut Cache, now: u64, fetch: Fetch) {
     // Without a release to fall back on, a 304 would leave nothing to show.
     let etag = c.latest.as_ref().and(c.etag.clone());
-    c.checked_at = now;
+    c.api_at = now;
     match fetch(etag.as_deref()) {
         Ok(r) if r.code == 304 => c.error = None,
         Ok(r) if r.code == 200 => match parse_release(&r.body) {
@@ -177,8 +226,35 @@ fn check_at(path: &Path, now: u64, force: bool, fetch: Fetch) -> Cache {
         Ok(r) => c.error = Some(format!("GitHub answered {}", r.code)),
         Err(e) => c.error = Some(format!("{e:#}")),
     }
-    let _ = save_cache(path, &c);
-    c
+}
+
+/// The version `releases/latest` redirects to.
+fn latest_tag(r: &Response) -> Result<String> {
+    let loc = r
+        .location
+        .as_deref()
+        .filter(|_| (300..400).contains(&r.code))
+        .with_context(|| format!("github.com answered {} without a redirect", r.code))?;
+    tag_of(loc).with_context(|| format!("no release tag in {loc}"))
+}
+
+/// `0.1.32` from `https://github.com/<repo>/releases/tag/v0.1.32`.
+fn tag_of(location: &str) -> Option<String> {
+    let path = location.split(['?', '#']).next()?.trim_end_matches('/');
+    let (_, tag) = path.rsplit_once("/releases/tag/")?;
+    let version = tag.trim_start_matches('v');
+    (!version.contains('/') && parse_version(version).is_some()).then(|| version.to_string())
+}
+
+/// No redirect following: the Location is the answer. github.com's pages
+/// aren't under the REST API's unauthenticated limit.
+fn curl_head() -> Result<Response> {
+    let mut cmd = Command::new("curl");
+    cmd.args(["-sS", "-I", "--max-time", "10"])
+        .args(["-H", "User-Agent: clove-update-check"])
+        .arg(releases_url());
+    let out = crate::util::output(cmd.stdin(Stdio::null()))?;
+    parse_response(&String::from_utf8_lossy(&out.stdout))
 }
 
 fn parse_release(body: &str) -> Result<Release> {
@@ -210,8 +286,8 @@ fn curl_latest(etag: Option<&str>) -> Result<Response> {
     parse_response(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// Splits `curl -D -` output into the last response's status, ETag and body
-/// (redirects print one header block each).
+/// Splits `curl -D -` (or `-I`) output into the last response's status,
+/// ETag, Location and body (redirects print one header block each).
 pub fn parse_response(raw: &str) -> Result<Response> {
     let mut rest = raw;
     loop {
@@ -223,21 +299,22 @@ pub fn parse_response(raw: &str) -> Result<Response> {
             rest = body;
             continue;
         }
-        let mut lines = head.lines();
-        let code = lines
+        let code = head
+            .lines()
             .next()
             .and_then(|l| l.split_whitespace().nth(1))
             .and_then(|c| c.parse().ok())
             .context("no HTTP status in the answer")?;
-        let etag = lines.find_map(|l| {
-            let (k, v) = l.split_once(':')?;
-            k.trim()
-                .eq_ignore_ascii_case("etag")
-                .then(|| v.trim().to_string())
-        });
+        let header = |name: &str| {
+            head.lines().skip(1).find_map(|l| {
+                let (k, v) = l.split_once(':')?;
+                k.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+            })
+        };
         return Ok(Response {
             code,
-            etag,
+            etag: header("etag"),
+            location: header("location"),
             body: body.to_string(),
         });
     }
@@ -307,7 +384,7 @@ pub fn newer(latest: &str, current: &str) -> bool {
 
 /// The one-line hint to print after a command, from the cache only: Some at
 /// most once a day per version. Starts a background check when the cache is
-/// older than an hour, for the next command to show.
+/// stale, for the next command to show.
 pub fn hint() -> Option<String> {
     let path = cache_path();
     let mut c = load_cache(&path);
@@ -352,9 +429,10 @@ fn spawn_background_check() {
         .spawn();
 }
 
-/// The detached check: forced, since `hint` already marked the cache checked.
+/// The detached check: due, since `hint` already marked the cache checked.
 pub fn background_check() {
-    let _ = check(true);
+    let path = cache_path();
+    check_at(&path, crate::util::now_unix(), Ask::Due, &curl_head, &curl_latest);
 }
 
 // ---- install source -----------------------------------------------------------
@@ -805,46 +883,111 @@ mod tests {
             code: 200,
             etag: Some(etag.into()),
             body: release_json(tag),
+            ..Default::default()
+        }
+    }
+
+    fn not_modified() -> Response {
+        Response {
+            code: 304,
+            ..Default::default()
+        }
+    }
+
+    fn redirect(tag: &str) -> Result<Response> {
+        Ok(Response {
+            code: 302,
+            location: Some(format!("https://github.com/{REPO}/releases/tag/{tag}")),
+            ..Default::default()
+        })
+    }
+
+    /// Answers API requests in order and records the ETag each one sent.
+    struct Api {
+        sent: RefCell<Vec<Option<String>>>,
+        answers: RefCell<VecDeque<Result<Response>>>,
+    }
+
+    impl Api {
+        fn new(answers: Vec<Result<Response>>) -> Self {
+            Api {
+                sent: RefCell::default(),
+                answers: RefCell::new(answers.into()),
+            }
+        }
+        fn fetch(&self, etag: Option<&str>) -> Result<Response> {
+            self.sent.borrow_mut().push(etag.map(str::to_string));
+            self.answers
+                .borrow_mut()
+                .pop_front()
+                .expect("an unexpected API request")
+        }
+        fn calls(&self) -> usize {
+            self.sent.borrow().len()
         }
     }
 
     #[test]
-    fn checks_hourly_with_the_etag_and_keeps_the_release_on_304() {
+    fn reads_the_tag_from_the_latest_redirect() {
+        let at = |tag: &str| format!("https://github.com/{REPO}/releases/tag/{tag}");
+        assert_eq!(tag_of(&at("v0.1.32")).as_deref(), Some("0.1.32"));
+        assert_eq!(tag_of(&at("0.1.32")).as_deref(), Some("0.1.32"));
+        assert_eq!(tag_of(&at("v0.2.0-rc.1")).as_deref(), Some("0.2.0-rc.1"));
+        assert_eq!(tag_of(&(at("v1.0.0") + "/?x=1")).as_deref(), Some("1.0.0"));
+        assert_eq!(tag_of(&at("nightly")), None);
+        assert_eq!(tag_of(&at("v1.0.0-rc/extra")), None);
+        assert_eq!(tag_of(&format!("https://github.com/{REPO}/releases")), None);
+        assert_eq!(tag_of("garbage"), None);
+        // GitHub's answer as `curl -I` prints it.
+        let raw = format!("HTTP/2 302 \r\ndate: x\r\nlocation: {}\r\n\r\n", at("v0.1.32"));
+        let r = parse_response(&raw).unwrap();
+        assert_eq!(latest_tag(&r).unwrap(), "0.1.32");
+        // A page instead of a redirect isn't a tag.
+        let page = Response {
+            code: 200,
+            location: Some(at("v0.1.32")),
+            ..Default::default()
+        };
+        assert!(latest_tag(&page).is_err());
+        assert!(
+            latest_tag(&Response {
+                code: 302,
+                ..Default::default()
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_api_is_asked_only_for_a_new_tag() {
         let d = tempfile::tempdir().unwrap();
         let path = d.path().join("upgrade-check.json");
-        let sent: RefCell<Vec<Option<String>>> = RefCell::default();
-        let answers: RefCell<VecDeque<Response>> = RefCell::new(
-            [
-                ok("v0.2.0", "\"e1\""),
-                Response {
-                    code: 304,
-                    etag: Some("\"e1\"".into()),
-                    body: String::new(),
-                },
-                ok("v0.3.0", "\"e2\""),
-            ]
-            .into(),
-        );
-        let fetch = |etag: Option<&str>| -> Result<Response> {
-            sent.borrow_mut().push(etag.map(str::to_string));
-            Ok(answers.borrow_mut().pop_front().unwrap())
+        let heads = RefCell::new(0);
+        let tag = RefCell::new("v0.2.0");
+        let head = || {
+            *heads.borrow_mut() += 1;
+            redirect(*tag.borrow())
         };
+        let api = Api::new(vec![Ok(ok("v0.2.0", "\"e1\"")), Ok(ok("v0.3.0", "\"e2\""))]);
+        let fetch = |e: Option<&str>| api.fetch(e);
 
-        let c = check_at(&path, 1000, false, &fetch);
-        assert_eq!(c.latest.as_ref().unwrap().version, "0.2.0");
+        let c = check_at(&path, 1000, Ask::IfStale, &head, &fetch);
         assert_eq!(c.latest.as_ref().unwrap().notes, "## What's new\n- faster");
-        // Within the hour: from the cache, no request.
-        let c = check_at(&path, 1000 + CHECK_EVERY - 1, false, &fetch);
-        assert_eq!(sent.borrow().len(), 1);
-        assert_eq!(c.checked_at, 1000);
-        // Due: conditional request; 304 keeps the release.
-        let c = check_at(&path, 1000 + CHECK_EVERY, false, &fetch);
-        assert_eq!(sent.borrow()[1].as_deref(), Some("\"e1\""));
-        assert_eq!(c.latest.as_ref().unwrap().version, "0.2.0");
-        assert_eq!(c.checked_at, 1000 + CHECK_EVERY);
-        // Forced: asks at once.
-        let c = check_at(&path, 1000 + CHECK_EVERY + 5, true, &fetch);
-        assert_eq!(sent.borrow().len(), 3);
+        assert_eq!(api.calls(), 1);
+        // Fresh: from the cache, nothing asked.
+        check_at(&path, 1000 + CHECK_EVERY - 1, Ask::IfStale, &head, &fetch);
+        assert_eq!(*heads.borrow(), 1);
+        // Due, same tag: a HEAD only, for hours.
+        for i in 1..=24 {
+            let c = check_at(&path, 1000 + i * CHECK_EVERY, Ask::IfStale, &head, &fetch);
+            assert_eq!(c.checked_at, 1000 + i * CHECK_EVERY);
+            assert_eq!(c.latest.as_ref().unwrap().version, "0.2.0");
+        }
+        assert_eq!((*heads.borrow(), api.calls()), (25, 1));
+        // A new tag: one API request, with the ETag.
+        *tag.borrow_mut() = "v0.3.0";
+        let c = check_at(&path, 1000 + 25 * CHECK_EVERY, Ask::IfStale, &head, &fetch);
+        assert_eq!(api.sent.borrow()[1].as_deref(), Some("\"e1\""));
         assert_eq!(c.latest.as_ref().unwrap().version, "0.3.0");
         assert_eq!(load_cache(&path).etag.as_deref(), Some("\"e2\""));
         assert!(status_of(&c, "0.2.5").available);
@@ -852,23 +995,140 @@ mod tests {
     }
 
     #[test]
+    fn a_new_tag_shows_even_when_the_api_fails() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("upgrade-check.json");
+        let api = Api::new(vec![
+            Ok(ok("v1.0.0", "\"e1\"")),
+            Ok(Response {
+                code: 403,
+                ..Default::default()
+            }),
+            // Lagging behind the page.
+            Ok(not_modified()),
+            Ok(ok("v1.1.0", "\"e2\"")),
+        ]);
+        let fetch = |e: Option<&str>| api.fetch(e);
+        check_at(&path, 10, Ask::IfStale, &|| redirect("v1.0.0"), &fetch);
+        let head = || redirect("v1.1.0");
+        let c = check_at(&path, 10 + CHECK_EVERY, Ask::IfStale, &head, &fetch);
+        assert_eq!(c.error.as_deref(), Some("GitHub answered 403"));
+        let l = c.latest.unwrap();
+        assert_eq!((l.version.as_str(), l.notes.as_str()), ("1.1.0", ""));
+        assert_eq!(l.url, format!("https://github.com/{REPO}/releases/tag/v1.1.0"));
+        // Missing notes wait for the API's hourly turn.
+        let t = 10 + CHECK_EVERY;
+        check_at(&path, t + CHECK_EVERY, Ask::IfStale, &head, &fetch);
+        assert_eq!(api.calls(), 2);
+        let c = check_at(&path, t + API_EVERY, Ask::IfStale, &head, &fetch);
+        assert_eq!(api.calls(), 3);
+        assert_eq!(c.latest.unwrap().version, "1.1.0", "a 304 keeps the tag");
+        let c = check_at(&path, t + 2 * API_EVERY, Ask::IfStale, &head, &fetch);
+        assert_eq!(api.sent.borrow()[3].as_deref(), Some("\"e1\""));
+        assert_eq!(c.latest.unwrap().notes, "## What's new\n- faster");
+        assert_eq!(c.error, None);
+    }
+
+    #[test]
+    fn without_the_redirect_the_api_is_asked_hourly() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("upgrade-check.json");
+        let api = Api::new(vec![
+            Ok(ok("v1.0.0", "\"e1\"")),
+            Err(anyhow::anyhow!("offline")),
+            Ok(not_modified()),
+        ]);
+        let fetch = |e: Option<&str>| api.fetch(e);
+        let broken = || -> Result<Response> {
+            Ok(Response {
+                code: 200,
+                ..Default::default()
+            })
+        };
+        let c = check_at(&path, 100, Ask::IfStale, &broken, &fetch);
+        assert_eq!((api.calls(), c.latest.unwrap().version.as_str()), (1, "1.0.0"));
+        for t in [100 + CHECK_EVERY, 100 + API_EVERY - CHECK_EVERY] {
+            let c = check_at(&path, t, Ask::IfStale, &|| anyhow::bail!("dns"), &fetch);
+            assert_eq!((api.calls(), c.checked_at, c.error), (1, t, None));
+        }
+        let c = check_at(&path, 100 + API_EVERY, Ask::IfStale, &broken, &fetch);
+        assert_eq!(c.error.as_deref(), Some("offline"));
+        // The API's error stands while it isn't asked again.
+        let c = check_at(
+            &path,
+            100 + API_EVERY + CHECK_EVERY,
+            Ask::IfStale,
+            &broken,
+            &fetch,
+        );
+        assert_eq!((api.calls(), c.error.as_deref()), (2, Some("offline")));
+        // The background check skips the staleness test, not the API's limit.
+        check_at(
+            &path,
+            100 + API_EVERY + CHECK_EVERY + 1,
+            Ask::Due,
+            &broken,
+            &fetch,
+        );
+        assert_eq!(api.calls(), 2);
+        let c = check_at(&path, 100 + 2 * API_EVERY, Ask::IfStale, &broken, &fetch);
+        assert_eq!((api.calls(), c.error), (3, None));
+        assert_eq!(api.sent.borrow()[2].as_deref(), Some("\"e1\""));
+    }
+
+    #[test]
+    fn a_forced_check_asks_at_once() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("upgrade-check.json");
+        let api = Api::new(vec![Ok(ok("v1.0.0", "\"e1\"")), Ok(not_modified())]);
+        let fetch = |e: Option<&str>| api.fetch(e);
+        let heads = RefCell::new(0);
+        let head = || {
+            *heads.borrow_mut() += 1;
+            redirect("v1.0.0")
+        };
+        check_at(&path, 50, Ask::IfStale, &head, &fetch);
+        // Fresh, but forced: the HEAD says nothing changed.
+        let c = check_at(&path, 51, Ask::Now, &head, &fetch);
+        assert_eq!((*heads.borrow(), api.calls(), c.checked_at), (2, 1, 51));
+        // Without the redirect, forced lifts the API's hourly limit.
+        let c = check_at(&path, 52, Ask::Now, &|| anyhow::bail!("dns"), &fetch);
+        assert_eq!(api.calls(), 2);
+        assert_eq!(c.latest.unwrap().version, "1.0.0");
+    }
+
+    #[test]
+    fn an_old_cache_file_still_loads() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("upgrade-check.json");
+        std::fs::write(
+            &path,
+            r#"{"checked_at":7,"etag":"\"e\"","latest":{"version":"0.1.0","url":"u","notes":"n","published_at":null},"error":null,"upgrade_error":null,"hinted":null}"#,
+        )
+        .unwrap();
+        let c = load_cache(&path);
+        assert_eq!((c.checked_at, c.api_at), (7, 0));
+        assert_eq!(c.latest.unwrap().version, "0.1.0");
+    }
+
+    #[test]
     fn a_failed_check_is_recorded_and_keeps_the_last_release() {
         let d = tempfile::tempdir().unwrap();
         let path = d.path().join("upgrade-check.json");
-        check_at(&path, 10, false, &|_| Ok(ok("v1.0.0", "x")));
-        let c = check_at(&path, 10, true, &|_| anyhow::bail!("offline"));
+        let no_head = || anyhow::bail!("dns");
+        check_at(&path, 10, Ask::Now, &no_head, &|_| Ok(ok("v1.0.0", "x")));
+        let c = check_at(&path, 10, Ask::Now, &no_head, &|_| anyhow::bail!("offline"));
         assert_eq!(c.error.as_deref(), Some("offline"));
         assert_eq!(c.latest.unwrap().version, "1.0.0");
-        let c = check_at(&path, 11, true, &|_| {
+        let c = check_at(&path, 11, Ask::Now, &no_head, &|_| {
             Ok(Response {
                 code: 403,
-                etag: None,
-                body: String::new(),
+                ..Default::default()
             })
         });
         assert_eq!(c.error.as_deref(), Some("GitHub answered 403"));
         // The next success clears it.
-        let c = check_at(&path, 12, true, &|_| Ok(ok("v1.0.1", "y")));
+        let c = check_at(&path, 12, Ask::Now, &no_head, &|_| Ok(ok("v1.0.1", "y")));
         assert_eq!(c.error, None);
     }
 
@@ -885,7 +1145,7 @@ mod tests {
         )
         .unwrap();
         let seen = RefCell::new(Some(String::new()));
-        check_at(&path, 5, true, &|e| {
+        check_at(&path, 5, Ask::IfStale, &|| redirect("v1.0.0"), &|e| {
             *seen.borrow_mut() = e.map(str::to_string);
             Ok(ok("v1.0.0", "z"))
         });
@@ -910,6 +1170,7 @@ mod tests {
         let r = parse_response(raw).unwrap();
         assert_eq!(r.code, 200);
         assert_eq!(r.etag.as_deref(), Some("W/\"abc\""));
+        assert_eq!(r.location, None, "the last response's headers only");
         assert_eq!(r.body, "{\"a\":1}");
         let r = parse_response("HTTP/2 304\r\netag: \"q\"\r\n\r\n").unwrap();
         assert_eq!((r.code, r.body.as_str()), (304, ""));

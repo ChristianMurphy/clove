@@ -55,7 +55,7 @@ pub enum Effect {
         root: PathBuf,
         name: String,
     },
-    /// Ask for the latest release: from the hourly cache unless `force`.
+    /// Ask for the latest release: from the shared cache unless `force`.
     CheckUpgrade {
         force: bool,
     },
@@ -108,8 +108,9 @@ pub const PROCS_OPEN_MS: u64 = 3000;
 pub const SESSIONS_MS: u64 = 60_000;
 /// The same while the sessions list is open (live markers move).
 pub const SESSIONS_OPEN_MS: u64 = 10_000;
-/// How often an open TUI looks for a new clove (the check itself is cached hourly).
-pub const UPGRADE_CHECK_MS: u64 = 60 * 60 * 1000;
+/// How often an open TUI looks for a new clove (clove-core caches the check
+/// for 5 minutes).
+pub const UPGRADE_CHECK_MS: u64 = 5 * 60 * 1000;
 const DOUBLE_CLICK_MS: u64 = 400;
 
 pub struct App {

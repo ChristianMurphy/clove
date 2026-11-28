@@ -296,7 +296,7 @@ export function usePrCheck(root: string | undefined) {
 /**
  * The latest release and the versions in play. Polls every 10 minutes and on
  * focus, which also notices a CLI or app upgraded by hand; GitHub itself is
- * asked at most hourly (clove-core's cache, shared with the CLI and TUI).
+ * asked every 5 minutes (clove-core's cache, shared with the CLI and TUI).
  */
 export function useUpgrade() {
   return useQuery({

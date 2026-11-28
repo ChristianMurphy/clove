@@ -1,4 +1,4 @@
-//! Updates. The check and its hourly cache live in clove-core, shared with
+//! Updates. The check and its cache live in clove-core, shared with
 //! the CLI and TUI. The CLI side of an upgrade (tap, formula, service) runs
 //! here with its steps on screen; replacing the app is `clove upgrade
 //! --app-only --relaunch-app`, started detached because this app quits first.
