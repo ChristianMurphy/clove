@@ -11,7 +11,7 @@ exit: 0
   "state": "[TMP]/state/repos/app-[REV]",
   "clone_root": "[TMP]/app/clones",
   "base": "origin/main",
-  "backend": "asif",
+  "backend": "[BACKEND]",
   "golden": {
     "generation": 1,
     "commit": "[SHA]",

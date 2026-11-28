@@ -134,6 +134,11 @@ fn filters(t: &Path) -> Vec<(String, String)> {
         (r"\b\d+(\.\d+)? ?(B|KB|MB|GB|K|M|G)\b".into(), "[SIZE]".into()),
         (r"\b[0-9a-f]{7,12}\b".into(), "[REV]".into()),
         (r"pid \d+".into(), "pid [PID]".into()),
+        // ASIF images need macOS 26; older runners get sparse ones.
+        (
+            r#""backend": "(asif|sparse)""#.into(),
+            r#""backend": "[BACKEND]""#.into(),
+        ),
         // Long values in `config get` are cut to fit, at a length that
         // depends on the temp dir's.
         (r"(clone_root +)\S+".into(), "$1[PATH]".into()),
