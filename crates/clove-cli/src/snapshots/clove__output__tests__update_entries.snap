@@ -1,0 +1,25 @@
+---
+source: crates/clove-cli/src/output.rs
+expression: "same(&v, old)"
+---
+[
+  {
+    "clone": "a",
+    "aborted": true
+  },
+  {
+    "clone": "b",
+    "update": {
+      "result": "conflict",
+      "base": "origin/main",
+      "strategy": "rebase",
+      "files": [
+        "a.txt"
+      ]
+    }
+  },
+  {
+    "clone": "c",
+    "error": "`c` has no update in progress"
+  }
+]

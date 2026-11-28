@@ -1,0 +1,17 @@
+---
+source: crates/clove-cli/src/output.rs
+expression: "same(&v, old)"
+---
+{
+  "removed": [
+    "a"
+  ],
+  "when_free": {
+    "b": [
+      "zsh (pid 12)"
+    ]
+  },
+  "removed_worktrees": [
+    "/w/plain"
+  ]
+}

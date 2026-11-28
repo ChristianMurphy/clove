@@ -1,0 +1,17 @@
+---
+source: crates/clove-cli/src/output.rs
+expression: "same(&typed, old)"
+---
+{
+  "at": 1700000000,
+  "kind": "clone",
+  "name": "feat-a",
+  "path": "/w/app.clove/feat-a/app",
+  "branch": "feat/a",
+  "head": "0123456789abcdef0123456789abcdef01234567",
+  "by": "auto-prune",
+  "reason": "PR #12 merged",
+  "branch_deleted": true,
+  "repo": "app",
+  "restore": "git branch feat/a 0123456789ab"
+}

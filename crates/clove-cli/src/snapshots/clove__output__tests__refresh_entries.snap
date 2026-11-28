@@ -1,0 +1,39 @@
+---
+source: crates/clove-cli/src/output.rs
+expression: "same(&v, old)"
+---
+[
+  {
+    "repo": "a",
+    "skipped": "fresh"
+  },
+  {
+    "repo": "b",
+    "golden": {
+      "generation": 3,
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "base": "origin/main",
+      "created_at": 1700000000,
+      "timings": [
+        {
+          "step": "fetch",
+          "ms": 12.5
+        }
+      ],
+      "steps": [
+        "deps"
+      ],
+      "dirty": false,
+      "step_hashes": {
+        "deps": "c1286bc695ee63d2"
+      },
+      "copied": [
+        ".env"
+      ]
+    }
+  },
+  {
+    "repo": "c",
+    "error": "boom"
+  }
+]
