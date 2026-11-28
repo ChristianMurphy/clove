@@ -24,6 +24,7 @@ import type {
   RepoSummary,
   ShellStatus,
   Step,
+  Upgraded,
   UpgradeState,
 } from "./types";
 
@@ -93,8 +94,10 @@ export const api = {
   /** Asks GitHub when forced, else only when the shared cache is an hour old. */
   checkUpgrade: (force: boolean) => invoke<UpgradeState>("check_upgrade", { force }),
   clearUpgradeError: () => invoke<null>("clear_upgrade_error"),
+  /** Tap, formula and service, with `upgrade-progress` events; the app stays open. */
+  upgradeCli: () => invoke<Upgraded>("upgrade_cli"),
   /** Quits; `clove upgrade` replaces the app and opens it again. */
-  startUpgrade: () => invoke<null>("start_upgrade"),
+  startUpgrade: (appOnly = false) => invoke<null>("start_upgrade", { appOnly }),
   restartApp: () => invoke<null>("restart_app"),
   openRelease: (url: string) => invoke<null>("open_release", { url }),
   openMain: (route?: string, action?: string) => invoke<void>("open_main", { route, action }),

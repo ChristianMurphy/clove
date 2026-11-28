@@ -441,6 +441,18 @@ pub fn cli_version() -> Option<String> {
 pub struct UpgradeOptions {
     /// The app's pid: wait for it to quit before replacing it, then open it again.
     pub relaunch_app: Option<u32>,
+    /// Only the app: the CLI side already ran, in the app ([`upgrade_cli`]).
+    pub app_only: bool,
+}
+
+/// Which steps a run takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    All,
+    /// Tap, formula and service; the app is only looked at.
+    Cli,
+    /// The cask alone.
+    App,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -454,6 +466,10 @@ pub struct Upgraded {
     /// notarizing it), when that left the app behind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_pending: Option<String>,
+    /// After [`upgrade_cli`]: the app version the tap has, newer than the
+    /// installed one, so the app should quit for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_ready: Option<String>,
 }
 
 /// Upgrades the Homebrew installs: refreshes our tap only (not every tap,
@@ -466,7 +482,8 @@ pub fn upgrade(r: &dyn Reporter, opts: &UpgradeOptions) -> Result<Upgraded> {
     let app_quit = opts
         .relaunch_app
         .map(|pid| wait_for_exit(pid, Duration::from_secs(60)));
-    let res = upgrade_inner(r, app_quit);
+    let phase = if opts.app_only { Phase::App } else { Phase::All };
+    let res = upgrade_inner(r, app_quit, phase);
     let path = cache_path();
     let mut c = load_cache(&path);
     c.upgrade_error = match &res {
@@ -485,8 +502,15 @@ pub fn upgrade(r: &dyn Reporter, opts: &UpgradeOptions) -> Result<Upgraded> {
     res
 }
 
+/// The CLI side of an upgrade, run by the app while it stays open: tap,
+/// formula, service. Says whether the tap has a newer app (`app_ready`),
+/// which the app then quits for (`upgrade --app-only --relaunch-app`).
+pub fn upgrade_cli(r: &dyn Reporter) -> Result<Upgraded> {
+    upgrade_inner(r, None, Phase::Cli)
+}
+
 /// `app_quit`: None from a terminal; from the app, whether it quit in time.
-fn upgrade_inner(r: &dyn Reporter, app_quit: Option<bool>) -> Result<Upgraded> {
+fn upgrade_inner(r: &dyn Reporter, app_quit: Option<bool>, phase: Phase) -> Result<Upgraded> {
     if crate::service::disabled() {
         bail!("CLOVE_NO_SERVICE is set: upgrades are off in this run");
     }
@@ -514,6 +538,8 @@ fn upgrade_inner(r: &dyn Reporter, app_quit: Option<bool>) -> Result<Upgraded> {
         .ok()
         .filter(|p| p.join(".git").exists());
     let auto_update = match &tap {
+        // The app's own run updated it moments ago.
+        _ if phase == Phase::App => false,
         Some(dir) => {
             crate::events::timed(r, &mut timings, "update tap", || {
                 stream(
@@ -543,13 +569,15 @@ fn upgrade_inner(r: &dyn Reporter, app_quit: Option<bool>) -> Result<Upgraded> {
         }
         c
     };
-    crate::events::timed(r, &mut timings, "upgrade clove", || {
-        stream(r, "upgrade clove", &mut brew_cmd(&["upgrade", FORMULA]))
-    })?;
-    if crate::service::installed().iter().all(|(_, on)| *on) {
-        crate::events::timed(r, &mut timings, "restart service", || {
-            crate::service::sync().map(|_| ())
+    if phase != Phase::App {
+        crate::events::timed(r, &mut timings, "upgrade clove", || {
+            stream(r, "upgrade clove", &mut brew_cmd(&["upgrade", FORMULA]))
         })?;
+        if crate::service::installed().iter().all(|(_, on)| *on) {
+            crate::events::timed(r, &mut timings, "restart service", || {
+                crate::service::sync().map(|_| ())
+            })?;
+        }
     }
     let mut app = false;
     let cask = cfg!(target_os = "macos")
@@ -558,7 +586,10 @@ fn upgrade_inner(r: &dyn Reporter, app_quit: Option<bool>) -> Result<Upgraded> {
             .stderr(Stdio::null())
             .status()
             .is_ok_and(|s| s.success());
-    if cask {
+    let mut app_ready = None;
+    if cask && phase == Phase::Cli {
+        app_ready = cask_update(&mut brew_cmd(&["info", "--cask", "--json=v2", CASK]));
+    } else if cask {
         if app_quit == Some(false) {
             bail!("the app didn't quit, so it wasn't upgraded: quit it and run clove upgrade");
         }
@@ -576,7 +607,8 @@ fn upgrade_inner(r: &dyn Reporter, app_quit: Option<bool>) -> Result<Upgraded> {
     }
     // The formula lands minutes after a release, the cask only once Apple
     // has notarized the app: say so rather than claim it's up to date.
-    let app_pending = cask
+    // A newer app already in the tap isn't pending: the app quits for it.
+    let app_pending = (cask && app_ready.is_none())
         .then(|| {
             let have = crate::util::run(&mut brew_cmd(&["list", "--cask", "--versions", CASK])).ok()?;
             let have = have.split_whitespace().nth(1)?.to_string();
@@ -597,7 +629,22 @@ fn upgrade_inner(r: &dyn Reporter, app_quit: Option<bool>) -> Result<Upgraded> {
         to: cli_version(),
         app,
         app_pending,
+        app_ready,
     })
+}
+
+/// The cask's version in the tap when it is newer than the installed app.
+fn cask_update(cmd: &mut Command) -> Option<String> {
+    let raw = crate::util::run(cmd).ok()?;
+    cask_outdated(&raw)
+}
+
+fn cask_outdated(raw: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let c = v.get("casks")?.get(0)?;
+    let want = c.get("version")?.as_str()?;
+    let have = c.get("installed")?.as_str()?;
+    newer(want, have).then(|| want.to_string())
 }
 
 /// Runs a command, its output lines as events of `step`; the error carries
@@ -704,6 +751,27 @@ pub fn clear_upgrade_error() -> Result<()> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn a_newer_cask_in_the_tap_is_ready() {
+        let info = |v: &str, have: &str| {
+            format!(
+                r#"{{"formulae":[],"casks":[{{"token":"clove-app","version":"{v}","installed":"{have}","outdated":false}}]}}"#
+            )
+        };
+        assert_eq!(cask_outdated(&info("0.1.31", "0.1.30")), Some("0.1.31".into()));
+        assert_eq!(cask_outdated(&info("0.1.30", "0.1.30")), None);
+        assert_eq!(
+            cask_outdated(&info("0.1.30", "0.1.31")),
+            None,
+            "a newer app by hand"
+        );
+        assert_eq!(
+            cask_outdated(r#"{"casks":[{"version":"0.1.31","installed":null}]}"#),
+            None
+        );
+        assert_eq!(cask_outdated("not json"), None);
+    }
 
     #[test]
     fn versions_order_like_semver() {

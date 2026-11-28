@@ -246,6 +246,7 @@ pub fn run() {
             upgrade::upgrade_status,
             upgrade::check_upgrade,
             upgrade::clear_upgrade_error,
+            upgrade::upgrade_cli,
             upgrade::start_upgrade,
             upgrade::restart_app,
             upgrade::open_release,
