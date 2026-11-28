@@ -883,6 +883,21 @@ const commands: Record<string, (a: Args) => unknown> = {
   upgrade_status: () => mockUpgrade(),
   check_upgrade: () => mockUpgrade(),
   clear_upgrade_error: () => null,
+  upgrade_cli: async () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await wait(600);
+    for (const [step, took] of [
+      ["update tap", 780],
+      ["upgrade clove", 2400],
+      ["restart service", 190],
+    ] as const) {
+      emit("upgrade-progress", { event: "start", step });
+      await wait(took);
+      emit("upgrade-progress", { event: "done", step, took });
+    }
+    await wait(400);
+    return { from: "0.1.22", to: MOCK_LATEST, app: false, app_ready: MOCK_LATEST };
+  },
   start_upgrade: () => {
     try {
       sessionStorage.setItem("clove-mock-upgraded", "1");

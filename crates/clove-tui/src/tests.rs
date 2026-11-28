@@ -2625,6 +2625,7 @@ fn a_newer_clove_shows_in_the_footer_and_k_upgrades() {
             to: Some("0.9.0".into()),
             app: false,
             app_pending: None,
+            app_ready: None,
         })),
     ));
     a.modal = None;

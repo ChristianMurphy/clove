@@ -1,6 +1,7 @@
 //! Updates. The check and its hourly cache live in clove-core, shared with
-//! the CLI and TUI; the upgrade itself is `clove upgrade --relaunch-app`,
-//! started detached because it replaces this app, which quits first.
+//! the CLI and TUI. The CLI side of an upgrade (tap, formula, service) runs
+//! here with its steps on screen; replacing the app is `clove upgrade
+//! --app-only --relaunch-app`, started detached because this app quits first.
 
 use crate::commands::CmdResult;
 use crate::ops::block;
@@ -8,7 +9,7 @@ use clove_core::upgrade::{self, Source, Status};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 #[derive(Serialize)]
 pub struct UpgradeState {
@@ -68,16 +69,40 @@ pub async fn clear_upgrade_error() -> CmdResult<()> {
     block(upgrade::clear_upgrade_error).await
 }
 
-/// Hands the upgrade to the CLI, detached, and quits: the CLI waits for this
-/// process to exit, upgrades formula and cask, then opens the app again.
-/// Output goes to `~/.clove/logs/upgrade.log`; a failure lands in the cache
-/// for the relaunched app to show.
+/// Sends each step of [`upgrade_cli`] to the window as `upgrade-progress`.
+struct Emit(AppHandle);
+
+impl clove_core::Reporter for Emit {
+    fn event(&self, e: clove_core::Event) {
+        // Brew's own lines are for the log, not the dialog.
+        if !matches!(e, clove_core::Event::Output { .. }) {
+            let _ = self.0.emit("upgrade-progress", e);
+        }
+    }
+}
+
+/// The CLI side of an update, while the app stays open: tap, formula,
+/// service. `app_ready` in the answer means the tap has a newer app, which
+/// [`start_upgrade`] then quits for.
 #[tauri::command]
-pub async fn start_upgrade(app: AppHandle) -> CmdResult<()> {
+pub async fn upgrade_cli(app: AppHandle) -> CmdResult<upgrade::Upgraded> {
+    block(move || upgrade::upgrade_cli(&Emit(app))).await
+}
+
+/// Hands the rest to the CLI, detached, and quits: the CLI waits for this
+/// process to exit, upgrades the cask (and, with `app_only` false, the
+/// formula first), then opens the app again. Output goes to
+/// `~/.clove/logs/upgrade.log`; a failure lands in the cache for the
+/// relaunched app to show.
+#[tauri::command]
+pub async fn start_upgrade(app: AppHandle, app_only: Option<bool>) -> CmdResult<()> {
     block(move || {
         let cli = clove_core::service::cli_exe()?;
         let log = clove_core::state_home().join("logs/upgrade.log");
-        spawn_detached(&cli, &log)?;
+        // `--app-only` came with this app; an older CLI runs the whole upgrade.
+        let app_only = app_only.unwrap_or(false)
+            && upgrade::cli_version().is_some_and(|v| !upgrade::newer(upgrade::VERSION, &v));
+        spawn_detached(&cli, &log, app_only)?;
         // Let the command answer before the webview goes away.
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(300));
@@ -88,14 +113,19 @@ pub async fn start_upgrade(app: AppHandle) -> CmdResult<()> {
     .await
 }
 
-fn spawn_detached(cli: &Path, log: &PathBuf) -> anyhow::Result<()> {
+fn spawn_detached(cli: &Path, log: &PathBuf, app_only: bool) -> anyhow::Result<()> {
     use std::os::unix::process::CommandExt;
     if let Some(dir) = log.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let out = std::fs::File::create(log)?;
+    let pid = std::process::id().to_string();
+    let mut args = vec!["upgrade", "--relaunch-app", &pid];
+    if app_only {
+        args.push("--app-only");
+    }
     Command::new(cli)
-        .args(["upgrade", "--relaunch-app", &std::process::id().to_string()])
+        .args(&args)
         .env("CLOVE_NO_UPDATE_CHECK", "1")
         .stdin(Stdio::null())
         .stderr(out.try_clone()?)

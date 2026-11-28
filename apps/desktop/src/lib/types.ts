@@ -440,6 +440,17 @@ export type InstallSource = "brew" | "manual";
 /** A GitHub release (`clove_core::upgrade::Release`). */
 export type Release = { version: string; url: string; notes: string; published_at: string | null };
 
+/** What the CLI side of an update did (`upgrade::Upgraded`). */
+export type Upgraded = {
+  from: string;
+  to: string | null;
+  app: boolean;
+  /** The release whose app Apple is still notarizing: the app stays as is. */
+  app_pending?: string;
+  /** A newer app in the tap: the app quits to install it. */
+  app_ready?: string;
+};
+
 /** Where clove stands against its latest release (`upgrade::UpgradeState`). */
 export type UpgradeState = {
   /** The running app's version. */

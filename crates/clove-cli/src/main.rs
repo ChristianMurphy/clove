@@ -379,6 +379,9 @@ enum Cmd {
         /// From the app: wait for this pid to quit, upgrade, open the app again.
         #[arg(long, hide = true, value_name = "PID")]
         relaunch_app: Option<u32>,
+        /// With --relaunch-app: only the app; the app already upgraded the CLI.
+        #[arg(long, hide = true, requires = "relaunch_app")]
+        app_only: bool,
     },
 }
 
@@ -1408,7 +1411,8 @@ fn run(cli: Cli) -> Result<()> {
             check,
             background,
             relaunch_app,
-        } => cmd_upgrade(&cli, *check, *background, *relaunch_app, r)?,
+            app_only,
+        } => cmd_upgrade(&cli, *check, *background, *relaunch_app, *app_only, r)?,
     }
     Ok(())
 }
@@ -1418,6 +1422,7 @@ fn cmd_upgrade(
     check: bool,
     background: bool,
     relaunch_app: Option<u32>,
+    app_only: bool,
     r: &dyn clove_core::Reporter,
 ) -> Result<()> {
     use clove_core::upgrade;
@@ -1450,7 +1455,10 @@ fn cmd_upgrade(
         }
         return Ok(());
     }
-    let opts = upgrade::UpgradeOptions { relaunch_app };
+    let opts = upgrade::UpgradeOptions {
+        relaunch_app,
+        app_only,
+    };
     let up = upgrade::upgrade(r, &opts)?;
     if cli.json {
         return emit(&up);
