@@ -14,6 +14,7 @@ import { type MouseEvent, type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCloneActions } from "@/hooks/use-clone-actions";
+import { attentionText } from "@/lib/attention";
 import { type CloneAction, type CloneActionId, pick } from "@/lib/clone-actions";
 import type { TreeRow } from "@/lib/fork-tree";
 import { bytes, since } from "@/lib/format";
@@ -326,8 +327,16 @@ function Changes({ clone: c, check }: { clone: CloneInfo; check?: MergeCheck }) 
         merged
       </span>,
     );
+  const attention = attentionText(pr);
+  // Needs attention: the PR leads, rose, with what it needs on hover.
+  if (pr && attention)
+    prParts.push(
+      <span key="!" className="font-mono text-[11.5px] font-medium text-rose" title={attention}>
+        #{pr.number}!
+      </span>,
+    );
   const openPr =
-    pr?.state === "open" ? (
+    pr?.state === "open" && !attention ? (
       <span key="o" className="font-mono text-[11.5px] text-muted-foreground" title={`PR #${pr.number} open`}>
         #{pr.number}
       </span>

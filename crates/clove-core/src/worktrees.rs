@@ -892,6 +892,7 @@ mod tests {
             head_oid: git(&w.path, &["rev-parse", "HEAD"]),
             title: String::new(),
             url: String::new(),
+            attention: None,
         };
         let checks: Vec<WorktreeCheck> = r
             .clove
@@ -950,6 +951,7 @@ mod tests {
                             head_oid,
                             title: String::new(),
                             url: String::new(),
+                            attention: None,
                         };
                         (k.clone(), pr)
                     })

@@ -11,8 +11,14 @@ exit: 0
     ],
     "WorktreeRemove": [
       { "hooks": [{ "type": "command", "command": "clove hook worktree-remove" }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "clove hook attention" }] }
+    ],
+    "PostToolUse": [
+      { "hooks": [{ "type": "command", "command": "clove hook attention" }] }
     ]
   }
 }
 --- stderr
-merge into ~/.claude/settings.json (or .claude/settings.json in a repo); `claude --worktree <name>` and subagent worktrees then become clove clones
+merge into ~/.claude/settings.json (or .claude/settings.json in a repo); `claude --worktree <name>` and subagent worktrees then become clove clones, and the session hears when its clone's PR needs attention

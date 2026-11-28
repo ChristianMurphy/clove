@@ -1,0 +1,71 @@
+about: >
+  prs lists open PRs of clones with what needs attention, and the Claude Code
+  hook tells an agent in the clone once. GitHub is a fake `gh` answering from ${tmp}/prs.
+fixture: basic
+bin:
+  gh: |
+    #!/bin/sh
+    # Same fake as prune.yaml: each `cN: pullRequests(headRefName: "b")` gets
+    # ${tmp}/prs/<b, / as _>.json, or no PR.
+    q=$(printf '%s\n' "$@" | sed -n 's/^query=//p')
+    printf '{"data":{"repository":{'
+    printf '%s' "$q" | grep -o 'c[0-9]*: pullRequests(headRefName: "[^"]*"' | {
+      sep=
+      while IFS= read -r m; do
+        key=${m%%:*}; b=${m#*\"}; b=${b%\"}
+        f="${tmp}/prs/$(printf %s "$b" | tr / _).json"
+        printf '%s"%s":{"nodes":[%s]}' "$sep" "$key" "$(cat "$f" 2>/dev/null)"
+        sep=,
+      done
+    }
+    printf '}}}\n'
+steps:
+  - run: clove init --yes --json
+  - sh: mkdir -p ${tmp}/prs
+  - run: clove new feat/red --json
+    capture: { red: path }
+  - run: clove new feat/green --json
+  - sh: >
+      printf '%s' '{"number":7,"state":"OPEN","headRefOid":"abc","title":"red","url":"u7","isCrossRepository":false,
+      "reviewDecision":"CHANGES_REQUESTED","mergeable":"CONFLICTING",
+      "commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
+      {"__typename":"CheckRun","name":"rust-linux","conclusion":"FAILURE"}]}}}}]},
+      "reviewThreads":{"nodes":[{"isResolved":false}]}}' > ${tmp}/prs/feat_red.json &&
+      printf '%s' '{"number":8,"state":"OPEN","headRefOid":"def","title":"green","url":"u8","isCrossRepository":false,
+      "reviewDecision":"APPROVED","mergeable":"MERGEABLE"}' > ${tmp}/prs/feat_green.json
+  # clove asks GitHub only for a github.com origin.
+  - sh: git remote set-url origin https://github.com/acme/app.git
+  - run: clove check-prs
+
+  - run: clove prs --json
+    expect:
+      json:
+        - clone: feat-red
+          number: 7
+          new: true
+          attention:
+            summary: "CI failing in rust-linux; review requests changes; 1 unresolved review thread; merge conflicts"
+            reasons: [{ kind: checks_failing, jobs: [rust-linux] }, { kind: changes_requested }, { kind: conflicts }]
+        - { clone: feat-green, number: 8, attention: null, new: false }
+  - name: --json doesn't mark it seen; a plain prs does
+    run: clove prs
+    expect: { stdout: ["● CI failing in rust-linux"] }
+  - run: clove prs --json
+    expect: { json: [{ clone: feat-red, new: false }] }
+
+  - name: the hook tells Claude once, in the clone
+    run: clove hook attention
+    in: ${red}
+    stdin: '{"hook_event_name":"PostToolUse","cwd":"${red}"}'
+    expect:
+      json:
+        hookSpecificOutput:
+          hookEventName: PostToolUse
+          additionalContext: "~clove: PR #7 for this clone needs attention: CI failing in rust-linux"
+  - run: clove hook attention
+    in: ${red}
+    stdin: '{"hook_event_name":"UserPromptSubmit","cwd":"${red}"}'
+    expect: { not_stdout: ["clove:"] }
+  - name: Pi has its own record
+    run: clove hook attention --agent pi --dir ${red}
+    expect: { stdout: ["clove: PR #7"] }

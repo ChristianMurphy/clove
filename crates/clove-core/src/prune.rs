@@ -28,6 +28,9 @@ pub struct Pr {
     pub head_oid: String,
     pub title: String,
     pub url: String,
+    /// Open PRs only: failing checks, review asking for changes, conflicts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attention: Option<crate::attention::Attention>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -561,23 +564,27 @@ fn which(bin: &str) -> bool {
 }
 
 /// One GraphQL request for every (id, branch): PRs whose head is the branch
-/// (newest first, same repo only), or the PR itself for `pr/N` branches.
+/// (newest first, same repo only), or the PR itself for `pr/N` branches,
+/// with what PR attention needs (checks, review, mergeability).
 fn lookup_prs(
     root: &Path,
     owner: &str,
     repo: &str,
     asks: &[(String, String)],
 ) -> Result<BTreeMap<String, Pr>> {
-    const FIELDS: &str = "number state headRefOid title url isCrossRepository";
+    let fields = format!(
+        "number state headRefOid title url isCrossRepository {}",
+        crate::attention::GRAPHQL_FIELDS
+    );
     let mut parts = vec![];
     let mut keys = BTreeMap::new();
     for (n, (id, b)) in asks.iter().enumerate() {
         let key = format!("c{n}");
         let pr_number = b.strip_prefix("pr/").and_then(|s| s.parse::<u32>().ok());
         parts.push(match pr_number {
-            Some(num) => format!("{key}: pullRequest(number: {num}) {{ {FIELDS} }}"),
+            Some(num) => format!("{key}: pullRequest(number: {num}) {{ {fields} }}"),
             None => format!(
-                "{key}: pullRequests(headRefName: {}, first: 5, orderBy: {{field: CREATED_AT, direction: DESC}}) {{ nodes {{ {FIELDS} }} }}",
+                "{key}: pullRequests(headRefName: {}, first: 5, orderBy: {{field: CREATED_AT, direction: DESC}}) {{ nodes {{ {fields} }} }}",
                 serde_json::to_string(b)?
             ),
         });
@@ -635,6 +642,7 @@ fn parse_prs(v: &serde_json::Value, keys: &BTreeMap<String, String>) -> BTreeMap
                 head_oid: n["headRefOid"].as_str()?.to_string(),
                 title: n["title"].as_str().unwrap_or_default().to_string(),
                 url: n["url"].as_str().unwrap_or_default().to_string(),
+                attention: crate::attention::from_graphql(n),
             })
         });
         if let Some(pr) = pr {

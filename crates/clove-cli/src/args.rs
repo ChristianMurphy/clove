@@ -102,6 +102,10 @@ pub enum Cmd {
     /// terminal, an editor, an agent in between), ports, age. --stop ends
     /// them; never clove itself or the shell running it.
     Ps(PsArgs),
+    /// Open PRs of clones and what needs attention on them: failing checks,
+    /// review asking for changes or open threads, merge conflicts. Read from
+    /// the PR watcher's cache; with the agent session linked to each clone.
+    Prs(PrsArgs),
     /// Coding-agent sessions (Claude Code and its subagents, Codex, pi,
     /// Antigravity) linked to clones: the ones that made a clone, ran in it,
     /// ran on its branch, or named it in tool calls. Read from the agents'
@@ -194,6 +198,17 @@ pub enum HookAction {
     OpencodeWorktreeAbort,
     /// OpenCode worktree list: JSON on stdin; prints clove's worktree inventory as JSON.
     OpencodeWorktreeList,
+    /// Claude Code UserPromptSubmit/PostToolUse hook: when the clone's PR
+    /// needs attention and the agent wasn't told yet, prints context for it.
+    /// Reads the PR cache only.
+    Attention {
+        /// Who is told: claude (hook JSON on stdin and out) or pi (plain text).
+        #[arg(long, default_value = "claude")]
+        agent: String,
+        /// Folder the agent works in (default: the hook input's cwd, else this one).
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -572,6 +587,13 @@ pub struct PsArgs {
     /// With --stop: don't ask.
     #[arg(short, long, requires = "stop")]
     pub yes: bool,
+}
+
+#[derive(Args)]
+pub struct PrsArgs {
+    /// Every repo clove manages (default: this one; outside a repo, all).
+    #[arg(long)]
+    pub all: bool,
 }
 
 #[derive(Args)]

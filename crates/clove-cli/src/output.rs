@@ -190,6 +190,31 @@ pub struct DiffFile<'a> {
 }
 
 /// Each output against the same value built with `json!`, on fixture data.
+/// `prs`: one open PR of a clone.
+#[derive(Serialize)]
+pub struct PrRow {
+    pub repo: String,
+    pub clone: String,
+    pub branch: Option<String>,
+    pub number: u32,
+    pub title: String,
+    pub url: String,
+    pub attention: Option<clove_core::Attention>,
+    /// Attention not yet shown by a plain `clove prs` (--json never marks it seen).
+    pub new: bool,
+    /// The session most tied to the clone: the strongest link, then the latest.
+    pub session: Option<PrSession>,
+}
+
+#[derive(Serialize)]
+pub struct PrSession {
+    pub source: String,
+    pub id: String,
+    pub title: String,
+    pub link: &'static str,
+    pub live: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

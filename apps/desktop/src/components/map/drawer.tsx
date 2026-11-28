@@ -7,6 +7,7 @@ import { SessionsSection } from "@/components/sessions";
 import { Button } from "@/components/ui/button";
 import { barsFromTimings, Waterfall } from "@/components/waterfall";
 import { useOpenDiff } from "@/hooks/use-clone-actions";
+import { attentionOf } from "@/lib/attention";
 import { ago, bytes, ms, shortSha, since } from "@/lib/format";
 import { copyText, useCheckpoints, useCloneDiff, usePrs } from "@/lib/queries";
 import type { CloneInfo, OtherWorktree, RepoStatus } from "@/lib/types";
@@ -224,6 +225,7 @@ function CloneDetails({ status, clone: c, clones }: { status: RepoStatus; clone:
               <span className={cn(pr.state === "merged" ? "text-sage" : "text-foreground")}>
                 #{pr.number} · {pr.state}
               </span>
+              {attentionOf(pr) && <span className="text-rose">{attentionOf(pr)?.summary}</span>}
               {pr.url && (
                 <Button
                   variant="ghost"

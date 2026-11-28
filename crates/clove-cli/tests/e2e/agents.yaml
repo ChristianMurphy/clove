@@ -14,7 +14,7 @@ steps:
       json:
         - { what: Claude Code skill, state: installed, path: "${home}/.claude/skills/clove/SKILL.md" }
         - { what: Claude Code instructions, state: installed }
-        - { what: Claude Code worktree hooks, state: installed }
+        - { what: Claude Code hooks, state: installed }
         - { what: Codex instructions, state: installed, path: "${home}/.codex/AGENTS.md" }
       exist: ["${home}/.claude/skills/clove/SKILL.md"]
       contains:

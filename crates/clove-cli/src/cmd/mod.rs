@@ -9,6 +9,7 @@ mod init;
 mod list;
 mod mount;
 mod new;
+mod prs;
 mod prune;
 mod ps;
 mod refresh;
@@ -56,6 +57,7 @@ pub fn run(ctx: &Ctx, cmd: Option<&Cmd>) -> Result<()> {
         Cmd::Rewind(a) => checkpoints::rewind(ctx, a),
         Cmd::Fork(a) => new::fork(ctx, a),
         Cmd::Ps(a) => ps::ps(ctx, a),
+        Cmd::Prs(a) => prs::prs(ctx, a),
         Cmd::Sessions(a) => sessions::sessions(ctx, a),
         Cmd::Status => status::status(ctx),
         Cmd::Mount(a) => mount::mount(ctx, a),

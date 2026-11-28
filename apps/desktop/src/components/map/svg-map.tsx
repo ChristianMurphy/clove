@@ -6,11 +6,12 @@
 // the scene's frame loop (scene.ts) straight into attributes, so stems,
 // cloves, labels and badges always move together.
 
-import { Activity } from "lucide-react";
+import { Activity, GitPullRequest } from "lucide-react";
 import { type CSSProperties, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CLOVE_PATH } from "@/components/glyph";
 import { ProcessesBrief } from "@/components/processes";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { attentionText } from "@/lib/attention";
 import { MOD } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { BULB_R, BulbArt, type BulbShape, bulbShape, contourPath, contourRadius, rimPath } from "./bulb";
@@ -476,6 +477,18 @@ function Clove({ m, leaving, ctx, parts }: { m: SceneNode; leaving: boolean; ctx
           <TooltipContent className="p-2">
             <ProcessesBrief procs={ctx.inUse(c.name)} />
           </TooltipContent>
+        </Tooltip>
+      )}
+      {attentionText(pr) && (
+        // Its PR needs attention: a rose badge at the other shoulder.
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <g className="map-attention" transform="translate(15 -15)" aria-label={attentionText(pr) ?? undefined}>
+              <circle r={6.5} />
+              <GitPullRequest x={-4} y={-4} width={8} height={8} strokeWidth={2.75} />
+            </g>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-72 p-2 text-[12px]">{attentionText(pr)}</TooltipContent>
         </Tooltip>
       )}
       {count > 3 && (

@@ -2,7 +2,7 @@
 ### status before
 Claude Code skill | .claude/skills/clove/SKILL.md | Missing
 Claude Code instructions | .claude/CLAUDE.md | Missing
-Claude Code worktree hooks | .claude/settings.json | Missing
+Claude Code hooks | .claude/settings.json | Missing
 Codex instructions | .codex/AGENTS.md | Missing
 OpenCode skill | .config/opencode/skills/clove/SKILL.md | Missing
 OpenCode plugin | .config/opencode/plugins/clove.js | Missing
@@ -12,7 +12,7 @@ Pi extension | .pi/agent/extensions/clove.js | Missing
 ### install
 Claude Code skill | .claude/skills/clove/SKILL.md | Installed
 Claude Code instructions | .claude/CLAUDE.md | Installed
-Claude Code worktree hooks | .claude/settings.json | Installed
+Claude Code hooks | .claude/settings.json | Installed
 Codex instructions | .codex/AGENTS.md | Installed
 OpenCode skill | .config/opencode/skills/clove/SKILL.md | Installed
 OpenCode plugin | .config/opencode/plugins/clove.js | Installed
@@ -23,7 +23,7 @@ Pi extension | .pi/agent/extensions/clove.js | Installed
 ### status
 Claude Code skill | .claude/skills/clove/SKILL.md | Installed
 Claude Code instructions | .claude/CLAUDE.md | Installed
-Claude Code worktree hooks | .claude/settings.json | Installed
+Claude Code hooks | .claude/settings.json | Installed
 Codex instructions | .codex/AGENTS.md | Installed
 OpenCode skill | .config/opencode/skills/clove/SKILL.md | Installed
 OpenCode plugin | .config/opencode/plugins/clove.js | Installed
@@ -35,7 +35,7 @@ Pi extension | .pi/agent/extensions/clove.js | Installed
 .claude/CLAUDE.md:
 <!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->
 ## clove
-In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`).
+In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`). Working on a clone's PR, `clove prs --json` says if checks fail, review asks for changes or it conflicts.
 <!-- clove:end -->
 
 .claude/settings.json:
@@ -60,6 +60,26 @@ In repos clove manages (`clove repos` lists them), make worktrees with `clove ne
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "clove hook attention"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "clove hook attention"
+          }
+        ]
+      }
     ]
   }
 }
@@ -73,7 +93,7 @@ In repos clove manages (`clove repos` lists them), make worktrees with `clove ne
 .codex/AGENTS.md:
 <!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->
 ## clove
-In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`).
+In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`). Working on a clone's PR, `clove prs --json` says if checks fail, review asks for changes or it conflicts.
 <!-- clove:end -->
 
 .config/
@@ -92,7 +112,7 @@ In repos clove manages (`clove repos` lists them), make worktrees with `clove ne
 .pi/agent/AGENTS.md:
 <!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->
 ## clove
-In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`).
+In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`). Working on a clone's PR, `clove prs --json` says if checks fail, review asks for changes or it conflicts.
 <!-- clove:end -->
 
 .pi/agent/extensions/
@@ -107,7 +127,7 @@ In repos clove manages (`clove repos` lists them), make worktrees with `clove ne
 ### remove
 Claude Code skill | .claude/skills/clove/SKILL.md | Missing
 Claude Code instructions | .claude/CLAUDE.md | Missing
-Claude Code worktree hooks | .claude/settings.json | Missing
+Claude Code hooks | .claude/settings.json | Missing
 Codex instructions | .codex/AGENTS.md | Missing
 OpenCode skill | .config/opencode/skills/clove/SKILL.md | Missing
 OpenCode plugin | .config/opencode/plugins/clove.js | Missing
@@ -117,7 +137,7 @@ Pi extension | .pi/agent/extensions/clove.js | Missing
 ### status
 Claude Code skill | .claude/skills/clove/SKILL.md | Missing
 Claude Code instructions | .claude/CLAUDE.md | Missing
-Claude Code worktree hooks | .claude/settings.json | Missing
+Claude Code hooks | .claude/settings.json | Missing
 Codex instructions | .codex/AGENTS.md | Missing
 OpenCode skill | .config/opencode/skills/clove/SKILL.md | Missing
 OpenCode plugin | .config/opencode/plugins/clove.js | Missing
@@ -148,6 +168,26 @@ Pi extension | .pi/agent/extensions/clove.js | Missing
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "clove hook attention"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "clove hook attention"
+          }
+        ]
+      }
     ]
   }
 }
@@ -165,7 +205,7 @@ Pi extension | .pi/agent/extensions/clove.js | Missing
 ### status before
 Claude Code skill | .claude/skills/clove/SKILL.md | Missing
 Claude Code instructions | .claude/CLAUDE.md | Missing
-Claude Code worktree hooks | .claude/settings.json | Missing
+Claude Code hooks | .claude/settings.json | Missing
 Codex instructions | .codex/AGENTS.md | Outdated
 OpenCode skill | .config/opencode/skills/clove/SKILL.md | Missing
 OpenCode instructions | .config/opencode/AGENTS.md | Missing
@@ -177,7 +217,7 @@ Pi extension | .pi/agent/extensions/clove.js | Missing
 ### install
 Claude Code skill | .claude/skills/clove/SKILL.md | Installed
 Claude Code instructions | .claude/CLAUDE.md | Installed
-Claude Code worktree hooks | .claude/settings.json | Installed
+Claude Code hooks | .claude/settings.json | Installed
 Codex instructions | .codex/AGENTS.md | Installed
 OpenCode skill | .config/opencode/skills/clove/SKILL.md | Installed
 OpenCode instructions | .config/opencode/AGENTS.md | Installed
@@ -190,7 +230,7 @@ Pi extension | .pi/agent/extensions/clove.js | Installed
 ### status
 Claude Code skill | .claude/skills/clove/SKILL.md | Installed
 Claude Code instructions | .claude/CLAUDE.md | Installed
-Claude Code worktree hooks | .claude/settings.json | Installed
+Claude Code hooks | .claude/settings.json | Installed
 Codex instructions | .codex/AGENTS.md | Installed
 OpenCode skill | .config/opencode/skills/clove/SKILL.md | Installed
 OpenCode instructions | .config/opencode/AGENTS.md | Installed
@@ -205,7 +245,7 @@ Pi extension | .pi/agent/extensions/clove.js | Installed
 
 <!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->
 ## clove
-In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`).
+In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`). Working on a clone's PR, `clove prs --json` says if checks fail, review asks for changes or it conflicts.
 <!-- clove:end -->
 
 .claude/settings.json.before-clove:
@@ -243,6 +283,26 @@ In repos clove manages (`clove repos` lists them), make worktrees with `clove ne
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "clove hook attention"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "clove hook attention"
+          }
+        ]
+      }
     ]
   }
 }
@@ -258,7 +318,7 @@ top
 
 <!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->
 ## clove
-In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`).
+In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`). Working on a clone's PR, `clove prs --json` says if checks fail, review asks for changes or it conflicts.
 <!-- clove:end -->
 
 bottom
@@ -270,7 +330,7 @@ bottom
 
 <!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->
 ## clove
-In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`).
+In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`). Working on a clone's PR, `clove prs --json` says if checks fail, review asks for changes or it conflicts.
 <!-- clove:end -->
 
 .config/opencode/plugins/
@@ -292,7 +352,7 @@ x
 
 <!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->
 ## clove
-In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`).
+In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`). Working on a clone's PR, `clove prs --json` says if checks fail, review asks for changes or it conflicts.
 <!-- clove:end -->
 
 .pi/agent/CLAUDE.md:
@@ -310,7 +370,7 @@ In repos clove manages (`clove repos` lists them), make worktrees with `clove ne
 ### remove
 Claude Code skill | .claude/skills/clove/SKILL.md | Missing
 Claude Code instructions | .claude/CLAUDE.md | Missing
-Claude Code worktree hooks | .claude/settings.json | Missing
+Claude Code hooks | .claude/settings.json | Missing
 Codex instructions | .codex/AGENTS.md | Missing
 OpenCode skill | .config/opencode/skills/clove/SKILL.md | Missing
 OpenCode instructions | .config/opencode/AGENTS.md | Missing
@@ -321,7 +381,7 @@ Pi extension | .pi/agent/extensions/clove.js | Missing
 ### status
 Claude Code skill | .claude/skills/clove/SKILL.md | Missing
 Claude Code instructions | .claude/CLAUDE.md | Missing
-Claude Code worktree hooks | .claude/settings.json | Missing
+Claude Code hooks | .claude/settings.json | Missing
 Codex instructions | .codex/AGENTS.md | Missing
 OpenCode skill | .config/opencode/skills/clove/SKILL.md | Missing
 OpenCode instructions | .config/opencode/AGENTS.md | Missing
@@ -405,7 +465,7 @@ Pi extension | .pi/agent/extensions/clove.js | Installed
 .config/opencode/AGENTS.md:
 <!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->
 ## clove
-In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`).
+In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`). Working on a clone's PR, `clove prs --json` says if checks fail, review asks for changes or it conflicts.
 <!-- clove:end -->
 
 .config/opencode/plugins/
@@ -422,7 +482,7 @@ In repos clove manages (`clove repos` lists them), make worktrees with `clove ne
 .pi/agent/AGENTS.md:
 <!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->
 ## clove
-In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`).
+In repos clove manages (`clove repos` lists them), make worktrees with `clove new <branch> --json` (ready in ~1s with dependencies installed; prints the path), never `git worktree add`. Run `clove guide` before using clove: it covers running commands in a clone, removing only your own clones, and finding clones the service pruned after their PR merged (`clove log`). Working on a clone's PR, `clove prs --json` says if checks fail, review asks for changes or it conflicts.
 <!-- clove:end -->
 
 .pi/agent/extensions/

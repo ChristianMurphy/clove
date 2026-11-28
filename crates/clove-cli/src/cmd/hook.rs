@@ -85,6 +85,21 @@ pub fn hook(a: &HookArgs) -> Result<()> {
             };
             c.remove(&name, &opts, &r)?;
         }
+        HookAction::Attention { agent, dir } => {
+            // Never fails the agent's turn: no input, no clone, no news all print nothing.
+            let input = if agent == "claude" {
+                read_input().unwrap_or_default()
+            } else {
+                serde_json::Value::Null
+            };
+            let dir = dir
+                .clone()
+                .or_else(|| input["cwd"].as_str().map(PathBuf::from))
+                .or_else(|| std::env::current_dir().ok());
+            if let Some(text) = dir.and_then(|d| clove_core::attention::tell(&d, agent)) {
+                println!("{}", attention_output(&input, &text));
+            }
+        }
         HookAction::Check { dir } => {
             let dir = match dir {
                 Some(dir) => dir.clone(),
@@ -171,4 +186,42 @@ fn plain_worktree_remove(path: &Path) -> Result<()> {
     cmd.args(["worktree", "remove"]);
     clove_core::util::output(cmd.arg("--").arg(&path)).context("git worktree remove")?;
     Ok(())
+}
+
+/// What a Claude Code hook prints to add `text` to the context: the
+/// documented hookSpecificOutput for the events it is installed on (see
+/// https://code.claude.com/docs/en/hooks, "Add context for Claude"); plain
+/// text otherwise (Pi, or a person running it).
+fn attention_output(input: &serde_json::Value, text: &str) -> String {
+    match input["hook_event_name"].as_str() {
+        Some(event @ ("UserPromptSubmit" | "PostToolUse")) => serde_json::json!({
+            "hookSpecificOutput": { "hookEventName": event, "additionalContext": text }
+        })
+        .to_string(),
+        _ => text.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attention_speaks_claude_json_and_plain_text() {
+        let out = attention_output(
+            &serde_json::json!({"hook_event_name": "PostToolUse", "cwd": "/x"}),
+            "clove: hi",
+        );
+        assert_eq!(
+            out,
+            r#"{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"clove: hi"}}"#
+        );
+        let v: serde_json::Value = serde_json::from_str(&attention_output(
+            &serde_json::json!({"hook_event_name": "UserPromptSubmit"}),
+            "x",
+        ))
+        .unwrap();
+        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit");
+        assert_eq!(attention_output(&serde_json::Value::Null, "x"), "x");
+    }
 }

@@ -8,9 +8,11 @@
 
 Installs a skill at `~/.claude/skills/clove/SKILL.md`, adds the instructions to `~/.claude/CLAUDE.md`, and adds native `WorktreeCreate` and `WorktreeRemove` hooks to `~/.claude/settings.json`. In repos clove manages, `claude --worktree` and subagent worktrees become clones. Elsewhere, the hooks make the same plain worktree Claude would.
 
+It also adds `UserPromptSubmit` and `PostToolUse` hooks (`clove hook attention`). When the clone a session works in has a PR that needs attention (failing checks, changes requested, unresolved threads, conflicts), Claude gets one line of context about it, once per change. A running session gets it on its next tool call or prompt; an idle one when you next write to it. The hook reads clove's cache only and prints nothing otherwise. → [PRs that need attention](commands.md#prs-that-need-attention)
+
 ## Codex
 
-Adds the instructions to `~/.codex/AGENTS.md`.
+Adds the instructions to `~/.codex/AGENTS.md`. They tell Codex to run `clove prs --json` when it works on a clone's PR.
 
 ## OpenCode
 
@@ -22,6 +24,8 @@ Registers a native `clove` worktree strategy to create, remove and list worktree
 
 In managed repos the plugin also gives the agent three tools. `clove_new` takes a branch (or `pr:123`) and an optional base, and returns the clone's path, name and branch. `clove_list` lists the clones. `clove_remove` removes one by name. It refuses a clone with uncommitted changes and passes clove's message back to the agent; it only discards them when the agent sets `force`.
 
+The instructions tell OpenCode to run `clove prs --json` when it works on a clone's PR; the plugin doesn't add PR attention on its own.
+
 The plugin checks whether a repo is managed when loaded. Reload or restart OpenCode after `clove init` or `clove deinit`.
 
 Before uninstalling the plugin or downgrading OpenCode, remove any OpenCode worktrees that use the `clove` strategy, either through OpenCode or with `clove rm`. OpenCode tracks which strategy owns each worktree. `clove agents remove` can remove the clove plugin even if `opencode` is no longer on `PATH`.
@@ -30,7 +34,7 @@ Before uninstalling the plugin or downgrading OpenCode, remove any OpenCode work
 
 Installs `skills/clove/SKILL.md` and `extensions/clove.js` in `~/.pi/agent`, or `$PI_CODING_AGENT_DIR` if set. It adds the instructions to the first existing global context file in Pi's order: `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD`. If none exists, it creates `AGENTS.md`.
 
-Pi's `ExtensionAPI` has no native `WorktreeCreate` or `WorktreeRemove` hooks. The extension uses `before_agent_start` to add a repo-aware prompt guideline in repos clove manages, and registers the same `clove_new`, `clove_list` and `clove_remove` tools as the OpenCode plugin when a session starts in one. It leaves other repos alone.
+Pi's `ExtensionAPI` has no native `WorktreeCreate` or `WorktreeRemove` hooks. The extension uses `before_agent_start` to add a repo-aware prompt guideline in repos clove manages, and registers the same `clove_new`, `clove_list` and `clove_remove` tools as the OpenCode plugin when a session starts in one. It leaves other repos alone. A second `before_agent_start` handler runs `clove hook attention --agent pi` and, when the clone's PR needs attention and that changed since Pi was last told, adds it as a message, so Pi hears it when you next prompt.
 
 ## Their sessions
 
@@ -41,6 +45,7 @@ clove also reads the agents' own logs, locally, to link each session to the clon
 - `clove hook claude` prints the settings block.
 - `clove hook opencode` prints the OpenCode plugin.
 - `clove hook pi` prints the self-contained extension.
+- `clove hook attention` is the PR attention hook (Claude Code JSON on stdin; `--agent pi --dir <path>` for plain text).
 - `clove agents status` shows what's installed.
 - `clove agents remove` takes the integration out.
 - `clove doctor` flags missing or outdated integrations.

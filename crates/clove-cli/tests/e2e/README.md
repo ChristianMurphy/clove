@@ -87,8 +87,8 @@ before it.
 
 ## Not covered
 
-- `pr:N` and anything reading a real pull request: they need GitHub. `prune`
-  runs against a fake `gh` instead.
+- `pr:N` and anything reading a real pull request: they need GitHub. `prune` and
+  `prs` run against a fake `gh` instead.
 - `service` on Linux: systemd units have no dry run and would reach the
   user's real systemd manager. macOS runs it with `CLOVE_SERVICE_DRY_RUN=1`.
 - `upgrade`, `tui`, `new -x` and `update --resolve`: they need Homebrew,

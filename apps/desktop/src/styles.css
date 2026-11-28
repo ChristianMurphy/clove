@@ -740,6 +740,14 @@ html:active-view-transition-type(fade)::view-transition-new(page) {
 .map-in-use svg {
   color: var(--muted-foreground);
 }
+.map-attention circle {
+  fill: var(--background);
+  stroke: color-mix(in oklab, var(--rose) 60%, transparent);
+  stroke-width: 1;
+}
+.map-attention svg {
+  color: var(--rose);
+}
 .map-skin-count rect {
   fill: var(--background);
   stroke: color-mix(in oklab, var(--bottle) 45%, transparent);
