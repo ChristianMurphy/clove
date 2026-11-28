@@ -26,7 +26,8 @@ use model::Msg;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::event::{
-    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture,
 };
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{
@@ -82,6 +83,11 @@ pub fn run(start_dir: &Path) -> Result<()> {
         }
         if app.needs_pr_check() {
             effects.push(Effect::CheckPrs { force: false });
+        }
+        if app.needs_procs()
+            && let Some(root) = app.root()
+        {
+            effects.push(Effect::LoadProcs { root });
         }
         if app.needs_upgrade_check() && std::env::var_os("CLOVE_NO_UPDATE_CHECK").is_none() {
             effects.push(Effect::CheckUpgrade { force: false });
@@ -215,6 +221,13 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
         }
         Effect::LoadDiff { root, name } => worker::load_diff(tx.clone(), root, name),
         Effect::LoadCheckpoints { root, name } => worker::load_checkpoints(tx.clone(), root, name),
+        Effect::LoadProcs { root } => {
+            if !app.procs_loading {
+                app.procs_loading = true;
+                app.procs_ms = Some(app.now_ms);
+                worker::load_procs(tx.clone(), root);
+            }
+        }
         Effect::CheckUpgrade { force } => {
             app.upgrade_checked_ms = Some(app.now_ms);
             worker::check_upgrade(tx.clone(), force);
@@ -357,7 +370,9 @@ fn setup() -> Result<()> {
         std::io::stderr(),
         EnterAlternateScreen,
         EnableMouseCapture,
-        EnableBracketedPaste
+        EnableBracketedPaste,
+        // Focus events pause the process scans while another window is in front.
+        EnableFocusChange
     )?;
     Ok(())
 }
@@ -377,6 +392,7 @@ fn restore() {
     let _ = execute!(
         std::io::stderr(),
         DisableBracketedPaste,
+        DisableFocusChange,
         DisableMouseCapture,
         LeaveAlternateScreen,
         ratatui::crossterm::cursor::Show

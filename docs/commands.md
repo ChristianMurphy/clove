@@ -20,6 +20,8 @@ clove diff feat-login --packages # changed lines per package (--stat: per file)
 clove rename swift-basil login   # rename a clone; its branch follows if named after it and unpushed
 clove update                     # in a clone: rebase onto the latest base, rerun changed setup steps
 clove setup                      # in a clone, after a pull: rerun the setup steps that changed
+clove ps                         # what uses this clone: pid, program, the app it runs in, ports, age (--all: every clone)
+clove ps feat-login --stop       # stop them, asking first (--pid N: just one, --kill: SIGKILL what ignores it after 3s)
 
 # clean up
 clove rm feat-login              # unmount, delete, and delete the branch unless it has unpushed work (--keep-branch keeps it)
@@ -55,8 +57,17 @@ Every feature is in three places:
 - **The terminal UI:** `clove` on its own (or `clove tui`), with mouse support.
   - A sidebar lists every repo, its clones, and whether its golden image is fresh.
   - `s` settings (Enter edits or toggles, ←/→ picks the file it saves to, `x` resets) · `g` clean up · `L` removal history · `t` clone timings · `A` add a repo · Enter quits into the selected clone.
+  - `p` lists the processes using the selected clone (also shown in its details, and as ◉ on its row), and stops one (`x`) or all (`X`) after asking.
   - `v` shows a clone's changes: a file list (`g` groups it by package) beside a split or unified diff (`s`), syntax-highlighted, with changed words marked. Lockfiles, generated and large files start folded (`z` opens one); `e` opens a file in `$EDITOR`.
-- **The desktop app** (macOS and Linux): the same sidebar, settings, cleanup and history, plus a popover listing every clone. `D` on a clone opens the same diff view, built on [@pierre/diffs](https://diffs.com). On macOS it opens from the menu bar; on Linux from the tray icon's menu ("Quick open…").
+- **The desktop app** (macOS and Linux): the same sidebar, settings, cleanup and history, plus a popover listing every clone. `D` on a clone opens the same diff view, built on [@pierre/diffs](https://diffs.com). A clone's details on the map list the processes using it, with stop buttons; the list and map mark clones in use, and the palette has "Processes using …". On macOS it opens from the menu bar; on Linux from the tray icon's menu ("Quick open…").
+
+## Processes using a clone
+
+A clone can't be removed, rewound or unmounted cleanly while something has files open in it. `clove ps` says what: each process, the app it runs under (found by walking its parents to a terminal or editor, with an agent like `claude` or a `tmux` in between), its listening ports and age. A daemon with no app over it says `no app`. Helpers clove stops by itself before an unmount, removal or rename (git's fsmonitor daemon, which `core.fsmonitor` leaves in every worktree you run git in, and daemons started from the clone whose parent exited) are marked `(helper)` and don't count as in use. A removal asked while the clone is in use waits for these; stopping them lets it go right away.
+
+Stopping sends SIGHUP to shells (an interactive shell ignores SIGTERM; closing its window sends the same) and SIGTERM to the rest. clove re-checks that each process still uses the clone first, and never stops itself, its UIs, the shell running the command, or another user's process.
+
+Cost: one `lsof` for all of a repo's clones (about 130ms on macOS whatever the clone count; a walk of /proc on Linux), plus syscalls for each process. The TUI scans every 10s while its main view shows and every 3s with the list open; the app every 20s for its markers and every 4s while a list shows. Both pause while their window is in the background, and rescan after a stop or a manual refresh. The background service never scans.
 
 ## Updating a clone
 

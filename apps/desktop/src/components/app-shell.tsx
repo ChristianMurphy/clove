@@ -12,6 +12,7 @@ import { AddRepoDialog } from "./add-repo-dialog";
 import { CommandPalette } from "./command-palette";
 import { NewCloneDialog } from "./new-clone-dialog";
 import { OpsPanel } from "./ops-panel";
+import { ProcessesDialog } from "./processes";
 import { RemoveCloneDialog } from "./remove-clone-dialog";
 import { RenameCloneDialog } from "./rename-clone-dialog";
 import { RewindDialog } from "./rewind-dialog";
@@ -96,6 +97,7 @@ export function AppShell() {
       <RemoveCloneDialog />
       <RewindDialog />
       <RenameCloneDialog />
+      <ProcessesDialog />
       <RemoveWorktreeDialog />
       <AdoptDialog />
       <UpgradeDialog />

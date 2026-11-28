@@ -13,24 +13,24 @@ expression: s
 │ + add repo         ││         U / X   update to latest base / abort        │ed      3h     14M   │
 │                    ││             o   open in $EDITOR                      │        4d     14M   │
 │                    ││             v   see its changes (diff)               │        3h     14M   │
+│                    ││             p   processes using it · stop them       │                     │
 │                    ││             t   how fast clones come (timings)       │                     │
 │                    ││             N   rename (its branch may follow)       │                     │
 │                    ││             /   filter by name or branch             │                     │
 │                    ││         ↑↓ jk   move · wheel scrolls                 │                     │
 │                    ││                                                      │                     │
 │                    ││  CHECKPOINTS AND FORKS                               │                     │
-│                    ││             c   checkpoint · worktree: make a clone  │                     │
-│                    ││             b   rewind to a checkpoint               │─────────────────────╯
-│                    ││             f   fork: a new clone, a copy of it now  │─────────────────────╮
+│                    ││             c   checkpoint · worktree: make a clone  │─────────────────────╯
+│                    ││             b   rewind to a checkpoint               │─────────────────────╮
+│                    ││             f   fork: a new clone, a copy of it now  │                     │
 │                    ││         ← → *   fold / unfold forks · * all          │                     │
 │                    ││                                                      │                     │
 │                    ││  GOLDEN IMAGE                                        │                     │
 │                    ││             r   refresh to latest base               │                     │
-│                    ││             i   build it (first time)                │                     │
-│ ────────────────── ││             l   watch the last operation             │                     │
-│ s settings         ││                                                      │                     │
-│ g cleanup          ││  ANYWHERE                                            │               3.2s  │
-│ D doctor           ││   tab [ ] 1-9   switch repository                    │                6ms  │
-│ S service          ││             A   add a repo clove doesn't manage yet  │                     │
+│ ────────────────── ││             i   build it (first time)                │                     │
+│ s settings         ││             l   watch the last operation             │                     │
+│ g cleanup          ││                                                      │               3.2s  │
+│ D doctor           ││  ANYWHERE                                            │                6ms  │
+│ S service          ││   tab [ ] 1-9   switch repository                    │                     │
 ╰────────────────────╯│                                                      │─────────────────────╯
  esc close            ╰──────────────────────────────────────────────────────╯

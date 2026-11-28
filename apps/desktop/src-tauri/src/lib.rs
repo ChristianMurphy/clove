@@ -241,6 +241,8 @@ pub fn run() {
             commands::list_checkpoints,
             commands::checkpoint_clone,
             commands::drop_checkpoint,
+            commands::clone_processes,
+            commands::stop_processes,
             commands::shell_status,
             commands::shell_install,
             ops::start_op,

@@ -3311,3 +3311,197 @@ fn rename_buttons_are_clickable() {
         Task::Rename { force: true, .. }
     ));
 }
+
+// ---- processes ---------------------------------------------------------
+
+fn proc(
+    pid: i32,
+    label: &str,
+    app: Option<&str>,
+    via: Option<&str>,
+    ports: &[u16],
+    age: u64,
+) -> clove_core::CloneProcess {
+    clove_core::CloneProcess {
+        pid,
+        ppid: 1,
+        command: label.split(' ').next().unwrap().into(),
+        label: label.into(),
+        args: format!("{label} --flag"),
+        app: app.map(String::from),
+        via: via.map(String::from),
+        ports: ports.to_vec(),
+        age_secs: Some(age),
+        keep: None,
+        helper: false,
+    }
+}
+
+fn scanned(app: &mut App) {
+    let mut fsm = proc(700, "git fsmonitor", None, None, &[], 86_400);
+    fsm.args = "git fsmonitor--daemon run --detach".into();
+    fsm.helper = true;
+    let mut me = proc(4100, "zsh", Some("Ghostty"), None, &[], 7200);
+    me.keep = Some("it runs clove".into());
+    let procs: Procs = [
+        (
+            "feat-login".to_string(),
+            vec![
+                me,
+                proc(4120, "zsh", Some("Ghostty"), Some("claude"), &[], 3600),
+                proc(4188, "node", Some("Ghostty"), Some("claude"), &[3000, 9229], 600),
+            ],
+        ),
+        ("fix-race".to_string(), vec![fsm]),
+        ("detached".to_string(), vec![]),
+    ]
+    .into_iter()
+    .collect();
+    app.on_msg(Msg::Procs {
+        root: "/work/app".into(),
+        result: Ok(procs),
+    });
+}
+
+#[test]
+fn in_use_clones_show_their_processes() {
+    let mut app = app();
+    app.service = Some(true);
+    scanned(&mut app);
+    let (s, _) = render(&mut app, 160, 28);
+    insta::assert_snapshot!("procs_in_detail", s);
+    assert!(s.contains("◉ feat-login"), "in-use marker:\n{s}");
+    assert!(s.contains("● pierre-onboarding-flow"), "idle clone keeps its dot");
+    assert!(
+        s.contains("● fix-race"),
+        "only a helper (fsmonitor): not in use:\n{s}"
+    );
+    // "p lists" in the detail is a button.
+    let (x, y) = find(&s, "p lists");
+    click(&mut app, x, y);
+    assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.name == "feat-login"));
+}
+
+#[test]
+fn p_lists_processes_and_stops_one_after_asking() {
+    let mut app = app();
+    scanned(&mut app);
+    // feat-login is selected: the scan's age is reset so the list opens fresh.
+    let fx = key(&mut app, KeyCode::Char('p'));
+    assert!(fx.is_empty());
+    assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.name == "feat-login"));
+    assert_eq!(app.procs_ms, None);
+    // The shell running clove is kept: x on it says so instead of asking.
+    key(&mut app, KeyCode::Char('x'));
+    assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.confirm.is_none()));
+    assert!(app.toasts.iter().any(|t| t.text.contains("it runs clove")));
+    app.toasts.clear();
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Down);
+    let (s, _) = render(&mut app, 120, 28);
+    insta::assert_snapshot!("procs_list", s);
+    // Its keys are in the dialog, and clickable: X asks to stop them all.
+    let (x, y) = find(&s, "X stop all");
+    click(&mut app, x, y);
+    assert!(
+        matches!(&app.modal, Some(Modal::Procs(v)) if v.confirm == Some(None)),
+        "{:?}",
+        app.modal
+    );
+    key(&mut app, KeyCode::Esc);
+    assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.confirm.is_none()));
+    key(&mut app, KeyCode::Char('x'));
+    let (s, _) = render(&mut app, 120, 28);
+    insta::assert_snapshot!("procs_confirm", s);
+    let fx = key(&mut app, KeyCode::Enter);
+    let Some(Effect::Spawn { id, .. }) = fx.first().cloned() else {
+        panic!("{fx:?}")
+    };
+    assert!(matches!(
+        &app.job(id).unwrap().task,
+        Task::StopProcs { name, pids: Some(p), kill: false } if name == "feat-login" && p == &vec![4188]
+    ));
+    // Back on the list, which rescans once the stop is done.
+    assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.confirm.is_none()));
+    app.procs_ms = Some(app.now_ms);
+    app.on_msg(Msg::Done(
+        id,
+        Ok(Outcome::Stopped(clove_core::Stopped {
+            stopped: vec![4188],
+            ..Default::default()
+        })),
+    ));
+    assert_eq!(app.procs_ms, None);
+    assert!(app.toasts.iter().any(|t| t.text == "stopped 1 process"));
+}
+
+#[test]
+fn stop_all_asks_and_k_forces() {
+    let mut app = app();
+    scanned(&mut app);
+    key(&mut app, KeyCode::Char('p'));
+    key(&mut app, KeyCode::Char('X'));
+    assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.confirm == Some(None)));
+    // Esc backs out of the question, not the list.
+    key(&mut app, KeyCode::Esc);
+    assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.confirm.is_none()));
+    key(&mut app, KeyCode::Char('X'));
+    let fx = key(&mut app, KeyCode::Char('k'));
+    let Some(Effect::Spawn { id, .. }) = fx.first().cloned() else {
+        panic!("{fx:?}")
+    };
+    assert!(matches!(
+        &app.job(id).unwrap().task,
+        Task::StopProcs {
+            pids: None,
+            kill: true,
+            ..
+        }
+    ));
+    // An unmounted clone: nothing to list.
+    key(&mut app, KeyCode::Esc);
+    app.selected = 2;
+    key(&mut app, KeyCode::Char('p'));
+    assert!(app.modal.is_none());
+}
+
+#[test]
+fn scans_only_while_focused_and_faster_with_the_list_open() {
+    let mut app = app();
+    assert!(app.needs_procs(), "first scan right away");
+    app.procs_ms = Some(app.now_ms);
+    app.now_ms += crate::app::PROCS_OPEN_MS;
+    assert!(!app.needs_procs(), "main view: every PROCS_MS");
+    key(&mut app, KeyCode::Char('p'));
+    app.procs_ms = Some(app.now_ms);
+    app.now_ms += crate::app::PROCS_OPEN_MS;
+    assert!(app.needs_procs(), "list open: every PROCS_OPEN_MS");
+    app.on_input(TermEvent::FocusLost);
+    assert!(!app.needs_procs(), "paused without focus");
+    app.on_input(TermEvent::FocusGained);
+    assert!(app.needs_procs());
+    // Other dialogs pause it too.
+    app.modal = Some(Modal::Help);
+    assert!(!app.needs_procs());
+    // ctrl-r rescans now.
+    app.modal = None;
+    app.procs_ms = Some(app.now_ms);
+    app.on_input(TermEvent::Key(KeyEvent::new(
+        KeyCode::Char('r'),
+        KeyModifiers::CONTROL,
+    )));
+    assert!(app.needs_procs());
+}
+
+#[test]
+fn a_clone_removing_when_free_says_what_it_waits_on() {
+    let mut cl = clones();
+    cl[0].removing_when_free = true;
+    let mut app = app_with(true, cl);
+    scanned(&mut app);
+    let (s, _) = render(&mut app, 160, 28);
+    assert!(s.contains("held by zsh, node in Ghostty · p stops"), "{s}");
+    key(&mut app, KeyCode::Char('p'));
+    let (s, _) = render(&mut app, 120, 28);
+    assert!(s.contains("removing when free: it goes once these exit"), "{s}");
+}

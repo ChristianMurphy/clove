@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { WorktreeList } from "@/components/worktree-list";
 import { api } from "@/lib/api";
 import { tildify } from "@/lib/format";
-import { checkPrs, copyPath, useClones, useRepo, useStatus, useWorktrees } from "@/lib/queries";
+import { checkPrs, copyPath, keys, useClones, useRepo, useStatus, useWorktrees } from "@/lib/queries";
 import { withTransition } from "@/lib/transition";
 import { setUi } from "@/lib/ui";
 
@@ -37,7 +37,10 @@ export function RepoPage() {
         void clones.refetch();
         void worktrees.refetch();
       });
-      if (repo) void checkPrs(qc, repo.root, true).catch(() => {});
+      if (repo) {
+        void checkPrs(qc, repo.root, true).catch(() => {});
+        void qc.invalidateQueries({ queryKey: keys.processes(repo.root) });
+      }
     };
     window.addEventListener("clove:refetch", refetch);
     return () => window.removeEventListener("clove:refetch", refetch);

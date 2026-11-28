@@ -80,6 +80,13 @@ pub enum Task {
         id: String,
         force: bool,
     },
+    /// Stops processes using clone `name`: `pids`, or all it may when None;
+    /// `kill`: SIGKILL what still runs after the grace period.
+    StopProcs {
+        name: String,
+        pids: Option<Vec<i32>>,
+        kill: bool,
+    },
     /// A new clone `name`, a copy of `from` as it is now.
     Fork {
         from: String,
@@ -180,6 +187,7 @@ pub enum Outcome {
     Rewound(clove_core::Rewound),
     Forked(CloneInfo),
     Renamed(Box<clove_core::Renamed>),
+    Stopped(clove_core::Stopped),
 }
 
 pub use clove_core::Cleanup;
@@ -234,6 +242,11 @@ pub enum Msg {
         root: PathBuf,
         name: String,
         result: Result<Vec<clove_core::CheckpointInfo>, String>,
+    },
+    /// The processes using each mounted clone of repo `root`.
+    Procs {
+        root: PathBuf,
+        result: Result<Procs, String>,
     },
     /// The latest release, asked for when `forced`, else maybe from the cache.
     Upgrade {
@@ -371,6 +384,13 @@ impl Job {
             Task::Rewind { name, id, .. } => format!("rewind {name} to {id}"),
             Task::Fork { from, name } => format!("fork {from} as {name}"),
             Task::Rename { name, to, .. } => format!("rename {name} to {to}"),
+            Task::StopProcs { name, pids: None, .. } => format!("stop processes in {name}"),
+            Task::StopProcs {
+                name, pids: Some(p), ..
+            } if p.len() == 1 => format!("stop pid {} in {name}", p[0]),
+            Task::StopProcs {
+                name, pids: Some(p), ..
+            } => format!("stop {} processes in {name}", p.len()),
             Task::RemoveWorktree { name, .. } => format!("remove worktree {name}"),
             Task::Adopt { name, .. } => format!("make {name} a clone"),
             Task::Mount { name } => format!("mount {name}"),
@@ -406,6 +426,7 @@ impl Job {
             Task::Checkpoint { .. } => "checkpointing",
             Task::Rewind { .. } => "rewinding",
             Task::Fork { .. } => "forking",
+            Task::StopProcs { .. } => "stopping",
             Task::Adopt { .. } => "adopting",
             Task::Rename { .. } => "renaming",
             Task::Mount { .. } => "mounting",
@@ -423,6 +444,7 @@ impl Job {
             | Task::RemoveTree { name, .. }
             | Task::Checkpoint { name }
             | Task::Rewind { name, .. }
+            | Task::StopProcs { name, .. }
             | Task::Fork { from: name, .. }
             | Task::Rename { name, .. }
             | Task::Mount { name }
@@ -847,6 +869,20 @@ pub struct RewindView {
     pub focus_cancel: bool,
 }
 
+/// Processes by clone name.
+pub type Procs = BTreeMap<String, Vec<clove_core::CloneProcess>>;
+
+/// The processes using a clone, to stop them.
+#[derive(Debug, Clone)]
+pub struct ProcsView {
+    pub name: String,
+    pub cursor: usize,
+    /// Asking before stopping: these pids (None: all it may stop).
+    pub confirm: Option<Option<Vec<i32>>>,
+    /// Cancel has focus in the question (else stop).
+    pub focus_cancel: bool,
+}
+
 /// Names a fork of a clone.
 #[derive(Debug, Clone)]
 pub struct ForkForm {
@@ -870,6 +906,7 @@ pub enum Modal {
     Rename(RenameForm),
     Adopt(AdoptForm),
     Rewind(RewindView),
+    Procs(ProcsView),
     Fork(ForkForm),
     Gc(GcView),
     Doctor(DoctorView),

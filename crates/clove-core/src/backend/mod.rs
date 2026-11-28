@@ -19,9 +19,13 @@ mod sys_macos;
 compile_error!("clove supports macOS and Linux");
 
 #[cfg(target_os = "linux")]
-pub use sys_linux::{fs_type, is_mounted, users};
+pub(crate) use sys_linux::proc_info;
+#[cfg(target_os = "linux")]
+pub use sys_linux::{fs_type, is_mounted, users, users_of};
 #[cfg(target_os = "macos")]
-pub use sys_macos::{detach, flush, fs_type, is_mounted, users};
+pub(crate) use sys_macos::proc_info;
+#[cfg(target_os = "macos")]
+pub use sys_macos::{detach, flush, fs_type, is_mounted, users, users_of};
 
 use crate::repo::Clove;
 use anyhow::{Result, bail};
@@ -228,19 +232,42 @@ pub fn volume_id(path: &Path) -> Option<u64> {
 }
 
 /// A process with files (or its cwd) open on a volume.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct VolumeUser {
     pub pid: i32,
     pub command: String,
+    /// TCP ports it listens on.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<u16>,
+}
+
+/// A process as the kernel describes it (`proc_pidinfo`, /proc).
+#[derive(Debug, Clone)]
+pub(crate) struct ProcInfo {
+    pub ppid: i32,
+    pub uid: u32,
+    /// The kernel's short name (16 chars; a version number for some CLIs).
+    pub comm: String,
+    pub exe: Option<PathBuf>,
+    /// Unix seconds; None when the kernel won't say (another user's process).
+    pub started: Option<u64>,
+    /// argv; None when the kernel won't say.
+    pub args: Option<Vec<String>>,
 }
 
 /// A human name for a process holding a volume, from its full command line.
 pub fn describe(u: &VolumeUser) -> String {
-    let args = std::process::Command::new("ps")
-        .args(["-o", "args=", "-p", &u.pid.to_string()])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase())
+    let args = proc_info(u.pid)
+        .and_then(|i| i.args)
+        .map(|a| a.join(" "))
         .unwrap_or_default();
+    friendly_name(&u.command, &args)
+}
+
+/// "git fsmonitor", "turbo daemon (node)": what a daemon is, from its
+/// command line; else `command`.
+pub(crate) fn friendly_name(command: &str, args: &str) -> String {
+    let args = args.to_lowercase();
     let named = [
         ("fsmonitor--daemon", "git fsmonitor"),
         ("bazel", "bazel"),
@@ -251,9 +278,9 @@ pub fn describe(u: &VolumeUser) -> String {
         ("watchman", "watchman"),
     ];
     match named.iter().find(|(needle, _)| args.contains(needle)) {
-        Some((_, name)) if !name.contains(u.command.as_str()) => format!("{name} ({})", u.command),
+        Some((_, name)) if !name.contains(command) => format!("{name} ({command})"),
         Some((_, name)) => name.to_string(),
-        None => u.command.clone(),
+        None => command.to_string(),
     }
 }
 
@@ -329,51 +356,24 @@ pub fn stop_processes(pids: &[i32], grace: std::time::Duration) {
         .iter()
         .map(|&pid| VolumeUser {
             pid,
-            command: String::new(),
+            ..Default::default()
         })
         .collect();
     stop(&users, grace);
 }
 
-#[cfg(target_os = "linux")]
 fn proc_parent_and_exe(pid: i32) -> Option<(i32, PathBuf)> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // pid (comm) state ppid ...; comm may hold spaces and parens.
-    let ppid = stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()?;
-    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
-    Some((ppid, exe))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn proc_parent_and_exe(pid: i32) -> Option<(i32, PathBuf)> {
-    let out = std::process::Command::new("ps")
-        .args(["-o", "ppid=,comm=", "-p", &pid.to_string()])
-        .output()
-        .ok()?;
-    let s = String::from_utf8_lossy(&out.stdout);
-    let (ppid, exe) = s.trim().split_once(' ')?;
-    Some((ppid.trim().parse().ok()?, PathBuf::from(exe.trim())))
+    proc_info(pid).and_then(|i| Some((i.ppid, i.exe?)))
 }
 
 /// Owner of a process.
-#[cfg(target_os = "linux")]
 fn proc_uid(pid: i32) -> Option<u32> {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(format!("/proc/{pid}")).ok().map(|m| m.uid())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn proc_uid(pid: i32) -> Option<u32> {
-    let out = std::process::Command::new("ps")
-        .args(["-o", "uid=", "-p", &pid.to_string()])
-        .output()
-        .ok()?;
-    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+    proc_info(pid).map(|i| i.uid)
 }
 
 /// Whether clove may signal this process at all: the user's own, never
 /// launchd or clove itself. A last guard behind every caller's own checks.
-fn may_stop(pid: i32) -> bool {
+pub(crate) fn may_stop(pid: i32) -> bool {
     // SAFETY: getuid has no preconditions.
     let me = unsafe { libc::getuid() };
     pid > 1 && pid as u32 != std::process::id() && proc_uid(pid) == Some(me)
@@ -421,7 +421,8 @@ mod daemon_tests {
 
     #[test]
     fn reads_a_process_parent_and_executable() {
-        let mut child = std::process::Command::new("sleep").arg("5").spawn().unwrap();
+        // The real binary: a PATH `sleep` may be a coreutils multicall link.
+        let mut child = std::process::Command::new("/bin/sleep").arg("5").spawn().unwrap();
         let (ppid, exe) = proc_parent_and_exe(child.id() as i32).unwrap();
         child.kill().unwrap();
         let _ = child.wait();

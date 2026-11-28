@@ -18,11 +18,12 @@ import { type Pull, usePull } from "@/components/map/pull";
 import { CloneRadialMenu, ImageRadialMenu } from "@/components/map/radial-menu";
 import { Scene } from "@/components/map/scene";
 import { bulbSeed, type MapScene, type SceneNode, SceneView } from "@/components/map/svg-map";
+import { busy } from "@/components/processes";
 import { Button } from "@/components/ui/button";
 import { type Box, useMapCamera } from "@/hooks/use-map-camera";
 import { startOp, useOps } from "@/lib/ops";
 import { usePrefs } from "@/lib/prefs";
-import { openIn, usePrCheck, usePrs } from "@/lib/queries";
+import { openIn, usePrCheck, useProcesses, usePrs } from "@/lib/queries";
 import type { CloneInfo, OtherWorktree, RepoStatus } from "@/lib/types";
 import { setBulbs, setUi, useUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
@@ -87,6 +88,7 @@ export function RepoGraph({
   const closedBulbs = useMemo(() => new Set(closedList ?? []), [closedList]);
   const { data: prs } = usePrs(status.root);
   usePrCheck(status.root);
+  const { data: procs } = useProcesses(status.root);
   const ops = useOps();
   const refreshing = ops.some(
     (o) => o.status === "running" && o.req.root === status.root && (o.req.kind === "refresh" || o.req.kind === "init"),
@@ -130,6 +132,8 @@ export function RepoGraph({
     newest,
     current,
     prOf: (name) => prs?.get(name)?.pr,
+    inUse: (name) => busy(procs?.[name]),
+    showProcesses: (name) => setUi({ processes: { root: status.root, clone: name } }),
     picked: picked?.name,
     pickedWorktree: pickedWt?.path,
     // Only a picked image looks picked on the map: at rest, nothing does.

@@ -716,3 +716,25 @@ pub async fn checkpoint_clone(
 pub async fn drop_checkpoint(root: PathBuf, name: String, id: String) -> CmdResult<()> {
     block(move || Clove::open(&root)?.drop_checkpoint(&name, &id)).await
 }
+
+/// The processes using each clone of the repo (an unmounted one has none).
+/// One lsof for all: ~130ms on macOS whatever the clone count, so the app
+/// polls it only while its window is in front (see `useProcesses`).
+#[tauri::command]
+pub async fn clone_processes(
+    root: PathBuf,
+) -> CmdResult<std::collections::BTreeMap<String, Vec<clove_core::CloneProcess>>> {
+    block(move || Clove::open(&root)?.processes(&[])).await
+}
+
+/// Stops processes using a clone (`clove ps --stop`): `pids`, or every one
+/// clove may stop when null. Waits up to 3s for them to exit.
+#[tauri::command]
+pub async fn stop_processes(
+    root: PathBuf,
+    name: String,
+    pids: Option<Vec<i32>>,
+    kill: bool,
+) -> CmdResult<clove_core::Stopped> {
+    block(move || Clove::open(&root)?.stop_processes(&name, pids.as_deref(), kill)).await
+}

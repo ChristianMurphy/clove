@@ -105,51 +105,201 @@ pub fn fs_type(path: &Path) -> Option<String> {
 /// holding only directory fds don't count: those are FSEvents watch roots,
 /// opened `O_EVTONLY`, which never keep a volume from unmounting.
 pub fn users(mount_point: &Path) -> Vec<VolumeUser> {
-    let Ok(out) = Command::new("lsof")
-        .args(["-n", "-P", "-F", "pcft", "+f", "--"])
-        .arg(mount_point)
-        .output()
-    else {
-        return vec![];
-    };
-    parse_users(&String::from_utf8_lossy(&out.stdout), std::process::id() as i32)
+    users_of(&[mount_point.to_path_buf()]).pop().unwrap_or_default()
 }
 
-fn parse_users(lsof: &str, me: i32) -> Vec<VolumeUser> {
-    // pid → (command, holds only numbered directory fds)
-    let mut seen: Vec<(i32, String, bool)> = vec![];
-    let mut fd = String::new();
+/// [`users`] of several mounts, in their order, with each user's listening
+/// TCP ports. One lsof: it walks every process whatever the mount count.
+pub fn users_of(mounts: &[PathBuf]) -> Vec<Vec<VolumeUser>> {
+    let live: Vec<&PathBuf> = mounts.iter().filter(|m| is_mounted(m)).collect();
+    if live.is_empty() {
+        return vec![vec![]; mounts.len()];
+    }
+    // `-i` ORs with the mounts: listening sockets of every process come too,
+    // and only those of a mount's users are kept.
+    let Ok(out) = Command::new("lsof")
+        .args(["-n", "-P", "-F", "pcftn", "-iTCP", "-sTCP:LISTEN", "+f", "--"])
+        .args(&live)
+        .output()
+    else {
+        return vec![vec![]; mounts.len()];
+    };
+    let real: Vec<PathBuf> = mounts
+        .iter()
+        .map(|m| m.canonicalize().unwrap_or_else(|_| m.clone()))
+        .collect();
+    parse_users(
+        &String::from_utf8_lossy(&out.stdout),
+        &real,
+        std::process::id() as i32,
+    )
+}
+
+/// lsof `-F pcftn` output, split by mount (longest path prefix wins).
+fn parse_users(lsof: &str, mounts: &[PathBuf], me: i32) -> Vec<Vec<VolumeUser>> {
+    struct Seen {
+        pid: i32,
+        command: String,
+        ports: Vec<u16>,
+        /// Per mount: (has a file there, holds only numbered directory fds).
+        on: Vec<(bool, bool)>,
+    }
+    let mut seen: Vec<Seen> = vec![];
+    let (mut fd, mut kind) = (String::new(), String::new());
     for line in lsof.lines() {
         let Some((tag, v)) = line.split_at_checked(1) else {
             continue;
         };
         match tag {
-            "p" => seen.push((v.parse().unwrap_or(0), String::new(), true)),
+            "p" => seen.push(Seen {
+                pid: v.parse().unwrap_or(0),
+                command: String::new(),
+                ports: vec![],
+                on: vec![(false, true); mounts.len()],
+            }),
             "c" => {
                 if let Some(cur) = seen.last_mut() {
-                    cur.1 = v.to_string();
+                    cur.command = v.to_string();
                 }
             }
             "f" => fd = v.to_string(),
-            "t" => {
-                if let Some(cur) = seen.last_mut() {
-                    let watch = v == "DIR" && fd.bytes().all(|b| b.is_ascii_digit());
-                    cur.2 &= watch;
+            "t" => kind = v.to_string(),
+            "n" => {
+                let Some(cur) = seen.last_mut() else { continue };
+                if kind.starts_with("IPv") {
+                    if let Some(p) = v.rsplit(':').next().and_then(|p| p.parse().ok())
+                        && !cur.ports.contains(&p)
+                    {
+                        cur.ports.push(p);
+                    }
+                    continue;
+                }
+                let hit = if mounts.len() == 1 {
+                    Some(0)
+                } else {
+                    mounts
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, m)| Path::new(v).starts_with(m))
+                        .max_by_key(|(_, m)| m.as_os_str().len())
+                        .map(|(i, _)| i)
+                };
+                if let Some(i) = hit {
+                    let watch = kind == "DIR" && fd.bytes().all(|b| b.is_ascii_digit());
+                    cur.on[i].0 = true;
+                    cur.on[i].1 &= watch;
                 }
             }
             _ => {}
         }
     }
-    seen.into_iter()
-        .filter(|(pid, c, only_dirs)| {
-            *pid != 0
-                && *pid != me
-                // lsof inherits our cwd, which may be inside the volume.
-                && c != "lsof"
-                && !(*only_dirs && matches!(c.as_str(), "clove" | "clove-desktop"))
-        })
-        .map(|(pid, command, _)| VolumeUser { pid, command })
-        .collect()
+    let mut out = vec![vec![]; mounts.len()];
+    for s in &seen {
+        if s.pid == 0 || s.pid == me || s.command == "lsof" {
+            // lsof inherits our cwd, which may be inside the volume.
+            continue;
+        }
+        for (i, (has, only_dirs)) in s.on.iter().enumerate() {
+            if *has && !(*only_dirs && matches!(s.command.as_str(), "clove" | "clove-desktop")) {
+                out[i].push(VolumeUser {
+                    pid: s.pid,
+                    command: s.command.clone(),
+                    ports: s.ports.clone(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// What the kernel says about a process, without spawning `ps`. The short
+/// info works for any process; start time and arguments only for our own.
+pub(crate) fn proc_info(pid: i32) -> Option<super::ProcInfo> {
+    // SAFETY: zeroed POD out-parameters of the sizes passed.
+    let mut short: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdshortinfo>() as i32;
+    let n = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDT_SHORTBSDINFO,
+            0,
+            (&raw mut short).cast(),
+            size,
+        )
+    };
+    if n != size {
+        return None;
+    }
+    let mut full: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let fsize = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let started =
+        (unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut full).cast(), fsize) }
+            == fsize)
+            .then_some(full.pbi_start_tvsec);
+    let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: buf holds the size we pass.
+    let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    let exe = (len > 0).then(|| {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..len as usize]))
+    });
+    Some(super::ProcInfo {
+        ppid: short.pbsi_ppid as i32,
+        uid: short.pbsi_uid,
+        comm: c_chars(&short.pbsi_comm),
+        exe,
+        started,
+        args: proc_args(pid),
+    })
+}
+
+/// argv through `KERN_PROCARGS2`: argc, the exec path, padding, then argv.
+fn proc_args(pid: i32) -> Option<Vec<String>> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size: libc::size_t = 0;
+    // SAFETY: a size query (null buffer), then a read into a buffer of that size.
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 || size < 4 {
+        return None;
+    }
+    let mut buf = vec![0u8; size];
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            buf.as_mut_ptr().cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    parse_procargs(&buf[..size])
+}
+
+fn parse_procargs(buf: &[u8]) -> Option<Vec<String>> {
+    let argc = i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?) as usize;
+    let rest = &buf[4..];
+    // Skip the exec path and the NULs padding it.
+    let path_end = rest.iter().position(|&b| b == 0)?;
+    let start = path_end + rest[path_end..].iter().position(|&b| b != 0)?;
+    let args: Vec<String> = rest[start..]
+        .split(|&b| b == 0)
+        .take(argc)
+        .map(|a| String::from_utf8_lossy(a).into_owned())
+        .collect();
+    (!args.is_empty()).then_some(args)
 }
 
 #[cfg(test)]
@@ -158,13 +308,14 @@ mod tests {
 
     #[test]
     fn clove_watchers_dont_count_as_users() {
-        let lsof = "p1\ncclove-desktop\nf512\ntDIR\nf513\ntDIR\n\
-                    p2\ncclove\nfcwd\ntDIR\n\
-                    p3\nczsh\nfcwd\ntDIR\n\
-                    p4\ncnode\nf20\ntDIR\n\
-                    p5\nclsof\nfcwd\ntDIR\n\
-                    p6\ncclove\nf7\ntREG\n";
-        let got: Vec<(i32, String)> = parse_users(lsof, 99)
+        let lsof = "p1\ncclove-desktop\nf512\ntDIR\nn/v\nf513\ntDIR\nn/v/a\n\
+                    p2\ncclove\nfcwd\ntDIR\nn/v\n\
+                    p3\nczsh\nfcwd\ntDIR\nn/v\n\
+                    p4\ncnode\nf20\ntDIR\nn/v\n\
+                    p5\nclsof\nfcwd\ntDIR\nn/v\n\
+                    p6\ncclove\nf7\ntREG\nn/v/x\n";
+        let got: Vec<(i32, String)> = parse_users(lsof, &[PathBuf::from("/v")], 99)
+            .remove(0)
             .into_iter()
             .map(|u| (u.pid, u.command))
             .collect();
@@ -179,5 +330,48 @@ mod tests {
                 (6, "clove".into())
             ]
         );
+    }
+
+    #[test]
+    fn splits_users_by_mount_with_their_listening_ports() {
+        let mounts = [PathBuf::from("/c/feat"), PathBuf::from("/c/feat-b")];
+        let lsof = "p10\nczsh\nfcwd\ntDIR\nn/c/feat-b/app\n\
+                    p11\ncnode\nfcwd\ntDIR\nn/c/feat/app\nf20\ntIPv6\nn*:3000\nf21\ntIPv4\nn127.0.0.1:9229\n\
+                    p12\ncpostgres\nf5\ntIPv4\nn*:5432\n\
+                    p13\ncvim\nf4\ntREG\nn/c/feat/a.rs\nf5\ntREG\nn/c/feat-b/b.rs\n";
+        let got: Vec<Vec<(i32, Vec<u16>)>> = parse_users(lsof, &mounts, 1)
+            .into_iter()
+            .map(|us| us.into_iter().map(|u| (u.pid, u.ports)).collect())
+            .collect();
+        // Not `/c/feat` for `/c/feat-b/app`; a listener on no clone is left out.
+        assert_eq!(
+            got,
+            vec![
+                vec![(11, vec![3000, 9229]), (13, vec![])],
+                vec![(10, vec![]), (13, vec![])],
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_our_own_process() {
+        let me = std::process::id() as i32;
+        let info = proc_info(me).unwrap();
+        assert_eq!(info.uid, unsafe { libc::getuid() });
+        assert!(info.started.is_some());
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(info.exe.as_deref().and_then(Path::file_name), exe.file_name());
+        let args = info.args.unwrap();
+        assert_eq!(args[0], std::env::args().next().unwrap());
+        // launchd: no arguments for another user's process, but its parent.
+        assert_eq!(proc_info(1).map(|i| i.ppid), Some(0));
+    }
+
+    #[test]
+    fn parses_procargs() {
+        let mut b = 2i32.to_ne_bytes().to_vec();
+        b.extend(b"/bin/zsh\0\0\0\0-zsh\0-l\0HOME=/x\0");
+        assert_eq!(parse_procargs(&b), Some(vec!["-zsh".into(), "-l".into()]));
+        assert_eq!(parse_procargs(&[1, 0]), None);
     }
 }

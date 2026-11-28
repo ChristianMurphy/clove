@@ -28,6 +28,8 @@ export type UiState = {
   closedBulbs: Record<string, readonly string[]>;
   /** Pick a checkpoint to rewind a clone to. */
   rewind: { root: string; clone: CloneInfo } | null;
+  /** The processes using a clone, or every clone of the repo when `clone` is null. */
+  processes: { root: string; clone: string | null } | null;
   activity: boolean;
   /** The update dialog. */
   upgrade: boolean;
@@ -63,6 +65,7 @@ let state: UiState = {
   openBulbs: {},
   closedBulbs: {},
   rewind: null,
+  processes: null,
   activity: false,
   upgrade: false,
 };

@@ -264,6 +264,29 @@ enum Cmd {
         #[arg(long, conflicts_with = "branch")]
         detach: bool,
     },
+    /// Processes using clones: pid, program, the app they run under (a
+    /// terminal, an editor, an agent in between), ports, age. --stop ends
+    /// them; never clove itself or the shell running it.
+    Ps {
+        /// Clones (default: the one you are in; outside one, every clone).
+        #[arg(add = ArgValueCompleter::new(complete::clones))]
+        clones: Vec<String>,
+        /// Every clone of this repo.
+        #[arg(long, conflicts_with = "clones")]
+        all: bool,
+        /// Stop them: SIGHUP for shells, SIGTERM for the rest. Asks first in a terminal.
+        #[arg(long)]
+        stop: bool,
+        /// With --stop: only these pids.
+        #[arg(long = "pid", value_name = "PID", requires = "stop")]
+        pids: Vec<i32>,
+        /// With --stop: SIGKILL what still runs after 3s.
+        #[arg(long, requires = "stop")]
+        kill: bool,
+        /// With --stop: don't ask.
+        #[arg(short, long, requires = "stop")]
+        yes: bool,
+    },
     /// Golden image and clone summary for this repo.
     #[command(visible_alias = "info")]
     Status,
@@ -961,6 +984,10 @@ fn run(cli: Cli) -> Result<()> {
                                 if users.len() == 1 { "it" } else { "they" },
                                 if users.len() == 1 { "s" } else { "" },
                             );
+                            eprintln!(
+                                "    {}",
+                                paint(DIM, format!("clove ps {n}: where they run; --stop ends them"))
+                            );
                         }
                         when_free.insert(n.clone(), users);
                     }
@@ -1040,6 +1067,14 @@ fn run(cli: Cli) -> Result<()> {
                 paint(DIM, format!("saved in {}", secs(cp.meta.took_ms)))
             );
         }
+        Cmd::Ps {
+            clones,
+            all,
+            stop,
+            pids,
+            kill,
+            yes,
+        } => cmd_ps(&cli, clones, *all, *stop, pids, *kill, *yes)?,
         Cmd::Checkpoints { clone } => {
             let c = repo(&cli)?;
             let name = c.resolve(clone.as_deref().unwrap_or("."))?;
@@ -3217,6 +3252,193 @@ fn cmd_candidates(cli: &Cli) -> Result<()> {
     }
     t.print();
     eprintln!("\n{} sets one up", paint(BOLD, "clove init -C <path>"));
+    Ok(())
+}
+
+/// `clove ps`: list the processes using clones, or stop them.
+fn cmd_ps(
+    cli: &Cli,
+    clones: &[String],
+    all: bool,
+    stop: bool,
+    pids: &[i32],
+    kill: bool,
+    yes: bool,
+) -> Result<()> {
+    let c = repo(cli)?;
+    let names: Vec<String> = if all {
+        vec![]
+    } else if clones.is_empty() {
+        // Outside a clone: all of them.
+        c.resolve(".").map(|n| vec![n]).unwrap_or_default()
+    } else {
+        clones.iter().map(|q| c.resolve(q)).collect::<Result<_>>()?
+    };
+    let asked = !names.is_empty();
+    let found = c.processes(&names)?;
+    let pending = c.pending_removals();
+    if stop {
+        return ps_stop(cli, &c, &found, pids, kill, yes);
+    }
+    if cli.json {
+        return emit(&found);
+    }
+    let now_idle: Vec<&String> = found
+        .iter()
+        .filter(|(_, l)| l.is_empty())
+        .map(|(n, _)| n)
+        .collect();
+    let mut first = true;
+    for (name, list) in &found {
+        if list.is_empty() && !(asked && found.len() == 1) {
+            continue;
+        }
+        if !first {
+            eprintln!();
+        }
+        first = false;
+        let waiting = if pending.contains(name) {
+            paint(CYAN, "  removing when free: it goes once these exit")
+        } else {
+            String::new()
+        };
+        eprintln!("{}{waiting}", paint(BOLD, name));
+        if list.is_empty() {
+            eprintln!("  {}", paint(DIM, "nothing uses it"));
+            continue;
+        }
+        let mut t = Table::new(&["  PID", "PROGRAM", "RUNS IN", "PORTS", "AGE", "COMMAND"]);
+        for p in list {
+            let ports = p.ports.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
+            let age = p.age_secs.map(clove_core::util::human_age).unwrap_or_default();
+            let mut args = p.args.clone();
+            if let Some((cut, _)) = args.char_indices().nth(60) {
+                args = format!("{}…", &args[..cut]);
+            }
+            t.row(vec![
+                cell(format!("  {}", p.pid)),
+                // A helper clove stops itself: dim, and said so.
+                if p.helper {
+                    styled(DIM, format!("{} (helper)", p.label))
+                } else {
+                    styled(BOLD, p.label.clone())
+                },
+                cell(runs_in(p)),
+                styled(CYAN, ports),
+                styled(DIM, age),
+                styled(DIM, args),
+            ]);
+        }
+        t.print();
+    }
+    if !asked || found.len() > 1 {
+        let idle = now_idle.len();
+        if first {
+            eprintln!("{}", paint(DIM, "nothing uses any clone"));
+        } else if idle > 0 {
+            eprintln!(
+                "\n{}",
+                paint(
+                    DIM,
+                    format!("{idle} other clone{}: nothing", if idle == 1 { "" } else { "s" })
+                )
+            );
+        }
+    }
+    Ok(())
+}
+
+/// "Ghostty › claude", "tmux", "no app": where a process runs.
+fn runs_in(p: &clove_core::CloneProcess) -> String {
+    match (&p.app, &p.via) {
+        (Some(a), Some(v)) => format!("{a} › {v}"),
+        (Some(a), None) => a.clone(),
+        (None, Some(v)) => v.clone(),
+        (None, None) => "no app".into(),
+    }
+}
+
+fn ps_stop(
+    cli: &Cli,
+    c: &Clove,
+    found: &std::collections::BTreeMap<String, Vec<clove_core::CloneProcess>>,
+    pids: &[i32],
+    kill: bool,
+    yes: bool,
+) -> Result<()> {
+    let wanted = |p: &clove_core::CloneProcess| pids.is_empty() || pids.contains(&p.pid);
+    let targets: Vec<(&String, &clove_core::CloneProcess)> = found
+        .iter()
+        .flat_map(|(n, l)| l.iter().map(move |p| (n, p)))
+        .filter(|(_, p)| wanted(p) && p.keep.is_none())
+        .collect();
+    let missing: Vec<i32> = pids
+        .iter()
+        .copied()
+        .filter(|pid| !found.values().flatten().any(|p| p.pid == *pid))
+        .collect();
+    if !missing.is_empty() && targets.is_empty() {
+        bail!(
+            "no clone here is used by pid {}",
+            missing.iter().map(i32::to_string).collect::<Vec<_>>().join(", ")
+        );
+    }
+    let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    if !targets.is_empty() && !yes && !cli.json && interactive {
+        let details: Vec<String> = targets
+            .iter()
+            .map(|(n, p)| format!("{n}: {} (pid {}) in {}", p.label, p.pid, runs_in(p)))
+            .collect();
+        let n = targets.len();
+        if !ask(
+            &format!("Stop {n} process{}?", if n == 1 { "" } else { "es" }),
+            &details,
+            false,
+        )? {
+            return Ok(());
+        }
+    }
+    let mut results = std::collections::BTreeMap::new();
+    for (name, list) in found {
+        let mine: Vec<i32> = list.iter().filter(|p| wanted(p)).map(|p| p.pid).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let res = c.stop_processes(name, Some(&mine), kill)?;
+        if !cli.json {
+            let label = |pid: i32| {
+                list.iter()
+                    .find(|p| p.pid == pid)
+                    .map_or_else(|| format!("pid {pid}"), |p| format!("{} (pid {pid})", p.label))
+            };
+            for &pid in &res.stopped {
+                eprintln!("  {} stopped {}", paint(GREEN, "✓"), label(pid));
+            }
+            for &pid in &res.running {
+                eprintln!(
+                    "  {} {} still runs; --kill ends it",
+                    paint(YELLOW, "!"),
+                    label(pid)
+                );
+            }
+            for r in &res.refused {
+                eprintln!("  {} kept {}: {}", paint(DIM, "-"), label(r.pid), r.reason);
+            }
+            for n in &res.removed {
+                eprintln!("  {} removed {n}: nothing uses it now", paint(GREEN, "✓"));
+            }
+        }
+        results.insert(name.clone(), res);
+    }
+    if cli.json {
+        return emit(&serde_json::json!({ "clones": results, "not_found": missing }));
+    }
+    for pid in &missing {
+        eprintln!("  {} pid {pid} uses none of these clones", paint(DIM, "-"));
+    }
+    if results.is_empty() {
+        eprintln!("{}", paint(DIM, "nothing to stop"));
+    }
     Ok(())
 }
 
