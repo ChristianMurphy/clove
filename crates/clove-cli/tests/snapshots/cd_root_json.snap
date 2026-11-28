@@ -1,0 +1,10 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove cd --json
+exit: 0
+--- stdout
+{
+  "path": "[TMP]/app"
+}
+--- stderr

@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove hook check --dir=/
+exit: 0
+--- stdout
+{"managed":false}
+--- stderr

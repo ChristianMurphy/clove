@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove new feat/a --json
+exit: 1
+--- stdout
+{"error":"clone `feat-a` already exists (`clove rm feat-a` to replace it)"}
+--- stderr

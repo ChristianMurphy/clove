@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove ps feat-a --stop --pid [PID] --yes --json
+exit: 1
+--- stdout
+{"error":"no clone here is used by pid [PID]"}
+--- stderr

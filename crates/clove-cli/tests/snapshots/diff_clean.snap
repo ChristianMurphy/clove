@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove diff feat-b
+exit: 0
+--- stdout
+--- stderr
+feat-b matches origin/main: nothing committed, staged or modified

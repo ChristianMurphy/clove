@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove hook opencode-worktree-list
+exit: 0
+--- stdout
+[{"directory":"[TMP]/app","type":"root"},{"directory":"[TMP]/app/clones/feat-d/app","type":"worktree"}]
+--- stderr

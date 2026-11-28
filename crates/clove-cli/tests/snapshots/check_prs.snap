@@ -1,0 +1,7 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove check-prs
+exit: 0
+--- stdout
+--- stderr

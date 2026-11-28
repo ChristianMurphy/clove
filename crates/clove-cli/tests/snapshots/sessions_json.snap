@@ -1,0 +1,13 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove sessions --all --json
+exit: 0
+--- stdout
+{
+  "feat-a": [],
+  "feat-a-x": [],
+  "feat-a-y": [],
+  "feat-d": []
+}
+--- stderr

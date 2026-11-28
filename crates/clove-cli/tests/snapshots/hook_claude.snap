@@ -1,0 +1,18 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove hook claude
+exit: 0
+--- stdout
+{
+  "hooks": {
+    "WorktreeCreate": [
+      { "hooks": [{ "type": "command", "command": "clove hook worktree-create" }] }
+    ],
+    "WorktreeRemove": [
+      { "hooks": [{ "type": "command", "command": "clove hook worktree-remove" }] }
+    ]
+  }
+}
+--- stderr
+merge into ~/.claude/settings.json (or .claude/settings.json in a repo); `claude --worktree <name>` and subagent worktrees then become clove clones

@@ -1,0 +1,14 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove fork feat-a feat-a-y
+exit: 0
+--- stdout
+--- stderr
+fork feat-a -> feat-a-y
+  ✓ copy image  [T]
+  ✓ copy git state  [T]
+  ✓ mount  [T]
+  ✓ register  [T]
+
+● feat-a-y feat/a-y ready in [T] [TMP]/app/clones/feat-a-y/app

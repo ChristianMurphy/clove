@@ -1,0 +1,11 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove gc --json
+exit: 0
+--- stdout
+{
+  "applied": false,
+  "actions": []
+}
+--- stderr

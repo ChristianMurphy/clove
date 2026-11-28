@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove sessions --all
+exit: 0
+--- stdout
+--- stderr
+no agent session linked to any clone

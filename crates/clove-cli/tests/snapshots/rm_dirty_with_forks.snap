@@ -1,0 +1,9 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove rm feat-a --with-forks
+exit: 1
+--- stdout
+--- stderr
+− feat-a-x
+error: `feat-a-x` has uncommitted changes; commit them, or `clove rm --force feat-a-x` to discard

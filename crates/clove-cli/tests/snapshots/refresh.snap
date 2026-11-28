@@ -1,0 +1,17 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove refresh
+exit: 0
+--- stdout
+--- stderr
+refresh app
+  ✓ clone golden  [T]
+  ✓ mount  [T]
+  ✓ fetch  [T]
+  ✓ checkout  [T]
+  ✓ copy files  [T]
+  · warm deps  unchanged since gen 2
+  ✓ index  [T]
+  ✓ unmount  [T]
+● golden gen 3 at [REV] ([T])

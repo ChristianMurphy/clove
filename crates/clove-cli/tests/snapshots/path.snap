@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove path feat-a
+exit: 0
+--- stdout
+[TMP]/app/clones/feat-a/app
+--- stderr

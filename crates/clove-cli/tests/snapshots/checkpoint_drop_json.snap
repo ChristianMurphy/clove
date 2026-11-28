@@ -1,0 +1,10 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove checkpoint feat-a two --drop --json
+exit: 0
+--- stdout
+{
+  "dropped": "two"
+}
+--- stderr

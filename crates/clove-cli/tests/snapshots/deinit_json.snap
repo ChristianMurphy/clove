@@ -1,0 +1,11 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove deinit --json
+exit: 0
+--- stdout
+{
+  "deinit": "app"
+}
+--- stderr
+clove: CLOVE_NO_SERVICE is set, skipping service sync

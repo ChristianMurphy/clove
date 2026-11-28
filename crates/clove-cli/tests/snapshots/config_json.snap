@@ -1,0 +1,45 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove config --json
+exit: 0
+--- stdout
+{
+  "base": "origin/main",
+  "clone_root": "[TMP]/app/clones",
+  "image_size": "[SIZE]",
+  "fetch": true,
+  "fetch_interval": 300,
+  "spare": true,
+  "exec": "none",
+  "env": {},
+  "steps": [
+    {
+      "name": "deps",
+      "warm": "mkdir -p deps && cp lock.txt deps/installed",
+      "setup": "cp lock.txt deps/installed",
+      "watch": [
+        "lock.txt"
+      ]
+    }
+  ],
+  "steps_detected": false,
+  "nested_installs": 10,
+  "copy": null,
+  "refresh": {
+    "auto": false,
+    "max_age_secs": [N],
+    "max_behind": 0
+  },
+  "prune": {
+    "auto": false
+  },
+  "update": {
+    "strategy": "rebase",
+    "resolver": "claude"
+  },
+  "sources": [
+    "[TMP]/app/.clove.toml"
+  ]
+}
+--- stderr

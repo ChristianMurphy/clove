@@ -1,0 +1,42 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove setup feat-d --json
+exit: 0
+--- stdout
+{
+  "name": "feat-d",
+  "path": "[TMP]/app/clones/feat-d/app",
+  "mounted": true,
+  "branch": "feat-d",
+  "head": "[REV]",
+  "dirty": null,
+  "ahead": null,
+  "behind": null,
+  "image_bytes": [N],
+  "own_bytes": [N],
+  "created_at": [N],
+  "golden_generation": 1,
+  "timings": [
+    {
+      "step": "clone image",
+      "ms": [N]
+    },
+    {
+      "step": "mount",
+      "ms": [N]
+    },
+    {
+      "step": "checkout",
+      "ms": [N]
+    },
+    {
+      "step": "copy files",
+      "ms": [N]
+    }
+  ],
+  "total_ms": [N],
+  "failed_steps": [],
+  "checkpoints": 0
+}
+--- stderr

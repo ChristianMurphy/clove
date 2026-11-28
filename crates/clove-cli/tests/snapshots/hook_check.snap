@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove hook check --dir=[TMP]/app
+exit: 0
+--- stdout
+{"managed":true,"root":"[TMP]/app"}
+--- stderr

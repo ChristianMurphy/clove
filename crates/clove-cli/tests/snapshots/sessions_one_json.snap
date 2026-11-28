@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove sessions feat-a --json
+exit: 0
+--- stdout
+[]
+--- stderr

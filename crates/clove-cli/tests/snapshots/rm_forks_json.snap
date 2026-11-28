@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove rm feat-a --json
+exit: 1
+--- stdout
+{"error":"`feat-a` has forks: feat-a-x, feat-a-y. Pass --with-forks to remove them too, or --keep-forks to keep them"}
+--- stderr

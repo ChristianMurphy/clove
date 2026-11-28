@@ -1,0 +1,12 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove ls
+exit: 0
+--- stdout
+   NAME  BRANCH  CHANGES  AGE  OWN  PATH
+●  feat-a  feat/a  dirty  [T]  [SIZE]  [TMP]/app/clones/feat-a/app
+●  ├─ feat-a-x  feat/a-x  dirty  [T]  [SIZE]  [TMP]/app/clones/feat-a-x/app
+●  └─ feat-a-y  feat/a-y  dirty  [T]  [SIZE]  [TMP]/app/clones/feat-a-y/app
+●  feat-b  feat/b  clean  [T]  [SIZE]  [TMP]/app/clones/feat-b/app
+--- stderr

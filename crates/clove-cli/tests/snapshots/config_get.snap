@@ -1,0 +1,24 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove config get
+exit: 0
+--- stdout
+base  origin/main  default
+clone_root  [PATH]  default
+image_size  [SIZE]  team
+fetch  true  default
+fetch_interval  [T]  default
+spare  true  default
+exec  auto  default
+env  default
+copy  detected  default
+detect  true  default
+nested_installs  10  default
+refresh.auto  false  team
+refresh.max_age  [T]  default
+refresh.max_behind  0  team
+prune.auto  false  default
+update.strategy  rebase  default
+update.resolver  claude  default
+--- stderr

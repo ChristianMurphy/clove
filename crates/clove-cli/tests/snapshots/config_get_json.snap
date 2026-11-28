@@ -1,0 +1,338 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove config get --json
+exit: 0
+--- stdout
+[
+  {
+    "key": "base",
+    "label": "base",
+    "section": "clones",
+    "kind": {
+      "type": "text"
+    },
+    "help": "ref new clones branch from, e.g. origin/main",
+    "default": "resolved",
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "origin/main",
+    "source": null
+  },
+  {
+    "key": "clone_root",
+    "label": "live in",
+    "section": "clones",
+    "kind": {
+      "type": "text"
+    },
+    "help": "where clones mount; {repo}, {repo_parent} and ~ expand",
+    "default": "resolved",
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "[TMP]/app/clones",
+    "source": null
+  },
+  {
+    "key": "image_size",
+    "label": "image size",
+    "section": "clones",
+    "kind": {
+      "type": "size"
+    },
+    "help": "maximum size of each image; sparse, only used blocks cost disk",
+    "default": {
+      "value": "[SIZE]"
+    },
+    "layers": [
+      null,
+      "[SIZE]",
+      null
+    ],
+    "effective": "[SIZE]",
+    "source": "team"
+  },
+  {
+    "key": "fetch",
+    "label": "fetch",
+    "section": "clones",
+    "kind": {
+      "type": "bool"
+    },
+    "help": "fetch the base ref before creating a clone",
+    "default": {
+      "value": "true"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "true",
+    "source": null
+  },
+  {
+    "key": "fetch_interval",
+    "label": "fetch at most",
+    "section": "clones",
+    "kind": {
+      "type": "seconds"
+    },
+    "help": "skip that fetch when the last one is this recent, e.g. [T]",
+    "default": {
+      "value": "[T]"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "[T]",
+    "source": null
+  },
+  {
+    "key": "spare",
+    "label": "spare clone",
+    "section": "clones",
+    "kind": {
+      "type": "bool"
+    },
+    "help": "keep one clone mounted ahead of time so new skips the mount (macOS)",
+    "default": {
+      "value": "true"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "true",
+    "source": null
+  },
+  {
+    "key": "exec",
+    "label": "environment",
+    "section": "clones",
+    "kind": {
+      "type": "choice",
+      "options": [
+        "auto",
+        "direnv",
+        "mise",
+        "none"
+      ]
+    },
+    "help": "wrap step commands in direnv or mise; auto picks from the repo",
+    "default": {
+      "value": "auto"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "auto",
+    "source": null
+  },
+  {
+    "key": "env",
+    "label": "env",
+    "section": "clones",
+    "kind": {
+      "type": "map"
+    },
+    "help": "extra environment for every step and clove run: NAME=value, ...",
+    "default": {
+      "value": ""
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "",
+    "source": null
+  },
+  {
+    "key": "copy",
+    "label": "local files",
+    "section": "clones",
+    "kind": {
+      "type": "list"
+    },
+    "help": "files only your checkout has, copied into clones; comma separated pathspecs",
+    "default": {
+      "value": "detected"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "detected",
+    "source": null
+  },
+  {
+    "key": "detect",
+    "label": "detect steps",
+    "section": "steps",
+    "kind": {
+      "type": "bool"
+    },
+    "help": "detect steps from repo files when none are configured",
+    "default": {
+      "value": "true"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "true",
+    "source": null
+  },
+  {
+    "key": "nested_installs",
+    "label": "nested installs",
+    "section": "steps",
+    "kind": {
+      "type": "int"
+    },
+    "help": "nested projects with their own lockfile whose installs are warmed, per kind (js, python, go, ...); a kind above it gets none and doctor names them; 0 turns them off",
+    "default": {
+      "value": "10"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "10",
+    "source": null
+  },
+  {
+    "key": "refresh.auto",
+    "label": "auto refresh",
+    "section": "freshness",
+    "kind": {
+      "type": "bool"
+    },
+    "help": "refresh in the background when a new clone finds the image stale",
+    "default": {
+      "value": "true"
+    },
+    "layers": [
+      null,
+      "false",
+      null
+    ],
+    "effective": "false",
+    "source": "team"
+  },
+  {
+    "key": "refresh.max_age",
+    "label": "max age",
+    "section": "freshness",
+    "kind": {
+      "type": "duration"
+    },
+    "help": "stale after this long, e.g. [T], [T]",
+    "default": {
+      "value": "[T]"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "[T]",
+    "source": null
+  },
+  {
+    "key": "refresh.max_behind",
+    "label": "max behind",
+    "section": "freshness",
+    "kind": {
+      "type": "int"
+    },
+    "help": "stale when the base is this many commits past the golden commit",
+    "default": {
+      "value": "100"
+    },
+    "layers": [
+      null,
+      "0",
+      null
+    ],
+    "effective": "0",
+    "source": "team"
+  },
+  {
+    "key": "prune.auto",
+    "label": "auto prune",
+    "section": "cleanup",
+    "kind": {
+      "type": "bool"
+    },
+    "help": "the service removes clones whose PR merged, once clean and idle for an hour; clove log lists them",
+    "default": {
+      "value": "false"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "false",
+    "source": null
+  },
+  {
+    "key": "update.strategy",
+    "label": "update by",
+    "section": "clones",
+    "kind": {
+      "type": "choice",
+      "options": [
+        "rebase",
+        "merge"
+      ]
+    },
+    "help": "how clove update brings a clone's branch onto the latest base",
+    "default": {
+      "value": "rebase"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "rebase",
+    "source": null
+  },
+  {
+    "key": "update.resolver",
+    "label": "resolve with",
+    "section": "clones",
+    "kind": {
+      "type": "text"
+    },
+    "help": "offered when an update stops on conflicts: run in the clone with a prompt; e.g. claude --model opus, codex; off turns it off",
+    "default": {
+      "value": "claude"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "claude",
+    "source": null
+  }
+]
+--- stderr

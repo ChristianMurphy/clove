@@ -1,0 +1,21 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove repos --json
+exit: 0
+--- stdout
+[
+  {
+    "name": "app",
+    "root": "[TMP]/app",
+    "summary": {
+      "clones": 2,
+      "mounted": 2,
+      "generation": 1,
+      "stale": false,
+      "refreshing": false,
+      "prunable": 0
+    }
+  }
+]
+--- stderr

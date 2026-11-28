@@ -1,0 +1,13 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove status
+exit: 0
+--- stdout
+app  [TMP]/app
+  golden  gen 1 · [REV] · [T] old · up to date with origin/main · [SIZE]
+  fresh  fresh (stale when a step's inputs change, or after [T] or 0 commits; auto refresh off)
+  local  .env (gitignored, copied into each clone)
+  steps  deps
+  clones  2 (2 mounted) in [TMP]/app/clones
+--- stderr

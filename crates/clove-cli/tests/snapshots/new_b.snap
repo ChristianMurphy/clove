@@ -1,0 +1,16 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove new feat/b --no-cd
+exit: 0
+--- stdout
+--- stderr
++ feat/b
+  ✓ clone image  [T]
+  · fetch  fetched [T] ago (--fetch to force)
+  ✓ mount  [T]
+  ✓ checkout  [T]
+  ✓ copy files  [T]
+  · setup deps  unchanged since golden
+
+● feat-b ready in [T] [TMP]/app/clones/feat-b/app

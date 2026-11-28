@@ -1,0 +1,21 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove service status --json
+exit: 0
+--- stdout
+[
+  [
+    "dev.clove.mount",
+    false
+  ],
+  [
+    "dev.clove.refresh",
+    false
+  ],
+  [
+    "dev.clove.prs",
+    false
+  ]
+]
+--- stderr

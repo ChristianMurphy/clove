@@ -1,0 +1,9 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove cd feat-a
+exit: 0
+--- stdout
+[TMP]/app/clones/feat-a/app
+--- stderr
+tip: run `clove shell-init --install` so clove can cd for you (and complete names)

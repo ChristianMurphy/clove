@@ -1,0 +1,18 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove checkpoint feat-a one --json
+exit: 0
+--- stdout
+{
+  "id": "one",
+  "clone": "feat-a",
+  "created_at": [N],
+  "created_ms": [N],
+  "head": "[SHA]",
+  "branch": "feat/a",
+  "auto": false,
+  "took_ms": [N],
+  "own_bytes": [N]
+}
+--- stderr

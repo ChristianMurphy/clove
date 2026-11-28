@@ -1,0 +1,12 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove unmount feat-d --json
+exit: 0
+--- stdout
+{
+  "unmounted": [
+    "feat-d"
+  ]
+}
+--- stderr

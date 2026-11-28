@@ -1,0 +1,51 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove prune --json
+exit: 0
+--- stdout
+{
+  "checks": [
+    {
+      "clone": "feat-a",
+      "branch": "feat/a",
+      "head": "[REV]",
+      "pr": null,
+      "verdict": "keep",
+      "reason": "no PR",
+      "own_bytes": [N]
+    },
+    {
+      "clone": "feat-a-x",
+      "branch": "feat/a-x",
+      "head": "[REV]",
+      "pr": null,
+      "verdict": "keep",
+      "reason": "no PR",
+      "own_bytes": [N]
+    },
+    {
+      "clone": "feat-a-y",
+      "branch": "feat/a-y",
+      "head": "[REV]",
+      "pr": null,
+      "verdict": "keep",
+      "reason": "no PR",
+      "own_bytes": [N]
+    },
+    {
+      "clone": "feat-d",
+      "branch": "feat-d",
+      "head": "[REV]",
+      "pr": null,
+      "verdict": "keep",
+      "reason": "no PR",
+      "own_bytes": [N]
+    }
+  ],
+  "worktrees": [],
+  "warning": "no GitHub remote (or no `gh`): squash-merged PRs can't be detected",
+  "removed": [],
+  "removed_worktrees": []
+}
+--- stderr

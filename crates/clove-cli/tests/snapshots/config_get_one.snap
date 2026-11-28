@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove config get base
+exit: 0
+--- stdout
+origin/main
+--- stderr

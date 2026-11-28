@@ -1,0 +1,79 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove ls --json
+exit: 0
+--- stdout
+[
+  {
+    "name": "feat-a",
+    "path": "[TMP]/app/clones/feat-a/app",
+    "mounted": true,
+    "branch": "feat/a",
+    "head": "[REV]",
+    "dirty": false,
+    "ahead": 0,
+    "behind": 0,
+    "image_bytes": [N],
+    "own_bytes": [N],
+    "created_at": [N],
+    "golden_generation": 1,
+    "timings": [
+      {
+        "step": "clone image",
+        "ms": [N]
+      },
+      {
+        "step": "mount",
+        "ms": [N]
+      },
+      {
+        "step": "checkout",
+        "ms": [N]
+      },
+      {
+        "step": "copy files",
+        "ms": [N]
+      }
+    ],
+    "total_ms": [N],
+    "failed_steps": [],
+    "checkpoints": 0
+  },
+  {
+    "name": "feat-b",
+    "path": "[TMP]/app/clones/feat-b/app",
+    "mounted": true,
+    "branch": "feat/b",
+    "head": "[REV]",
+    "dirty": false,
+    "ahead": 0,
+    "behind": 0,
+    "image_bytes": [N],
+    "own_bytes": [N],
+    "created_at": [N],
+    "golden_generation": 1,
+    "timings": [
+      {
+        "step": "clone image",
+        "ms": [N]
+      },
+      {
+        "step": "mount",
+        "ms": [N]
+      },
+      {
+        "step": "checkout",
+        "ms": [N]
+      },
+      {
+        "step": "copy files",
+        "ms": [N]
+      }
+    ],
+    "total_ms": [N],
+    "failed_steps": [],
+    "checkpoints": 0
+  }
+]
+--- stderr

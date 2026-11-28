@@ -1,0 +1,45 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove fork feat-a feat-a-x --json
+exit: 0
+--- stdout
+[
+  {
+    "name": "feat-a-x",
+    "path": "[TMP]/app/clones/feat-a-x/app",
+    "mounted": true,
+    "branch": "feat/a-x",
+    "head": "[REV]",
+    "dirty": null,
+    "ahead": null,
+    "behind": null,
+    "image_bytes": [N],
+    "own_bytes": [N],
+    "created_at": [N],
+    "golden_generation": 1,
+    "timings": [
+      {
+        "step": "copy image",
+        "ms": [N]
+      },
+      {
+        "step": "copy git state",
+        "ms": [N]
+      },
+      {
+        "step": "mount",
+        "ms": [N]
+      },
+      {
+        "step": "register",
+        "ms": [N]
+      }
+    ],
+    "total_ms": [N],
+    "failed_steps": [],
+    "forked_from": "feat-a",
+    "checkpoints": 0
+  }
+]
+--- stderr

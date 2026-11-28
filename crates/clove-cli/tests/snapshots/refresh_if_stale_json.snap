@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove refresh --if-stale --json
+exit: 0
+--- stdout
+null
+--- stderr

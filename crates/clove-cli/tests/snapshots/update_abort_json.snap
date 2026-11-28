@@ -1,0 +1,13 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove update feat-d --abort --json
+exit: 1
+--- stdout
+[
+  {
+    "clone": "feat-d",
+    "error": "`feat-d` has no update in progress"
+  }
+]
+--- stderr

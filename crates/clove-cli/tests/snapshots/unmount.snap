@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove unmount feat-a-y
+exit: 0
+--- stdout
+--- stderr
+  ○ feat-a-y
