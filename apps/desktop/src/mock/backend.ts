@@ -2,6 +2,7 @@
 // stream the same events the Rust side emits. Used by `pnpm dev` in a browser,
 // the screenshot script, and later the landing page.
 
+import type { Command, CommandHandlers } from "@/lib/commands";
 import { repoName } from "@/lib/ops";
 import type {
   AgentsSetResult,
@@ -710,9 +711,7 @@ function startOp(op: OpRequest): string {
   return id;
 }
 
-type Args = Record<string, unknown>;
-
-const commands: Record<string, (a: Args) => unknown> = {
+const commands: CommandHandlers = {
   repos: (): RepoSummary[] =>
     [...repos.values()]
       .map((r) => {
@@ -736,12 +735,11 @@ const commands: Record<string, (a: Args) => unknown> = {
     [...repos.values()]
       .map((r) => ({ id: r.status.id, name: r.status.name, root: r.status.root }))
       .sort((a, b) => a.name.localeCompare(b.name)),
-  repo_status: (a) => status(get(a.root as string)),
-  clones: (a) =>
-    get(a.root as string).clones.map((c) => (c.mounted ? c : { ...c, dirty: null, ahead: null, behind: null })),
-  worktrees: (a) => get(a.root as string).worktrees,
+  repo_status: (a) => status(get(a.root)),
+  clones: (a) => get(a.root).clones.map((c) => (c.mounted ? c : { ...c, dirty: null, ahead: null, behind: null })),
+  worktrees: (a) => get(a.root).worktrees,
   refs: (a): Refs => {
-    const r = get(a.root as string);
+    const r = get(a.root);
     return {
       base: r.status.base,
       refs: r.refs.map((x) => ({ name: x.name, kind: x.kind, date: now() - x.age, subject: x.subject })),
@@ -749,7 +747,7 @@ const commands: Record<string, (a: Args) => unknown> = {
   },
   doctor_machine: (): Check[] => machineChecks,
   doctor_repo: (a): Check[] => {
-    const r = get(a.root as string);
+    const r = get(a.root);
     const g = r.status.golden;
     const checks: Check[] = [
       {
@@ -771,13 +769,13 @@ const commands: Record<string, (a: Args) => unknown> = {
     return checks;
   },
   gc: (a) => {
-    const r = get(a.root as string);
+    const r = get(a.root);
     const actions = [...r.gc];
     if (a.apply) r.gc = [];
     return actions;
   },
   mount_clone: (a) => {
-    const c = get(a.root as string).clones.find((x) => x.name === a.name);
+    const c = get(a.root).clones.find((x) => x.name === a.name);
     if (!c) throw new Error(`no clone named \`${a.name}\``);
     c.mounted = true;
     c.dirty = false;
@@ -786,16 +784,16 @@ const commands: Record<string, (a: Args) => unknown> = {
     return c.path;
   },
   unmount_clone: (a) => {
-    const c = get(a.root as string).clones.find((x) => x.name === a.name);
+    const c = get(a.root).clones.find((x) => x.name === a.name);
     if (!c) throw new Error(`no clone named \`${a.name}\``);
     c.mounted = false;
     return null;
   },
   rename_clone: (a): Renamed => {
-    const r = get(a.root as string);
+    const r = get(a.root);
     const c = r.clones.find((x) => x.name === a.name);
     if (!c) throw new Error(`no clone named \`${a.name}\``);
-    const raw = a.newName as string;
+    const raw = a.newName;
     const to = sanitizeName(raw);
     if (!to) throw new Error(`\`${raw}\` can't be a clone name: use letters, digits, \`.\`, \`_\` and \`-\``);
     if (to === c.name) throw new Error(`\`${c.name}\` already has that name`);
@@ -828,7 +826,7 @@ const commands: Record<string, (a: Args) => unknown> = {
     return { from, old_path, old_branch, branch_renamed, branch_note, clone: c };
   },
   discover: (a): Discovered => {
-    const root = (a.dir as string).replace(/\/$/, "");
+    const root = a.dir.replace(/\/$/, "");
     return { root, name: repoName(root), initialized: repos.has(root), base: "origin/main", steps: ["pnpm"] };
   },
   repo_candidates: (): RepoCandidate[] =>
@@ -839,7 +837,7 @@ const commands: Record<string, (a: Args) => unknown> = {
       active: now() - ago,
     })),
   init_preview: (a): InitPreview => {
-    const root = (a.dir as string).replace(/^~/, "/Users/ada").replace(/\/$/, "");
+    const root = a.dir.replace(/^~/, "/Users/ada").replace(/\/$/, "");
     if (root.split("/").length < 4) throw new Error(`not inside a git repository: ${root}`);
     const name = repoName(root);
     const tauri = name === "desk";
@@ -876,7 +874,7 @@ const commands: Record<string, (a: Args) => unknown> = {
     };
   },
   repo_config: (a): RepoConfig => {
-    const r = get(a.root as string);
+    const r = get(a.root);
     const g = r.status.golden;
     return {
       config: {
@@ -912,7 +910,7 @@ const commands: Record<string, (a: Args) => unknown> = {
       fields: mockFields(r),
     };
   },
-  config_set: (a) => mockSet(a.root as string, a.layer as Layer, a.key as string, (a.value as string | null) ?? null),
+  config_set: (a) => mockSet(a.root, a.layer, a.key, a.value),
   edit_config: (a) => {
     for (const r of repos.values())
       for (const l of LAYERS) if (l.path(r) === a.path && !r.layers.includes(l.label)) r.layers.push(l.label);
@@ -946,10 +944,10 @@ const commands: Record<string, (a: Args) => unknown> = {
     serviceOn = !!a.install;
     return serviceOn;
   },
-  prs: (a) => get(a.root as string).prs,
-  check_prs: (a) => get(a.root as string).prs,
+  prs: (a) => get(a.root).prs,
+  check_prs: (a) => get(a.root).prs,
   branch_candidates: (a) =>
-    get(a.root as string)
+    get(a.root)
       .refs.filter((r) => r.kind !== "tag" && !/^(main|master|HEAD)$/.test(r.name.replace(/^origin\//, "")))
       .map((r) => ({ name: r.name.replace(/^origin\//, ""), remote: r.kind === "remote" })),
   shell_status: () => ({
@@ -963,7 +961,7 @@ const commands: Record<string, (a: Args) => unknown> = {
     return { shell: "zsh", installed: true, rc: "/Users/ada/.zshrc", line: 'eval "$(clove shell-init zsh)"' };
   },
   cleanup: (a): Cleanup => {
-    const r = get(a.root as string);
+    const r = get(a.root);
     const leftovers = [...r.gc];
     const checks = r.prs.filter((m) => r.clones.some((c) => c.name === m.clone));
     const worktrees = r.worktrees.map(worktreeCheck);
@@ -985,11 +983,14 @@ const commands: Record<string, (a: Args) => unknown> = {
   installed_apps: (): AppId[] => ["terminal", "ghostty", "vscode", "cursor", "zed"],
   open_in: () => null,
   open_url: (a) => {
-    window.open(a.url as string, "_blank");
+    window.open(a.url, "_blank");
     return null;
   },
-  copy_text: (a) => navigator.clipboard?.writeText(a.text as string).catch(() => undefined) ?? null,
-  start_op: (a) => startOp(a.op as OpRequest),
+  copy_text: async (a) => {
+    await navigator.clipboard?.writeText(a.text).catch(() => undefined);
+    return null;
+  },
+  start_op: (a) => startOp(a.op),
   upgrade_status: () => mockUpgrade(),
   check_upgrade: () => mockUpgrade(),
   clear_upgrade_error: () => null,
@@ -1020,7 +1021,7 @@ const commands: Record<string, (a: Args) => unknown> = {
     return null;
   },
   open_release: (a) => {
-    window.open(a.url as string, "_blank");
+    window.open(a.url, "_blank");
     return null;
   },
   open_main: () => null,
@@ -1031,7 +1032,7 @@ const commands: Record<string, (a: Args) => unknown> = {
     // `?diff=<url>`: a real clove_core::CloneDiff as JSON, to try the view on a real branch.
     const src = new URLSearchParams(location.search).get("diff");
     if (src) return fetch(src).then((r) => r.json());
-    const c = get(a.root as string).clones.find((x) => x.name === a.name);
+    const c = get(a.root).clones.find((x) => x.name === a.name);
     const dirty = !!(c?.dirty || c?.ahead);
     return {
       base: "origin/main",
@@ -1046,44 +1047,38 @@ const commands: Record<string, (a: Args) => unknown> = {
   clone_file: () => "",
   session_sources: () => mockSources,
   clone_sessions: (a) => {
-    const root = a.root as string;
+    const root = a.root;
     return mockSessions(
       root,
       get(root).clones.map((c) => c.name),
     );
   },
-  session_conversation: (a) =>
-    mockConversation(
-      a.id as string,
-      (a.end as number | null) ?? null,
-      (a.limit as number) ?? 200,
-      (a.start as number | null) ?? null,
-    ),
-  session_paths: (a) => mockPaths(a.cwd as string, a.paths as string[]),
+  session_conversation: (a) => mockConversation(a.id, a.end, a.limit, a.start),
+  session_paths: (a) => mockPaths(a.cwd, a.paths),
   session_watch: (a) => {
-    mockWatch(a.id as string, (p) => emit("conversation-appended", p));
+    mockWatch(a.id, (p) => emit("conversation-appended", p));
     return null;
   },
   session_unwatch: (a) => {
-    mockUnwatch(a.id as string);
+    mockUnwatch(a.id);
     return null;
   },
   resume_session: async (a) => {
     await sleep(300);
-    return `cd ~/src/mono && claude --resume ${a.id as string}`;
+    return `cd ~/src/mono && claude --resume ${a.id}`;
   },
   clone_processes: (a) => {
-    const root = a.root as string;
+    const root = a.root;
     return Object.fromEntries(
       get(root).clones.map((c) => [c.name, c.mounted ? (procs.get(`${root}\0${c.name}`) ?? []) : []]),
     );
   },
   stop_processes: async (a) => {
-    const root = a.root as string;
-    const name = a.name as string;
+    const root = a.root;
+    const name = a.name;
     const key = `${root}\0${name}`;
     const list = procs.get(key) ?? [];
-    const want = (a.pids as number[] | null) ?? list.map((p) => p.pid);
+    const want = a.pids ?? list.map((p) => p.pid);
     const refused = want
       .map((pid) => ({ pid, p: list.find((x) => x.pid === pid) }))
       .filter(({ p }) => !p || p.keep)
@@ -1102,17 +1097,17 @@ const commands: Record<string, (a: Args) => unknown> = {
     return { stopped, running: [], refused, removed };
   },
   list_checkpoints: (a) => {
-    cloneOf(a.root as string, a.name as string);
-    return cpsOf(a.root as string, a.name as string).map((cp) => ({
+    cloneOf(a.root, a.name);
+    return cpsOf(a.root, a.name).map((cp) => ({
       ...cp,
       // Grows as the clone drifts away from it.
       own_bytes: cp.own_bytes || Math.round(((now() - cp.created_at) / 60) * 0.4 * MB),
     }));
   },
-  checkpoint_clone: (a) => mockCheckpoint(a.root as string, a.name as string, (a.label as string | null) ?? null),
+  checkpoint_clone: (a) => mockCheckpoint(a.root, a.name, a.label),
   drop_checkpoint: (a) => {
-    const root = a.root as string;
-    const name = a.name as string;
+    const root = a.root;
+    const name = a.name;
     checkpoints.set(
       cpKey(root, name),
       cpsOf(root, name).filter((x) => x.id !== a.id),
@@ -1131,8 +1126,8 @@ const MOCK_CANDIDATES: [string, string | null, number][] = [
 ];
 
 export const mockBackend = {
-  async invoke<T>(cmd: string, args: Args = {}): Promise<T> {
-    const f = commands[cmd];
+  async invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+    const f = commands[cmd as Command] as ((a: unknown) => unknown) | undefined;
     if (!f) throw new Error(`mock: unknown command ${cmd}`);
     await sleep(
       SLOW.has(cmd)

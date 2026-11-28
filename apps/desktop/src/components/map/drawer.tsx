@@ -1,12 +1,12 @@
 import { ArrowDown, ArrowUp, Copy, FileDiff, GitFork, History, Lock, TriangleAlert } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import { useOpenDiff } from "@/components/clone-list";
 import { GoldenSteps } from "@/components/golden-card";
 import { MapInspector } from "@/components/map/inspector";
 import { ProcessesSection } from "@/components/processes";
 import { SessionsSection } from "@/components/sessions";
 import { Button } from "@/components/ui/button";
 import { barsFromTimings, Waterfall } from "@/components/waterfall";
+import { useOpenDiff } from "@/hooks/use-clone-actions";
 import { ago, bytes, ms, shortSha, since } from "@/lib/format";
 import { copyText, useCheckpoints, useCloneDiff, usePrs } from "@/lib/queries";
 import type { CloneInfo, OtherWorktree, RepoStatus } from "@/lib/types";

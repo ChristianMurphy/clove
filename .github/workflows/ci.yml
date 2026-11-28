@@ -69,7 +69,8 @@ jobs:
           workspaces: apps/desktop/src-tauri
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --noEmit
-      - run: pnpm exec biome check src
+      - run: pnpm lint
+      - run: pnpm test
       - run: pnpm exec vite build
       - run: cargo fmt --check
         working-directory: apps/desktop/src-tauri
@@ -102,6 +103,7 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri
       - run: pnpm install --frozen-lockfile
+      - run: pnpm test
       - run: pnpm exec vite build
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: apps/desktop/src-tauri

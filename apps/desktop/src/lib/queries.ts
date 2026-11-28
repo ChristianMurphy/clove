@@ -267,10 +267,6 @@ export function usePrs(root: string | undefined) {
   });
 }
 
-/**
- * While a repo is on screen, keeps its clones' PR checks current: from the
- * service's minute-by-minute checks, or by asking GitHub when it isn't running.
- */
 /** Fetches PR checks into the cache; `force` asks GitHub now (⌘R, the palette). */
 export async function checkPrs(qc: QueryClient, root: string, force = false) {
   const checks = await api.checkPrs(root, force);
@@ -279,6 +275,10 @@ export async function checkPrs(qc: QueryClient, root: string, force = false) {
   return checks.length;
 }
 
+/**
+ * While a repo is on screen, keeps its clones' PR checks current: from the
+ * service's minute-by-minute checks, or by asking GitHub when it isn't running.
+ */
 export function usePrCheck(root: string | undefined) {
   const qc = useQueryClient();
   return useQuery({

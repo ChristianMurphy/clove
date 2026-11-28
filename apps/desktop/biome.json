@@ -23,7 +23,9 @@
       "style": { "noNonNullAssertion": "off" },
       "suspicious": { "noArrayIndexKey": "off" },
       "nursery": {}
-    }
+    },
+    "domains": { "test": "none" }
   },
+  "overrides": [{ "includes": ["**/*.test.ts"], "linter": { "domains": { "test": "recommended" } } }],
   "assist": { "actions": { "source": { "organizeImports": "on" } } }
 }

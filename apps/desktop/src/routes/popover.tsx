@@ -2,15 +2,11 @@ import { useQueries } from "@tanstack/react-query";
 import {
   AppWindow,
   ArrowDown,
-  Code,
-  Copy,
-  FolderOpen,
   FolderPlus,
   GitBranch,
   GitCommitHorizontal,
   Plus,
   Power,
-  SquareTerminal,
   Stethoscope,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -18,14 +14,14 @@ import { Glyph } from "@/components/glyph";
 import { StatusDot } from "@/components/status-dot";
 import { Toaster } from "@/components/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useCloneActions } from "@/hooks/use-clone-actions";
 import { useNow } from "@/hooks/use-now";
 import { api } from "@/lib/api";
 import { listen } from "@/lib/bridge";
+import { type CloneActionId, pick } from "@/lib/clone-actions";
 import { ms } from "@/lib/format";
 import { type Op, startOp, useOps } from "@/lib/ops";
-import { FILE_MANAGER } from "@/lib/platform";
-import { APP_LABELS, usePrefs } from "@/lib/prefs";
-import { copyPath, keys, openIn, POLL_MS, useRepoChanges, useRepos } from "@/lib/queries";
+import { keys, POLL_MS, useRepoChanges, useRepos } from "@/lib/queries";
 import type { CloneInfo, RepoSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -177,7 +173,7 @@ function RepoBlock({
         </button>
       )}
       {clones?.map((c) => (
-        <CloneRow key={c.name} clone={c} />
+        <CloneRow key={c.name} root={repo.root} clone={c} />
       ))}
     </section>
   );
@@ -215,17 +211,16 @@ function QuickNew({ root, done }: { root: string; done: () => void }) {
   );
 }
 
-function CloneRow({ clone: c }: { clone: CloneInfo }) {
-  const prefs = usePrefs();
+/** The row's hover buttons, left to right. */
+const HOVER: CloneActionId[] = ["open-terminal", "open-editor", "reveal", "copy-path"];
+
+function CloneRow({ root, clone: c }: { root: string; clone: CloneInfo }) {
+  const actions = useCloneActions(root, c, { sessions: false });
+  const open = pick(actions, "open-editor");
   return (
     <div className="group flex h-10 items-center gap-2.5 rounded-md px-2 transition-colors hover:bg-foreground/[0.055]">
       <StatusDot state={!c.mounted ? "unmounted" : c.failed_steps.length ? "warn" : "mounted"} />
-      <button
-        type="button"
-        onClick={() => void openIn(c.path, prefs.editor)}
-        className="min-w-0 flex-1 text-left"
-        title={`Open in ${APP_LABELS[prefs.editor]}`}
-      >
+      <button type="button" onClick={open?.run} className="min-w-0 flex-1 text-left" title={open?.label}>
         <div className={cn("truncate text-[13px] leading-tight font-medium", !c.mounted && "text-muted-foreground")}>
           {c.name}
           {c.dirty && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-amber align-middle" />}
@@ -240,18 +235,14 @@ function CloneRow({ clone: c }: { clone: CloneInfo }) {
         </div>
       </button>
       <div className="flex items-center opacity-0 transition-opacity group-hover:opacity-100">
-        <IconButton label={APP_LABELS[prefs.terminal]} onClick={() => void openIn(c.path, prefs.terminal)}>
-          <SquareTerminal />
-        </IconButton>
-        <IconButton label={APP_LABELS[prefs.editor]} onClick={() => void openIn(c.path, prefs.editor)}>
-          <Code />
-        </IconButton>
-        <IconButton label={FILE_MANAGER} onClick={() => void openIn(c.path, "finder")}>
-          <FolderOpen />
-        </IconButton>
-        <IconButton label="Copy path" onClick={() => void copyPath(c.path)}>
-          <Copy />
-        </IconButton>
+        {HOVER.map((id) => {
+          const a = pick(actions, id);
+          return a ? (
+            <IconButton key={id} label={a.label} onClick={a.run}>
+              <a.icon />
+            </IconButton>
+          ) : null;
+        })}
       </div>
     </div>
   );

@@ -12,7 +12,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { PickBox } from "@/components/clone-list";
+import { PickBox } from "@/components/clone-row";
 import { PointerMenu } from "@/components/pointer-menu";
 import { Button } from "@/components/ui/button";
 import {

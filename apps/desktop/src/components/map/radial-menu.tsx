@@ -1,36 +1,24 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Code,
   CopyPlus,
-  FileDiff,
   FoldVertical,
-  GitFork,
-  GitPullRequestArrow,
-  HardDrive,
-  History,
   type LucideIcon,
-  MessagesSquare,
   MoreHorizontal,
-  PencilLine,
   RefreshCw,
   Settings,
   SquareTerminal,
-  Trash2,
   Undo,
-  Undo2,
   UnfoldVertical,
-  Unplug,
 } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useOpenDiff } from "@/components/clone-list";
-import { useOpenSessions } from "@/components/sessions";
+import { useCloneActions } from "@/hooks/use-clone-actions";
+import { type CloneAction, type CloneActionId, pick } from "@/lib/clone-actions";
 import { startOp } from "@/lib/ops";
 import { APP_LABELS, usePrefs } from "@/lib/prefs";
-import { checkpointNow, forkClone, openIn, useClones, useMountToggle, useSessions } from "@/lib/queries";
+import { openIn, useSessions } from "@/lib/queries";
 import type { CloneInfo, RepoStatus } from "@/lib/types";
 import { setBulbs, setUi } from "@/lib/ui";
-import { forksOf } from "./lineage";
 
 /**
  * `tone` is the action's colour, a CSS colour (usually a palette token).
@@ -59,119 +47,58 @@ const TONE = {
   neutral: "var(--muted-foreground)",
 };
 
-/** A clone's main actions, as in the list view's menu. */
-export function useCloneActions(
+/** Where each of a clone's actions sits on the ring: its first page, or behind "More". */
+const RING: { id: CloneActionId | "bulb"; tone: string; more?: boolean }[] = [
+  { id: "diff", tone: TONE.changes },
+  { id: "open-terminal", tone: TONE.terminal },
+  { id: "open-editor", tone: TONE.open },
+  { id: "sessions", tone: TONE.agents },
+  { id: "checkpoint", tone: TONE.time },
+  { id: "rewind", tone: TONE.time, more: true },
+  { id: "fork", tone: TONE.grow },
+  { id: "bulb", tone: TONE.grow, more: true },
+  { id: "continue-update", tone: TONE.grow },
+  { id: "update", tone: TONE.grow },
+  { id: "rename", tone: TONE.neutral, more: true },
+  { id: "remove", tone: TONE.remove, more: true },
+  { id: "mount", tone: TONE.disk, more: true },
+];
+
+/** A clone's actions on the ring, from the shared list, with the ring's longer labels. */
+export function useRingActions(
   c: CloneInfo,
   root: string,
   /** Its folded (or unfolded) forks on the map, in bulb mode. */
   bulb?: { forks: number; open: boolean },
-  /** It and the clones it was forked from: a fork unfolds them all, so it shows. */
-  lineage: string[] = [c.name],
 ): RadialAction[] {
-  const prefs = usePrefs();
-  const mount = useMountToggle(root);
-  const openDiff = useOpenDiff(root);
-  const qc = useQueryClient();
-  const all = useClones(root).data;
-  const n = c.checkpoints ?? 0;
+  const shared = useCloneActions(root, c);
   const links = useSessions(root).data?.[c.name] ?? [];
-  const openSessions = useOpenSessions(root);
-  // The main page holds the everyday actions; rarer ones wait behind "More".
-  return [
-    { label: "View changes", icon: FileDiff, tone: TONE.changes, run: () => openDiff(c), disabled: !c.mounted },
-    {
-      label: `Open in ${APP_LABELS[prefs.terminal]}`,
-      icon: SquareTerminal,
-      tone: TONE.terminal,
-      run: () => void openIn(c.path, prefs.terminal),
-    },
-    {
-      label: `Open in ${APP_LABELS[prefs.editor]}`,
-      icon: Code,
-      tone: TONE.open,
-      run: () => void openIn(c.path, prefs.editor),
-    },
-    {
-      label: links.length
-        ? links.length === 1
-          ? `${links[0].source_label}: ${clip(links[0].title, 40)}`
-          : `Agent sessions (${links.length})`
-        : "No agent sessions",
-      icon: MessagesSquare,
-      tone: TONE.agents,
-      // One session opens its conversation; more open the list.
-      run: () => (links.length === 1 && links[0].can_read ? openSessions(c.name, links[0].id) : openSessions(c.name)),
-      disabled: !links.length,
-    },
-    { label: "Checkpoint", icon: History, tone: TONE.time, run: () => void checkpointNow(qc, root, c.name) },
-    // Rewind only once there is something to rewind to.
-    ...(n
-      ? [
-          {
-            label: `Rewind… (${n} checkpoint${n === 1 ? "" : "s"})`,
-            icon: Undo2,
-            tone: TONE.time,
-            run: () => setUi({ rewind: { root, clone: c } }),
-            more: true,
-          },
-        ]
-      : []),
-    {
-      label: "Fork (or ⌥-drag the clove)",
-      icon: GitFork,
-      tone: TONE.grow,
-      run: () => {
-        setBulbs(root, lineage, true);
-        forkClone(root, c.name);
-      },
-    },
-    ...(bulb
-      ? [
-          {
-            label: bulb.open ? "Hide forks" : `Show forks (${bulb.forks})`,
-            icon: bulb.open ? FoldVertical : UnfoldVertical,
-            tone: TONE.grow,
-            run: () => setBulbs(root, [c.name], !bulb.open),
-            more: true,
-          },
-        ]
-      : []),
-    c.operation
-      ? {
-          label: "Continue update",
-          icon: GitPullRequestArrow,
-          tone: TONE.grow,
-          run: () => void startOp({ kind: "update", root, name: c.name, step: "continue" }),
-        }
-      : {
-          label: "Update to latest base",
-          icon: GitPullRequestArrow,
-          tone: TONE.grow,
-          run: () => void startOp({ kind: "update", root, name: c.name }),
-          disabled: !c.branch || !c.mounted,
-        },
-    {
-      label: "Rename…",
-      icon: PencilLine,
-      tone: TONE.neutral,
-      run: () => setUi({ rename: { root, clone: c } }),
-      more: true,
-    },
-    {
-      label: "Remove clone…",
-      icon: Trash2,
-      tone: TONE.remove,
-      run: () => setUi({ remove: { root, clones: [c], forks: forksOf(all ?? [], c.name) } }),
-      more: true,
-    },
-    {
-      label: c.mounted ? "Unmount" : "Mount",
-      icon: c.mounted ? Unplug : HardDrive,
-      tone: TONE.disk,
-      run: () => mount.mutate({ name: c.name, mounted: c.mounted }),
-      more: true,
-    },
-  ];
+  const n = c.checkpoints ?? 0;
+  const label = (a: CloneAction) => {
+    if (a.id === "sessions" && links.length)
+      return links.length === 1
+        ? `${links[0].source_label}: ${clip(links[0].title, 40)}`
+        : `Agent sessions (${links.length})`;
+    if (a.id === "rewind") return `Rewind… (${n} checkpoint${n === 1 ? "" : "s"})`;
+    if (a.id === "fork") return "Fork (or ⌥-drag the clove)";
+    return a.label;
+  };
+  return RING.flatMap(({ id, tone, more }): RadialAction[] => {
+    if (id === "bulb")
+      return bulb
+        ? [
+            {
+              label: bulb.open ? "Hide forks" : `Show forks (${bulb.forks})`,
+              icon: bulb.open ? FoldVertical : UnfoldVertical,
+              tone,
+              run: () => setBulbs(root, [c.name], !bulb.open),
+              more,
+            },
+          ]
+        : [];
+    const a = pick(shared, id);
+    return a ? [{ label: label(a), icon: a.icon, tone, run: a.run, disabled: !a.enabled, more }] : [];
+  });
 }
 
 /** The golden image's main actions: make a clone, refresh, and the repo itself. */
@@ -422,12 +349,9 @@ export function CloneRadialMenu({
   clone,
   root,
   bulb,
-  lineage,
   ...place
-}: { clone: CloneInfo; root: string; bulb?: { forks: number; open: boolean }; lineage?: string[] } & Placement) {
-  return (
-    <RadialMenu title={clone.name} actions={useCloneActions(clone, root, bulb, lineage)} showTitle={false} {...place} />
-  );
+}: { clone: CloneInfo; root: string; bulb?: { forks: number; open: boolean } } & Placement) {
+  return <RadialMenu title={clone.name} actions={useRingActions(clone, root, bulb)} showTitle={false} {...place} />;
 }
 
 export function ImageRadialMenu({

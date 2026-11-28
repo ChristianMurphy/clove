@@ -597,7 +597,6 @@ export function RepoGraph({
                 clone={radialClone}
                 root={status.root}
                 bulb={layout.bulbs.get(radialClone.name)}
-                lineage={lineageOf(clones, radialClone.name)}
                 x={0}
                 y={0}
                 hole={menuHole}

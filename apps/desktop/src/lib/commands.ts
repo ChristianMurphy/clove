@@ -1,0 +1,121 @@
+// Every Tauri command by name, with its arguments (as the webview sends them;
+// Tauri maps camelCase to the Rust snake_case) and its result. `api.ts` and the
+// mock backend are both typed against this, so either drifting fails tsc.
+// Rust's `()` crosses as `null`.
+
+import type {
+  AgentsSetResult,
+  AgentsState,
+  AppId,
+  Check,
+  Checkpoint,
+  Cleanup,
+  CloneDiff,
+  CloneInfo,
+  CloneProcesses,
+  CloneSessions,
+  ConversationPage,
+  Discovered,
+  InitPreview,
+  Layer,
+  MergeCheck,
+  OpRequest,
+  OtherWorktree,
+  Refs,
+  Removed,
+  Renamed,
+  RepoCandidate,
+  RepoConfig,
+  RepoRef,
+  RepoStats,
+  RepoStatus,
+  RepoSummary,
+  SessionSourceInfo,
+  ShellStatus,
+  Stopped,
+  Upgraded,
+  UpgradeState,
+} from "./types";
+
+type None = Record<string, never>;
+type Root = { root: string };
+type Clone = { root: string; name: string };
+
+export type Commands = {
+  repos: { args: None; result: RepoSummary[] };
+  repo_list: { args: None; result: RepoRef[] };
+  forget_cache: { args: None; result: null };
+  repo_status: { args: Root; result: RepoStatus };
+  clones: { args: Root & { status: boolean }; result: CloneInfo[] };
+  worktrees: { args: Root & { status: boolean }; result: OtherWorktree[] };
+  refs: { args: Root; result: Refs };
+  doctor_machine: { args: None; result: Check[] };
+  doctor_repo: { args: Root; result: Check[] };
+  gc: { args: Root & { apply: boolean }; result: string[] };
+  mount_clone: { args: Clone; result: string };
+  unmount_clone: { args: Clone & { force: boolean }; result: null };
+  rename_clone: { args: Clone & { newName: string; keepBranch: boolean; force: boolean }; result: Renamed };
+  discover: { args: { dir: string }; result: Discovered };
+  repo_candidates: { args: None; result: RepoCandidate[] };
+  init_preview: { args: { dir: string }; result: InitPreview };
+  installed_apps: { args: None; result: AppId[] };
+  open_in: { args: { path: string; app: AppId }; result: null };
+  copy_text: { args: { text: string }; result: null };
+  resolve_in_terminal: { args: Clone & { terminal: AppId }; result: null };
+  repo_config: { args: Root; result: RepoConfig };
+  edit_config: { args: { path: string }; result: null };
+  config_set: { args: Root & { layer: Layer; key: string; value: string | null }; result: string };
+  service_status: { args: None; result: boolean };
+  service_set: { args: { install: boolean }; result: boolean };
+  agents_status: { args: None; result: AgentsState };
+  agents_set: { args: { install: boolean }; result: AgentsSetResult };
+  history: { args: { limit: number }; result: Removed[] };
+  stats: { args: { limit: number }; result: RepoStats[] };
+  prs: { args: Root; result: MergeCheck[] };
+  check_prs: { args: Root & { force: boolean }; result: MergeCheck[] };
+  branch_candidates: { args: Root; result: { name: string; remote: boolean }[] };
+  cleanup: { args: Root & { apply: boolean }; result: Cleanup };
+  clone_diff: { args: Clone; result: CloneDiff };
+  clone_file: { args: Clone & { rev: string | null; path: string }; result: string };
+  list_checkpoints: { args: Clone; result: Checkpoint[] };
+  checkpoint_clone: { args: Clone & { label: string | null }; result: Checkpoint };
+  drop_checkpoint: { args: Clone & { id: string }; result: null };
+  clone_processes: { args: Root; result: CloneProcesses };
+  stop_processes: { args: Clone & { pids: number[] | null; kill: boolean }; result: Stopped };
+  session_sources: { args: None; result: SessionSourceInfo[] };
+  clone_sessions: { args: Root; result: CloneSessions };
+  session_conversation: {
+    args: { id: string; end: number | null; limit: number; start: number | null };
+    result: ConversationPage;
+  };
+  session_watch: { args: { id: string }; result: null };
+  session_unwatch: { args: { id: string }; result: null };
+  session_paths: { args: { cwd: string; paths: string[] }; result: [string, string][] };
+  resume_session: { args: { id: string; terminal: AppId }; result: string };
+  shell_status: { args: None; result: ShellStatus };
+  shell_install: { args: None; result: ShellStatus };
+  start_op: { args: { op: OpRequest }; result: string };
+  upgrade_status: { args: None; result: UpgradeState };
+  check_upgrade: { args: { force: boolean }; result: UpgradeState };
+  clear_upgrade_error: { args: None; result: null };
+  upgrade_cli: { args: None; result: Upgraded };
+  start_upgrade: { args: { appOnly: boolean }; result: null };
+  restart_app: { args: None; result: null };
+  open_release: { args: { url: string }; result: null };
+  open_url: { args: { url: string }; result: null };
+  open_main: { args: { route?: string; action?: string }; result: null };
+  hide_popover: { args: None; result: null };
+  quit: { args: None; result: null };
+};
+
+export type Command = keyof Commands;
+export type CommandArgs<K extends Command> = Commands[K]["args"];
+export type CommandResult<K extends Command> = Commands[K]["result"];
+
+/** Commands without arguments may leave them out. */
+export type ArgsParam<K extends Command> = CommandArgs<K> extends None ? [args?: None] : [args: CommandArgs<K>];
+
+/** What a backend (the mock) provides for each command. */
+export type CommandHandlers = {
+  [K in Command]: (args: CommandArgs<K>) => CommandResult<K> | Promise<CommandResult<K>>;
+};
