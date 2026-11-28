@@ -20,6 +20,8 @@ Adds the instructions to `AGENTS.md` there. If that file is absent and `~/.claud
 
 Registers a native `clove` worktree strategy to create, remove and list worktrees in repos clove manages. Other repos keep OpenCode's default Git strategy. Both strategies keep the branch when removing a worktree. The plugin also adds a hint to session context in managed repos.
 
+In managed repos the plugin also gives the agent three tools. `clove_new` takes a branch (or `pr:123`) and an optional base, and returns the clone's path, name and branch. `clove_list` lists the clones. `clove_remove` removes one by name. It refuses a clone with uncommitted changes and passes clove's message back to the agent; it only discards them when the agent sets `force`.
+
 The plugin checks whether a repo is managed when loaded. Reload or restart OpenCode after `clove init` or `clove deinit`.
 
 Before uninstalling the plugin or downgrading OpenCode, remove any OpenCode worktrees that use the `clove` strategy, either through OpenCode or with `clove rm`. OpenCode tracks which strategy owns each worktree. `clove agents remove` can remove the clove plugin even if `opencode` is no longer on `PATH`.
@@ -28,7 +30,7 @@ Before uninstalling the plugin or downgrading OpenCode, remove any OpenCode work
 
 Installs `skills/clove/SKILL.md` and `extensions/clove.js` in `~/.pi/agent`, or `$PI_CODING_AGENT_DIR` if set. It adds the instructions to the first existing global context file in Pi's order: `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD`. If none exists, it creates `AGENTS.md`.
 
-Pi's `ExtensionAPI` has no native `WorktreeCreate` or `WorktreeRemove` hooks. The extension uses `before_agent_start` to add a repo-aware prompt guideline in repos clove manages. It leaves other repos alone.
+Pi's `ExtensionAPI` has no native `WorktreeCreate` or `WorktreeRemove` hooks. The extension uses `before_agent_start` to add a repo-aware prompt guideline in repos clove manages, and registers the same `clove_new`, `clove_list` and `clove_remove` tools as the OpenCode plugin when a session starts in one. It leaves other repos alone.
 
 ## Their sessions
 
