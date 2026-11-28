@@ -3147,3 +3147,13 @@ fn removing_a_parent_offers_its_forks_deepest_first() {
     };
     assert!(matches!(&app.job(id).unwrap().task, Task::Remove { name, .. } if name == "feat-login"));
 }
+
+#[test]
+fn ctrl_r_reloads_and_rechecks_prs() {
+    let mut app = app();
+    let fx = app.on_input(TermEvent::Key(KeyEvent::new(
+        KeyCode::Char('r'),
+        KeyModifiers::CONTROL,
+    )));
+    assert_eq!(fx, vec![Effect::Load, Effect::CheckPrs { force: true }]);
+}

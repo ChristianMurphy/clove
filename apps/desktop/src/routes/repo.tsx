@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { Copy, List, Network, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -13,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { WorktreeList } from "@/components/worktree-list";
 import { api } from "@/lib/api";
 import { tildify } from "@/lib/format";
-import { copyPath, useClones, useRepo, useStatus, useWorktrees } from "@/lib/queries";
+import { checkPrs, copyPath, useClones, useRepo, useStatus, useWorktrees } from "@/lib/queries";
 import { withTransition } from "@/lib/transition";
 import { setUi } from "@/lib/ui";
 
@@ -26,6 +27,7 @@ export function RepoPage() {
   const status = useStatus(repo?.root);
   const clones = useClones(repo?.root);
   const worktrees = useWorktrees(repo?.root);
+  const qc = useQueryClient();
 
   useEffect(() => {
     const refetch = () => {
@@ -35,10 +37,11 @@ export function RepoPage() {
         void clones.refetch();
         void worktrees.refetch();
       });
+      if (repo) void checkPrs(qc, repo.root, true).catch(() => {});
     };
     window.addEventListener("clove:refetch", refetch);
     return () => window.removeEventListener("clove:refetch", refetch);
-  }, [status, clones, worktrees]);
+  }, [status, clones, worktrees, repo, qc]);
 
   if (!repo) {
     return (

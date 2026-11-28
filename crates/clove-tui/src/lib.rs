@@ -81,7 +81,7 @@ pub fn run(start_dir: &Path) -> Result<()> {
             effects.push(Effect::Load);
         }
         if app.needs_pr_check() {
-            effects.push(Effect::CheckPrs);
+            effects.push(Effect::CheckPrs { force: false });
         }
         if app.needs_upgrade_check() && std::env::var_os("CLOVE_NO_UPDATE_CHECK").is_none() {
             effects.push(Effect::CheckUpgrade { force: false });
@@ -173,10 +173,10 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
                 worker::load(tx.clone(), root);
             }
         }
-        Effect::CheckPrs => {
+        Effect::CheckPrs { force } => {
             if let Some(root) = app.root() {
                 app.prs_checked.insert(root.clone(), app.now_ms);
-                worker::check_prs(tx.clone(), root);
+                worker::check_prs(tx.clone(), root, force);
             }
         }
         Effect::LoadRefs => {

@@ -65,6 +65,24 @@ pub struct WorktreeCheck {
     pub reason: String,
 }
 
+/// How often the service's PR watcher asks GitHub.
+pub const PR_TICK_SECS: u64 = 60;
+/// Without a live watcher, how long an open app or TUI trusts the last check.
+pub const PR_UI_SECS: u64 = 300;
+
+/// The PR watcher's own state, next to the prune cache.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PrWatch {
+    pub ticked_at: u64,
+}
+
+impl PrWatch {
+    /// Ticked recently enough that a UI can rely on it instead of asking GitHub.
+    pub fn live(&self) -> bool {
+        now_unix().saturating_sub(self.ticked_at) < 3 * PR_TICK_SECS
+    }
+}
+
 /// Last check, so `clove ls` can show PRs without asking GitHub.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PruneCache {
@@ -203,6 +221,48 @@ impl Clove {
 
     pub fn prune_cache(&self) -> Option<PruneCache> {
         read_json(&self.prune_cache_path()).ok().flatten()
+    }
+
+    fn pr_watch_path(&self) -> std::path::PathBuf {
+        self.state.join("pr-watch.json")
+    }
+
+    /// What the service's PR watcher last saw, if it runs for this repo.
+    pub fn pr_watch(&self) -> Option<PrWatch> {
+        read_json(&self.pr_watch_path()).ok().flatten()
+    }
+
+    /// PR checks for an open app or TUI: the cache while the service's
+    /// watcher is live or the last check is under [`PR_UI_SECS`] old (another
+    /// UI may have made it), a fresh GitHub check otherwise or with `force`.
+    pub fn pr_checks_for_ui(&self, force: bool) -> Result<Vec<MergeCheck>> {
+        if force {
+            return Ok(self.merge_checks(false)?.0);
+        }
+        let watched = crate::service::watches_prs() && self.pr_watch().is_some_and(|w| w.live());
+        let recent = |c: &PruneCache| now_unix().saturating_sub(c.checked_at) < PR_UI_SECS;
+        if let Some(c) = self.prune_cache().filter(|c| watched || recent(c)) {
+            return Ok(c.checks);
+        }
+        Ok(self.merge_checks(false)?.0)
+    }
+
+    /// One tick of the service's PR watcher: one GitHub query for every
+    /// clone and worktree branch (none when there are none), so opened,
+    /// merged and closed PRs show up within [`PR_TICK_SECS`]. With
+    /// `prune.auto` on, removes what the check proves merged.
+    pub fn watch_prs(&self, r: &dyn crate::events::Reporter) -> Result<Vec<String>> {
+        let _ = write_json(
+            &self.pr_watch_path(),
+            &PrWatch {
+                ticked_at: now_unix(),
+            },
+        );
+        if self.config.prune.auto {
+            return self.auto_prune(r);
+        }
+        self.merge_checks(false)?;
+        Ok(vec![])
     }
 
     /// Classifies every clone. With `mount`, unmounted clones are mounted for a

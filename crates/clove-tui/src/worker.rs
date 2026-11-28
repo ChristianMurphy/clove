@@ -111,13 +111,15 @@ fn repo_data(root: &Path, git_status: bool) -> Result<Box<RepoData>, String> {
     }))
 }
 
-/// Asks GitHub about the clones' PRs; the result lands in the prune cache,
-/// which the next load reads. Unmounted clones are not mounted for this.
-pub fn check_prs(tx: Sender<Msg>, root: PathBuf) {
+/// Brings the PR checks up to date: from the service's (or another UI's)
+/// recent check, else by asking GitHub; a fresh check lands in the prune
+/// cache, which the next load reads. `force` always asks GitHub. Unmounted
+/// clones are not mounted for this.
+pub fn check_prs(tx: Sender<Msg>, root: PathBuf, force: bool) {
     std::thread::spawn(move || {
         let _ = guarded(|| {
             let c = Clove::open(&root).map_err(|e| format!("{e:#}"))?;
-            c.merge_checks(false).map_err(|e| format!("{e:#}"))
+            c.pr_checks_for_ui(force).map_err(|e| format!("{e:#}"))
         });
         let _ = tx.send(Msg::PrsChecked);
     });

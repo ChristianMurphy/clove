@@ -74,7 +74,7 @@ export const api = {
   history: (limit: number) => invoke<Removed[]>("history", { limit }),
   stats: (limit: number) => invoke<RepoStats[]>("stats", { limit }),
   prs: (root: string) => invoke<MergeCheck[]>("prs", { root }),
-  checkPrs: (root: string) => invoke<MergeCheck[]>("check_prs", { root }),
+  checkPrs: (root: string, force = false) => invoke<MergeCheck[]>("check_prs", { root, force }),
   branchCandidates: (root: string) => invoke<{ name: string; remote: boolean }[]>("branch_candidates", { root }),
   cleanup: (root: string, apply: boolean) => invoke<Cleanup>("cleanup", { root, apply }),
   cloneDiff: (root: string, name: string) => invoke<CloneDiff>("clone_diff", { root, name }),

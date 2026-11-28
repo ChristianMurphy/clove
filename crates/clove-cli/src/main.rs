@@ -145,6 +145,14 @@ enum Cmd {
         #[arg(long, hide = true)]
         prs: bool,
     },
+    /// The service's PR watcher: asks GitHub about the clones' PRs, and
+    /// auto-prunes the merged ones when `prune.auto` is on.
+    #[command(hide = true)]
+    WatchPrs {
+        /// Every repo clove knows about.
+        #[arg(long)]
+        all_repos: bool,
+    },
     /// Re-sync a clone after its branch moved: copy local files, rerun changed setup steps.
     Setup {
         /// Clone (default: the one you are in).
@@ -640,6 +648,22 @@ fn run(cli: Cli) -> Result<()> {
             );
             after_init()?;
         }
+        Cmd::WatchPrs { all_repos } => {
+            let targets: Vec<Clove> = if *all_repos {
+                clove_core::known_repos()
+                    .into_iter()
+                    .filter_map(|r| Clove::open(&r.root).ok())
+                    .collect()
+            } else {
+                vec![repo(&cli)?]
+            };
+            for c in &targets {
+                match c.watch_prs(r) {
+                    Ok(gone) => after_prune(c, Some(gone), cli.json),
+                    Err(e) => eprintln!("{} {}: {e:#}", paint(RED, "error:"), c.name),
+                }
+            }
+        }
         Cmd::Refresh {
             all_repos,
             if_stale,
@@ -661,16 +685,7 @@ fn run(cli: Cli) -> Result<()> {
                     // Background only: unmounted clones are not mounted to look inside.
                     if c.config.prune.auto {
                         // Checks too, and records each removal in the history.
-                        match c.auto_prune(r) {
-                            Ok(gone) if !gone.is_empty() && !cli.json => {
-                                eprintln!("{} auto-pruned {}", paint(GREEN, "✓"), gone.join(", "))
-                            }
-                            _ => {}
-                        }
-                        // Held ones (an open TUI or app) were marked; they go once let go.
-                        if !c.pending_removals().is_empty() {
-                            spawn_pending_waiter(c);
-                        }
+                        after_prune(c, c.auto_prune(r).ok(), cli.json);
                     } else {
                         let _ = c.merge_checks(false);
                     }
@@ -1316,7 +1331,7 @@ fn run(cli: Cli) -> Result<()> {
                     eprintln!("{} {}", paint(GREEN, "✓"), tilde(&p));
                 }
                 eprintln!(
-                    "clones remount at login; stale golden images refresh when you fetch or pull, and every {} otherwise",
+                    "clones remount at login; stale golden images refresh when you fetch or pull, and every {} otherwise; merged PRs show up within a minute",
                     clove_core::util::human_age(secs)
                 );
             }
@@ -1326,7 +1341,7 @@ fn run(cli: Cli) -> Result<()> {
                 }
             }
             ServiceAction::Status => {
-                let st = clove_core::service::installed();
+                let st = clove_core::service::status();
                 if cli.json {
                     return emit(&st);
                 }
@@ -1685,6 +1700,17 @@ fn cmd_new(cli: &Cli, a: &NewArgs, r: &dyn clove_core::Reporter) -> Result<()> {
 /// stale, so the next clone starts from a fresh one. Never blocks `new`.
 /// Starts a detached waiter, outside any clone, that removes clones marked
 /// "remove when free" once nothing uses them. One per repo (it takes a lock).
+/// Reports what auto-prune removed, and starts the waiter for clones it
+/// only marked (held by an open TUI or app; they go once let go).
+fn after_prune(c: &Clove, gone: Option<Vec<String>>, json: bool) {
+    if let Some(gone) = gone.filter(|g| !g.is_empty() && !json) {
+        eprintln!("{} auto-pruned {}", paint(GREEN, "✓"), gone.join(", "));
+    }
+    if !c.pending_removals().is_empty() {
+        spawn_pending_waiter(c);
+    }
+}
+
 fn spawn_pending_waiter(c: &Clove) {
     let Ok(exe) = std::env::current_exe() else { return };
     let log = c.logs_dir().join("remove-pending.log");

@@ -23,7 +23,10 @@ pub enum Effect {
     /// Read git refs for completion.
     LoadRefs,
     /// Ask GitHub which clones' PRs are merged (in the background).
-    CheckPrs,
+    /// `force` asks GitHub even when a recent check is cached (ctrl-r).
+    CheckPrs {
+        force: bool,
+    },
     /// Run job `id` (its task lives on the job) on a background thread.
     Spawn {
         id: u64,
@@ -79,9 +82,10 @@ pub const RELOAD_MS: u64 = 15_000;
 pub const RELOAD_UNWATCHED_MS: u64 = 3000;
 /// Reload interval while clone statuses are being asked in the background.
 pub const PENDING_RELOAD_MS: u64 = 500;
-/// How often an open TUI asks GitHub about PRs: merges by other tools and
-/// agents show up without the background service.
-pub const PR_CHECK_MS: u64 = 5 * 60 * 1000;
+/// How often an open TUI looks for PR news. Cheap: the answer comes from the
+/// service's cache, and GitHub is asked only when no check is five minutes old
+/// (no service running).
+pub const PR_CHECK_MS: u64 = 60 * 1000;
 /// How often an open TUI looks for a new clove (the check itself is cached hourly).
 pub const UPGRADE_CHECK_MS: u64 = 60 * 60 * 1000;
 const DOUBLE_CLICK_MS: u64 = 400;
@@ -1422,7 +1426,7 @@ impl App {
             KeyCode::Char('r') if ctrl => {
                 // A manual reload asks git again instead of trusting the memo.
                 clove_core::memo::clear();
-                return vec![Effect::Load];
+                return vec![Effect::Load, Effect::CheckPrs { force: true }];
             }
             KeyCode::Char('n') | KeyCode::Char('a') => return self.open_new(),
             KeyCode::Char('d') | KeyCode::Delete => self.open_remove(),
