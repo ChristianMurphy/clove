@@ -125,7 +125,7 @@ pub fn check_prs(tx: Sender<Msg>, root: PathBuf, force: bool) {
     });
 }
 
-/// The latest release: from the hourly cache unless `force`.
+/// The latest release: from the shared cache unless `force`.
 pub fn check_upgrade(tx: Sender<Msg>, force: bool) {
     std::thread::spawn(move || {
         if let Ok(status) = guarded(|| Ok::<_, String>(clove_core::upgrade::check(force))) {

@@ -87,7 +87,7 @@ export const api = {
   shellInstall: () => invoke("shell_install"),
   startOp: (op: OpRequest) => invoke("start_op", { op }),
   upgradeStatus: () => invoke("upgrade_status"),
-  /** Asks GitHub when forced, else only when the shared cache is an hour old. */
+  /** Asks GitHub when forced, else only when the shared cache is 5 minutes old. */
   checkUpgrade: (force: boolean) => invoke("check_upgrade", { force }),
   clearUpgradeError: () => invoke("clear_upgrade_error"),
   /** Tap, formula and service, with `upgrade-progress` events; the app stays open. */
