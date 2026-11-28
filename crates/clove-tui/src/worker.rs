@@ -128,7 +128,7 @@ pub fn check_prs(tx: Sender<Msg>, root: PathBuf, force: bool) {
 /// The latest release: from the hourly cache unless `force`.
 pub fn check_upgrade(tx: Sender<Msg>, force: bool) {
     std::thread::spawn(move || {
-        if let Ok(status) = guarded(|| Ok(clove_core::upgrade::check(force))) {
+        if let Ok(status) = guarded(|| Ok::<_, String>(clove_core::upgrade::check(force))) {
             let _ = tx.send(Msg::Upgrade {
                 status: Box::new(status),
                 forced: force,
@@ -188,62 +188,21 @@ pub fn load_sessions(tx: Sender<Msg>, root: PathBuf) {
     });
 }
 
-/// The processes a "volume is busy" refusal names (`backend::busy_error`).
-pub fn busy_users(err: &str) -> Option<Vec<String>> {
-    let rest = &err[err.find("the volume is busy: ")? + "the volume is busy: ".len()..];
-    let who = rest.split("; close it").next().unwrap_or(rest).trim();
-    if who.is_empty() || who.starts_with("a shell, editor or dev server") {
-        return Some(vec![]);
-    }
-    Some(who.split(", ").map(str::to_string).collect())
-}
-
 pub fn load_refs(tx: Sender<Msg>, root: PathBuf) {
     std::thread::spawn(move || {
-        let out = clove_core::git::out(
-            &root,
-            &[
-                "for-each-ref",
-                "--sort=-committerdate",
-                "--format=%(refname)",
-                "refs/heads",
-                "refs/remotes",
-                "refs/tags",
-            ],
-        )
-        .unwrap_or_default();
-        let candidates = Clove::open(&root)
-            .map(|c| c.branch_candidates())
+        let c = Clove::open(&root);
+        let refs = c
+            .as_ref()
+            .ok()
+            .and_then(|c| c.refs(None).ok())
             .unwrap_or_default();
+        let candidates = c.map(|c| c.branch_candidates()).unwrap_or_default();
         let _ = tx.send(Msg::Refs {
             root,
-            refs: parse_refs(&out),
+            refs,
             candidates,
         });
     });
-}
-
-pub fn parse_refs(out: &str) -> Vec<GitRef> {
-    out.lines()
-        .filter_map(|l| {
-            if let Some(n) = l.strip_prefix("refs/heads/") {
-                Some(GitRef {
-                    name: n.into(),
-                    kind: RefKind::Local,
-                })
-            } else if let Some(n) = l.strip_prefix("refs/remotes/") {
-                (!n.ends_with("/HEAD") && n.contains('/')).then(|| GitRef {
-                    name: n.into(),
-                    kind: RefKind::Remote,
-                })
-            } else {
-                l.strip_prefix("refs/tags/").map(|n| GitRef {
-                    name: n.into(),
-                    kind: RefKind::Tag,
-                })
-            }
-        })
-        .collect()
 }
 
 pub fn run_task(tx: Sender<Msg>, id: u64, root: Option<PathBuf>, task: Task) {
@@ -257,8 +216,8 @@ pub fn run_task(tx: Sender<Msg>, id: u64, root: Option<PathBuf>, task: Task) {
     });
 }
 
-fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Result<Outcome, String> {
-    let e = |e: anyhow::Error| format!("{e:#}");
+fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Result<Outcome, TaskError> {
+    let e = TaskError::from;
     if let Task::Service { install } = task {
         let res = if install {
             clove_core::service::install(clove_core::service::DEFAULT_EVERY).map(|_| ())
@@ -323,7 +282,7 @@ fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Res
         Task::Remove { name, opts } => match c.remove_or_defer(&name, &opts, r).map_err(e)? {
             clove_core::Removal::Removed => Ok(Outcome::Removed),
             clove_core::Removal::WhenFree(users) => {
-                spawn_pending_waiter(&c.root);
+                c.spawn_pending_waiter();
                 Ok(Outcome::RemovedWhenFree(users))
             }
         },
@@ -350,7 +309,7 @@ fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Res
             for n in forks.iter().chain([&name]) {
                 match c
                     .remove_or_defer(n, &opts, r)
-                    .map_err(|err| format!("{n}: {err:#}"))?
+                    .map_err(|err| err.context(n.clone()))?
                 {
                     clove_core::Removal::Removed => {}
                     clove_core::Removal::WhenFree(u) => users.extend(u),
@@ -359,7 +318,7 @@ fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Res
             if users.is_empty() {
                 Ok(Outcome::Removed)
             } else {
-                spawn_pending_waiter(&c.root);
+                c.spawn_pending_waiter();
                 users.dedup();
                 Ok(Outcome::RemovedWhenFree(users))
             }
@@ -386,7 +345,7 @@ fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Res
                 .map_err(e)?
                 .pop()
                 .map(Outcome::Forked)
-                .ok_or_else(|| "fork made nothing".to_string())
+                .ok_or_else(|| "fork made nothing".into())
         }
         Task::Adopt { path, .. } => c
             .adopt(&path, &clove_core::AdoptOptions::default(), r)
@@ -428,25 +387,8 @@ fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Res
     }
 }
 
-/// A detached `clove remove-pending` (this binary), outside any clone, that
-/// removes marked clones once nothing uses them.
-fn spawn_pending_waiter(root: &Path) {
-    let Ok(exe) = std::env::current_exe() else { return };
-    use std::os::unix::process::CommandExt;
-    let _ = std::process::Command::new(exe)
-        .arg("-C")
-        .arg(root)
-        .arg("remove-pending")
-        .current_dir(root)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .process_group(0)
-        .spawn();
-}
-
 /// Turns a panic in a worker into an error message instead of a dead thread.
-pub(crate) fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+pub(crate) fn guarded<T, E: From<String>>(f: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
     match std::panic::catch_unwind(AssertUnwindSafe(f)) {
         Ok(r) => r,
         Err(p) => {
@@ -455,7 +397,7 @@ pub(crate) fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, Str
                 .map(|s| s.to_string())
                 .or_else(|| p.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "unknown".into());
-            Err(format!("internal error: {msg}"))
+            Err(format!("internal error: {msg}").into())
         }
     }
 }
@@ -469,48 +411,4 @@ pub fn write_config(w: &ConfigWrite) -> anyhow::Result<String> {
         None if settings::unset(&w.path, w.key)? => format!("{} reset · {label}", w.key),
         None => format!("{} isn't set in {label}", w.key),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_who_holds_a_busy_clone() {
-        assert_eq!(
-            busy_users("rewind: the volume is busy: zsh (pid 12), node (pid 40); close it or pass --force"),
-            Some(vec!["zsh (pid 12)".to_string(), "node (pid 40)".to_string()])
-        );
-        assert_eq!(
-            busy_users(
-                "the volume is busy: a shell, editor or dev server is using it; close it or pass --force"
-            ),
-            Some(vec![])
-        );
-        assert_eq!(busy_users("no such checkpoint"), None);
-    }
-
-    #[test]
-    fn parses_refs() {
-        let r = parse_refs(
-            "refs/heads/main\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/feat/x\nrefs/tags/v1\nrefs/remotes/origin\n",
-        );
-        assert_eq!(
-            r,
-            vec![
-                GitRef {
-                    name: "main".into(),
-                    kind: RefKind::Local
-                },
-                GitRef {
-                    name: "origin/feat/x".into(),
-                    kind: RefKind::Remote
-                },
-                GitRef {
-                    name: "v1".into(),
-                    kind: RefKind::Tag
-                },
-            ]
-        );
-    }
 }

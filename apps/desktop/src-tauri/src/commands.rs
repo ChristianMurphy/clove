@@ -9,10 +9,41 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::process::Command;
 
-pub type CmdResult<T> = Result<T, String>;
+pub type CmdResult<T> = Result<T, CmdError>;
 
-pub fn err(e: anyhow::Error) -> String {
-    format!("{e:#}")
+/// An error as the webview gets it. `kind` names a refusal the UI acts on
+/// (`busy`, `in_use`) and `users` who holds the clone; None for the rest.
+#[derive(Debug, Clone, Serialize)]
+pub struct CmdError {
+    pub kind: Option<&'static str>,
+    pub message: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub users: Vec<String>,
+}
+
+impl From<anyhow::Error> for CmdError {
+    fn from(e: anyhow::Error) -> Self {
+        let refusal = clove_core::Refusal::of(&e);
+        Self {
+            kind: refusal.map(|r| r.kind()),
+            message: format!("{e:#}"),
+            users: refusal.map(|r| r.users()).unwrap_or_default(),
+        }
+    }
+}
+
+impl From<String> for CmdError {
+    fn from(message: String) -> Self {
+        Self {
+            kind: None,
+            message,
+            users: vec![],
+        }
+    }
+}
+
+pub fn err(e: anyhow::Error) -> CmdError {
+    e.into()
 }
 
 #[derive(Serialize)]
@@ -99,13 +130,7 @@ fn repo_summary(r: clove_core::RepoRecord) -> RepoSummary {
         let Some(meta) = c.golden_meta()? else {
             return Ok((None, None));
         };
-        // Same key and dependency as `status()`, so the two share the answer.
-        let range = format!("{}..{}", meta.commit, meta.base);
-        let behind = clove_core::memo::get(
-            &format!("behind:{}:{range}", c.root.display()),
-            &[clove_core::memo::Dep::git_ref(&c.common_dir, &meta.base)],
-            || clove_core::git::count_commits(&c.root, &range),
-        );
+        let behind = c.golden_behind(&meta);
         Ok((Some(meta.generation), behind))
     };
     match Clove::open(&r.root).and_then(|c| Ok((read(&c)?, c.summary(), c))) {
@@ -133,7 +158,7 @@ fn repo_summary(r: clove_core::RepoRecord) -> RepoSummary {
             stale: false,
             refreshing: false,
             prunable: 0,
-            error: Some(err(e)),
+            error: Some(format!("{e:#}")),
         },
     }
 }
@@ -161,18 +186,9 @@ pub async fn worktrees(root: PathBuf, status: bool) -> CmdResult<Vec<OtherWorktr
 }
 
 #[derive(Serialize)]
-pub struct GitRef {
-    pub name: String,
-    /// `local`, `remote` or `tag`.
-    pub kind: &'static str,
-    pub date: u64,
-    pub subject: String,
-}
-
-#[derive(Serialize)]
 pub struct Refs {
     pub base: String,
-    pub refs: Vec<GitRef>,
+    pub refs: Vec<clove_core::GitRef>,
 }
 
 /// Branches, remote branches and tags, newest first, for autocomplete.
@@ -180,40 +196,7 @@ pub struct Refs {
 pub async fn refs(root: PathBuf) -> CmdResult<Refs> {
     block(move || {
         let c = Clove::open(&root)?;
-        let out = clove_core::git::out(
-            &c.root,
-            &[
-                "for-each-ref",
-                "--sort=-committerdate",
-                "--count=400",
-                "--format=%(refname)\t%(committerdate:unix)\t%(subject)",
-                "refs/heads",
-                "refs/remotes",
-                "refs/tags",
-            ],
-        )?;
-        let refs = out
-            .lines()
-            .filter_map(|l| {
-                let mut it = l.splitn(3, '\t');
-                let full = it.next()?;
-                let date = it.next()?.parse().unwrap_or(0);
-                let subject = it.next().unwrap_or("").to_string();
-                let (kind, name) = if let Some(n) = full.strip_prefix("refs/heads/") {
-                    ("local", n)
-                } else if let Some(n) = full.strip_prefix("refs/remotes/") {
-                    ("remote", n)
-                } else {
-                    ("tag", full.strip_prefix("refs/tags/")?)
-                };
-                (!name.ends_with("/HEAD")).then(|| GitRef {
-                    name: name.to_string(),
-                    kind,
-                    date,
-                    subject,
-                })
-            })
-            .collect();
+        let refs = c.refs(Some(400))?;
         Ok(Refs {
             base: c.config.base.clone(),
             refs,
@@ -411,7 +394,7 @@ pub async fn copy_text(text: String) -> CmdResult<()> {
 #[tauri::command]
 pub fn copy_text(app: tauri::AppHandle, text: String) -> CmdResult<()> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
-    app.clipboard().write_text(text).map_err(|e| e.to_string())
+    Ok(app.clipboard().write_text(text).map_err(|e| e.to_string())?)
 }
 
 #[derive(Serialize)]
@@ -1009,5 +992,35 @@ mod resume_tests {
         let s = super::resume_script(&plan);
         assert!(s.contains(r"cd '/w/it'\''s here' || exit 1"), "{s}");
         assert!(s.contains("-ilc 'claude --resume s-1'"), "{s}");
+    }
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::CmdError;
+
+    #[test]
+    fn a_refusal_reaches_the_webview_with_its_kind_and_users() {
+        let busy = clove_core::Refusal::Busy {
+            users: vec![clove_core::backend::VolumeUser {
+                pid: 12,
+                command: "zsh".into(),
+                ports: vec![],
+            }],
+        };
+        let e: CmdError = anyhow::Error::new(busy).context("rewind").into();
+        assert_eq!(
+            serde_json::to_value(e).unwrap(),
+            serde_json::json!({
+                "kind": "busy",
+                "message": "rewind: the volume is busy: zsh (pid 12); close it or pass --force",
+                "users": ["zsh (pid 12)"],
+            })
+        );
+        let other: CmdError = anyhow::anyhow!("no such clone").into();
+        assert_eq!(
+            serde_json::to_value(other).unwrap(),
+            serde_json::json!({ "kind": null, "message": "no such clone" })
+        );
     }
 }

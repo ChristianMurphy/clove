@@ -1,6 +1,5 @@
 //! Text helpers: widths, truncation, durations, paths, cleaning command output.
 
-use std::path::Path;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub fn width(s: &str) -> usize {
@@ -89,19 +88,7 @@ pub fn pad(s: &str, w: usize) -> String {
     format!("{s}{}", " ".repeat(n))
 }
 
-pub fn secs(ms: f64) -> String {
-    if ms < 1000.0 {
-        format!("{}ms", ms.round() as u64)
-    } else if ms < 60_000.0 {
-        format!("{:.1}s", ms / 1000.0)
-    } else {
-        format!(
-            "{}m{:02}s",
-            (ms / 60_000.0) as u64,
-            ((ms % 60_000.0) / 1000.0) as u64
-        )
-    }
-}
+pub use clove_core::util::{human_ms as secs, tilde};
 
 pub fn age(secs: u64) -> String {
     clove_core::util::human_age(secs)
@@ -109,17 +96,6 @@ pub fn age(secs: u64) -> String {
 
 pub fn bytes(b: u64) -> String {
     clove_core::util::human_bytes(b)
-}
-
-/// Shortens `$HOME/...` to `~/...`.
-pub fn tilde(p: &Path) -> String {
-    let home = clove_core::util::home();
-    match p.strip_prefix(&home) {
-        Ok(rest) if !home.as_os_str().is_empty() && home != Path::new("/") => {
-            format!("~/{}", rest.display())
-        }
-        _ => p.display().to_string(),
-    }
 }
 
 pub fn short_commit(c: &str) -> String {
@@ -246,12 +222,5 @@ mod tests {
     fn wraps() {
         assert_eq!(wrap("aa bb cc", 5), vec!["aa bb", "cc"]);
         assert_eq!(wrap("x\ny", 5), vec!["x", "y"]);
-    }
-
-    #[test]
-    fn durations() {
-        assert_eq!(secs(8.2), "8ms");
-        assert_eq!(secs(1240.0), "1.2s");
-        assert_eq!(secs(125_000.0), "2m05s");
     }
 }

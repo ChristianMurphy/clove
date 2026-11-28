@@ -790,7 +790,7 @@ impl App {
         }
     }
 
-    fn on_done(&mut self, id: u64, res: Result<Outcome, String>) -> Vec<Effect> {
+    fn on_done(&mut self, id: u64, res: Result<Outcome, TaskError>) -> Vec<Effect> {
         let now = self.now_ms;
         let Some(job) = self.job_mut(id) else {
             return vec![];
@@ -816,14 +816,14 @@ impl App {
         let mut toasts: Vec<(ToastKind, String)> = vec![];
         let summary: Result<String, String> = match res {
             Err(e) => {
-                for l in e.lines() {
+                for l in e.message.lines() {
                     job.push_log(LogLine {
                         step: None,
                         text: fmt::clean_line(l),
                         kind: LogKind::Warn,
                     });
                 }
-                let first = e.lines().next().unwrap_or("failed").to_string();
+                let first = e.message.lines().next().unwrap_or("failed").to_string();
                 match &task {
                     Task::Gc { .. } => {
                         if let Some(Modal::Gc(g)) = &mut self.modal {
@@ -844,7 +844,12 @@ impl App {
                         name,
                         id,
                         force: false,
-                    } => crate::worker::busy_users(&e).map(|who| (name.clone(), id.clone(), who)),
+                    } => match &e.refusal {
+                        Some(r @ clove_core::Refusal::Busy { .. }) => {
+                            Some((name.clone(), id.clone(), r.users()))
+                        }
+                        _ => None,
+                    },
                     _ => None,
                 };
                 match busy {
@@ -1838,7 +1843,7 @@ impl App {
         if parents.is_empty() {
             return;
         }
-        let all_open = parents.iter().all(|p| !f.folded(p, folds));
+        let all_open = parents.iter().all(|p| !lineage::folded(&f, p, folds));
         let root = d.root.clone();
         let folds = self.folds.entry(root).or_default();
         for p in &parents {

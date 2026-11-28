@@ -179,7 +179,14 @@ fn checkpoint_rewind_fork() {
     );
     holder.kill().unwrap();
     let _ = holder.wait();
-    assert!(busy.unwrap_err().to_string().contains("busy"));
+    let busy = busy.unwrap_err();
+    assert!(
+        matches!(
+            clove_core::Refusal::of(&busy),
+            Some(clove_core::Refusal::Busy { .. })
+        ),
+        "{busy:#}"
+    );
     assert!(
         !c.checkpoint_dir(&x.name, "before-rewind").exists(),
         "a refused rewind saves nothing"

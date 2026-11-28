@@ -339,7 +339,8 @@ impl App {
 
 pub fn find(tx: Sender<Msg>) {
     std::thread::spawn(move || {
-        let found = crate::worker::guarded(|| Ok(clove_core::candidates::find())).unwrap_or_default();
+        let found =
+            crate::worker::guarded(|| Ok::<_, String>(clove_core::candidates::find())).unwrap_or_default();
         let _ = tx.send(Msg::ReposFound(found));
     });
 }

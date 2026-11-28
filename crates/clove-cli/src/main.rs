@@ -9,7 +9,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand};
 use clap_complete::engine::ArgValueCompleter;
 use clove_core::doctor::{self, Level};
 use clove_core::opencode::{self, managed_repo};
-use clove_core::{Clove, Exec, NewOptions, RemoveOptions, Silent, git};
+use clove_core::{Clove, Exec, NewOptions, RemoveOptions, Silent, StatusPart, git};
 use render::*;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -1032,7 +1032,7 @@ fn run(cli: Cli) -> Result<()> {
                 }
             }
             if !when_free.is_empty() {
-                spawn_pending_waiter(&c);
+                c.spawn_pending_waiter();
             }
             if cli.json {
                 return emit(&serde_json::json!({
@@ -1824,7 +1824,7 @@ fn cmd_new(cli: &Cli, a: &NewArgs, r: &dyn clove_core::Reporter) -> Result<()> {
     }
     maybe_background_refresh(&c, cli.json);
     if !c.pending_removals().is_empty() {
-        spawn_pending_waiter(&c);
+        c.spawn_pending_waiter();
     }
     if !a.no_cd && !cli.json {
         if !shell::request_cd(&info.path) {
@@ -1849,31 +1849,8 @@ fn after_prune(c: &Clove, gone: Option<Vec<String>>, json: bool) {
         eprintln!("{} auto-pruned {}", paint(GREEN, "✓"), gone.join(", "));
     }
     if !c.pending_removals().is_empty() {
-        spawn_pending_waiter(c);
+        c.spawn_pending_waiter();
     }
-}
-
-fn spawn_pending_waiter(c: &Clove) {
-    let Ok(exe) = std::env::current_exe() else { return };
-    let log = c.logs_dir().join("remove-pending.log");
-    let _ = std::fs::create_dir_all(c.logs_dir());
-    let out = std::fs::File::create(&log).ok();
-    use std::os::unix::process::CommandExt;
-    let mut cmd = std::process::Command::new(exe);
-    cmd.arg("-C")
-        .arg(&c.root)
-        .arg("remove-pending")
-        // Its own cwd must not hold the clone it waits for.
-        .current_dir(&c.root)
-        .stdin(std::process::Stdio::null())
-        .process_group(0);
-    if let Some(o) = out {
-        if let Ok(e) = o.try_clone() {
-            cmd.stderr(e);
-        }
-        cmd.stdout(o);
-    }
-    let _ = cmd.spawn();
 }
 
 /// Run by the agents (`--all-repos`): when they run an older copy of the CLI
@@ -1918,7 +1895,7 @@ fn wait_for_exit(pid: u32) {
 fn maybe_background_pr_check(c: &Clove) {
     // A waiter that died (reboot) is restarted by the next command.
     if !c.pending_removals().is_empty() {
-        spawn_pending_waiter(c);
+        c.spawn_pending_waiter();
     }
     let fresh = c
         .prune_cache()
@@ -2086,29 +2063,19 @@ fn cmd_list(cli: &Cli, status: bool, only_worktrees: bool, flat: bool) -> Result
             Some(b) => styled(MAGENTA, b.clone()),
             None => styled(DIM, format!("({})", i.head.as_deref().unwrap_or("detached"))),
         };
-        let mut changes = String::new();
-        if i.dirty == Some(true) {
-            changes.push_str("dirty ");
-        }
-        if let Some(a) = i.ahead.filter(|a| *a > 0) {
-            changes.push_str(&format!("↑{a} "));
-        }
-        if let Some(b) = i.behind.filter(|b| *b > 0) {
-            changes.push_str(&format!("↓{b}"));
-        }
-        let changes = if let Some(issue) = &i.issue {
+        if i.issue.is_some() {
             broken += 1;
-            styled(YELLOW, issue.clone())
-        } else if let Some(op) = i.operation {
-            styled(YELLOW, format!("{}: conflicts", op.word()))
-        } else if i.removing_when_free {
-            styled(CYAN, "removing when free")
-        } else if changes.is_empty() && i.mounted && status {
-            styled(DIM, "clean")
-        } else if !i.mounted {
-            styled(DIM, "-")
-        } else {
-            styled(YELLOW, changes.trim().to_string())
+        }
+        let state = i.state();
+        let words = state
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let changes = match state.first() {
+            Some(StatusPart::RemovingWhenFree) => styled(CYAN, words),
+            Some(StatusPart::Clean | StatusPart::Unmounted | StatusPart::Unknown) => styled(DIM, words),
+            _ => styled(YELLOW, words),
         };
         let name = if stem.is_empty() {
             styled(BOLD, i.name.clone())
@@ -2172,40 +2139,11 @@ fn cmd_list(cli: &Cli, status: bool, only_worktrees: bool, flat: bool) -> Result
 /// deepest first.
 fn with_forks_decided(c: &Clove, names: Vec<String>, a: &RemoveArgs, json: bool) -> Result<Vec<String>> {
     let all = c.list(false)?;
-    let kids = |n: &str| -> Vec<&clove_core::CloneInfo> {
-        all.iter()
-            .filter(|k| k.forked_from.as_deref() == Some(n) && k.name != n)
-            .collect()
-    };
-    // Every fork under `n`, deepest first.
-    fn under<'a>(
-        n: &str,
-        kids: &dyn Fn(&str) -> Vec<&'a clove_core::CloneInfo>,
-        seen: &mut std::collections::HashSet<String>,
-        out: &mut Vec<String>,
-    ) {
-        for k in kids(n) {
-            if seen.insert(k.name.clone()) {
-                under(&k.name, kids, seen, out);
-                out.push(k.name.clone());
-            }
-        }
-    }
-    let mut out: Vec<String> = vec![];
-    for n in &names {
-        let mut forks = vec![];
-        under(
-            n,
-            &kids,
-            &mut std::collections::HashSet::from([n.clone()]),
-            &mut forks,
-        );
-        forks.retain(|f| !out.contains(f));
-        let extra: Vec<String> = forks.iter().filter(|f| !names.contains(f)).cloned().collect();
-        let take = if extra.is_empty() || a.with_forks {
-            true
+    clove_core::lineage::removal_order(&all, &names, |n, extra| {
+        if a.with_forks {
+            Ok(true)
         } else if a.keep_forks {
-            false
+            Ok(false)
         } else if !json && std::io::stdin().is_terminal() && std::io::stderr().is_terminal() {
             ask(
                 &format!(
@@ -2214,9 +2152,10 @@ fn with_forks_decided(c: &Clove, names: Vec<String>, a: &RemoveArgs, json: bool)
                     if extra.len() == 1 { "" } else { "s" },
                     if extra.len() == 1 { "it" } else { "them" }
                 ),
-                &extra,
+                extra,
                 true,
-            )?
+            )
+            .map_err(Into::into)
         } else {
             bail!(
                 "`{n}` has fork{}: {}. Pass --with-forks to remove {} too, or --keep-forks to keep {}",
@@ -2225,74 +2164,19 @@ fn with_forks_decided(c: &Clove, names: Vec<String>, a: &RemoveArgs, json: bool)
                 if extra.len() == 1 { "it" } else { "them" },
                 if extra.len() == 1 { "it" } else { "them" },
             );
-        };
-        // Named forks go before their parent either way.
-        for f in forks {
-            if (take || names.contains(&f)) && !out.contains(&f) {
-                out.push(f);
-            }
         }
-        if !out.contains(n) {
-            out.push(n.clone());
-        }
-    }
-    Ok(out)
+    })
 }
 
 /// Clones in tree order, each with the connectors that draw it under its
-/// parent (`├─ `, `└─ `, and `│  ` for open branches above). Roots keep
-/// their order and get no prefix, so a repo without forks lists as before.
+/// parent. Roots keep their order and get no prefix, so a repo without forks
+/// lists as before.
 fn fork_tree(clones: &[clove_core::CloneInfo]) -> Vec<(&clove_core::CloneInfo, String)> {
-    let known = |n: &str| clones.iter().any(|c| c.name == n);
-    // A fork's parent, when that parent is still listed.
-    let has_parent =
-        |c: &clove_core::CloneInfo| c.forked_from.as_deref().is_some_and(|p| known(p) && p != c.name);
-    let kids = |name: &str| -> Vec<&clove_core::CloneInfo> {
-        clones
-            .iter()
-            .filter(|c| c.forked_from.as_deref() == Some(name) && c.name != name)
-            .collect()
-    };
-    fn walk<'a>(
-        c: &'a clove_core::CloneInfo,
-        lead: &str,
-        last: Option<bool>,
-        kids: &dyn Fn(&str) -> Vec<&'a clove_core::CloneInfo>,
-        out: &mut Vec<(&'a clove_core::CloneInfo, String)>,
-        seen: &mut std::collections::HashSet<String>,
-    ) {
-        if !seen.insert(c.name.clone()) {
-            return;
-        }
-        let stem = match last {
-            None => String::new(),
-            Some(true) => format!("{lead}└─ "),
-            Some(false) => format!("{lead}├─ "),
-        };
-        out.push((c, stem));
-        let next = match last {
-            None => String::new(),
-            Some(true) => format!("{lead}   "),
-            Some(false) => format!("{lead}│  "),
-        };
-        let ks = kids(&c.name);
-        for (i, k) in ks.iter().enumerate() {
-            walk(k, &next, Some(i + 1 == ks.len()), kids, out, seen);
-        }
-    }
-    let mut out = Vec::with_capacity(clones.len());
-    let mut seen = std::collections::HashSet::new();
-    for c in clones.iter().filter(|c| !has_parent(c)) {
-        walk(c, "", None, &kids, &mut out, &mut seen);
-    }
-    // A cycle in forked_from (hand-edited metadata): list what's left flat.
-    for c in clones {
-        if !seen.contains(&c.name) {
-            seen.insert(c.name.clone());
-            out.push((c, String::new()));
-        }
-    }
-    out
+    clove_core::Forest::new(clones)
+        .rows(clones, &|_| true, &|_| true)
+        .into_iter()
+        .map(|r| (r.clone, r.gutter()))
+        .collect()
 }
 
 /// Clones the service removed in the last day, so nobody wonders where they went.

@@ -1,7 +1,7 @@
 //! Long operations (init, refresh, new, remove, deinit) run on their own
 //! thread and stream clove's progress events to every window.
 
-use crate::commands::{CmdResult, err};
+use crate::commands::{CmdError, CmdResult, err};
 use clove_core::{Clove, Event, NewOptions, RemoveOptions};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -126,7 +126,7 @@ struct OpFinished {
     id: String,
     at: u64,
     ok: bool,
-    error: Option<String>,
+    error: Option<CmdError>,
     result: serde_json::Value,
 }
 

@@ -226,7 +226,7 @@ pub(crate) trait Store: Sync {
 }
 
 /// A process with files (or its cwd) open on a volume.
-#[derive(Debug, Clone, Default, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct VolumeUser {
     pub pid: i32,
     pub command: String,
@@ -397,19 +397,6 @@ fn stop(users: &[VolumeUser], grace: std::time::Duration) {
         // SAFETY: as above.
         unsafe { libc::kill(u.pid, libc::SIGKILL) };
     }
-}
-
-/// Error for a busy volume, naming who holds it.
-pub(crate) fn busy_error(who: &[VolumeUser]) -> String {
-    let detail = if who.is_empty() {
-        "a shell, editor or dev server is using it".to_string()
-    } else {
-        who.iter()
-            .map(|u| format!("{} (pid {})", u.command, u.pid))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    format!("the volume is busy: {detail}; close it or pass --force")
 }
 
 #[cfg(test)]

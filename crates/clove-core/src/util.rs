@@ -262,6 +262,33 @@ pub fn human_bytes(b: u64) -> String {
     }
 }
 
+/// `500ms`, `1.2s`, `2m05s`.
+pub fn human_ms(ms: f64) -> String {
+    if ms < 1000.0 {
+        format!("{}ms", ms.round() as u64)
+    } else if ms < 60_000.0 {
+        format!("{:.1}s", ms / 1000.0)
+    } else {
+        format!(
+            "{}m{:02}s",
+            (ms / 60_000.0) as u64,
+            ((ms % 60_000.0) / 1000.0) as u64
+        )
+    }
+}
+
+/// Shortens `$HOME/...` to `~/...`. An empty or `/` home (a service's
+/// environment) would match every path.
+pub fn tilde(p: &Path) -> String {
+    let home = home();
+    match p.strip_prefix(&home) {
+        Ok(rest) if !home.as_os_str().is_empty() && home != Path::new("/") => {
+            format!("~/{}", rest.display())
+        }
+        _ => p.display().to_string(),
+    }
+}
+
 pub fn human_age(secs: u64) -> String {
     match secs {
         0..=59 => format!("{secs}s"),
@@ -274,6 +301,25 @@ pub fn human_age(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn durations() {
+        assert_eq!(human_ms(8.2), "8ms");
+        assert_eq!(human_ms(500.0), "500ms");
+        assert_eq!(human_ms(999.4), "999ms");
+        assert_eq!(human_ms(1240.0), "1.2s");
+        assert_eq!(human_ms(125_000.0), "2m05s");
+    }
+
+    #[test]
+    fn tilde_shortens_only_under_home() {
+        let h = home();
+        if h.as_os_str().is_empty() || h == Path::new("/") {
+            return;
+        }
+        assert_eq!(tilde(&h.join("src/mono")), "~/src/mono");
+        assert_eq!(tilde(Path::new("/opt/x")), "/opt/x");
+    }
 
     #[test]
     fn expands_templates() {

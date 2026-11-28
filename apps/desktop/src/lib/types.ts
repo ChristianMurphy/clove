@@ -376,7 +376,11 @@ export type CloveEvent =
 
 export type OpStarted = { id: string; at: number; op: OpRequest };
 export type OpEvent = { id: string; at: number; event: CloveEvent };
-export type OpFinished = { id: string; at: number; ok: boolean; error: string | null; result: unknown };
+/** A refusal the UI acts on: a busy volume (rewind), a clone in use (rename). */
+export type ErrorKind = "busy" | "in_use";
+/** A failed command or op (clove-desktop's `CmdError`). `users`: who holds the clone. */
+export type CmdError = { kind: ErrorKind | null; message: string; users?: string[] };
+export type OpFinished = { id: string; at: number; ok: boolean; error: CmdError | null; result: unknown };
 
 export type Freshness = {
   age_secs: number;

@@ -2,6 +2,7 @@
 // plain browser (dev, screenshots, a future landing page) it loads the mock.
 
 import type { ArgsParam, Command, CommandResult } from "./commands";
+import { CloveError, toCmdError } from "./errors";
 
 type Unlisten = () => void;
 type Backend = {
@@ -23,8 +24,11 @@ function load(): Promise<Backend> {
   return backend;
 }
 
+/** Rejects with a {@link CloveError}: commands fail with a `CmdError` object. */
 export async function invoke<K extends Command>(cmd: K, ...[args]: ArgsParam<K>): Promise<CommandResult<K>> {
-  return (await load()).invoke<CommandResult<K>>(cmd, args);
+  return (await load()).invoke<CommandResult<K>>(cmd, args).catch((e: unknown) => {
+    throw e instanceof CloveError ? e : new CloveError(toCmdError(e));
+  });
 }
 
 export async function listen<T>(event: string, cb: (payload: T) => void): Promise<Unlisten> {

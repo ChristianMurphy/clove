@@ -1545,6 +1545,30 @@ impl Clove {
         Ok(())
     }
 
+    /// Starts a detached `clove remove-pending` that runs
+    /// [`Self::wait_and_remove_pending`], logging to `remove-pending.log`.
+    /// It re-runs the current executable, so only the clove binary (CLI or
+    /// TUI) may call this; the desktop app waits in-process instead.
+    pub fn spawn_pending_waiter(&self) {
+        let Ok(exe) = std::env::current_exe() else { return };
+        let _ = std::fs::create_dir_all(self.logs_dir());
+        let out = std::fs::File::create(self.logs_dir().join("remove-pending.log")).ok();
+        use std::os::unix::process::CommandExt;
+        let mut cmd = std::process::Command::new(exe);
+        cmd.arg("-C")
+            .arg(&self.root)
+            .arg("remove-pending")
+            // Its own cwd must not hold the clone it waits for.
+            .current_dir(&self.root)
+            .stdin(std::process::Stdio::null())
+            .process_group(0);
+        // Never the caller's terminal: the TUI owns it.
+        let err = out.as_ref().and_then(|o| o.try_clone().ok());
+        cmd.stdout(out.map_or_else(std::process::Stdio::null, Into::into));
+        cmd.stderr(err.map_or_else(std::process::Stdio::null, Into::into));
+        let _ = cmd.spawn();
+    }
+
     /// Existing branches worth offering for `new`, newest first: local ones,
     /// then origin-only ones. Leaves out the base, agent scaffolding
     /// (`worktree-agent-*`), branches checked out in a worktree (git refuses a
@@ -1719,16 +1743,22 @@ impl Clove {
         bail!("no clone matches `{query}` (see `clove ls`)")
     }
 
+    /// Commits the base has that the golden image doesn't; remembered until
+    /// the base ref moves, and shared by every caller that asks.
+    pub fn golden_behind(&self, meta: &GoldenMeta) -> Option<u32> {
+        let range = format!("{}..{}", meta.commit, meta.base);
+        crate::memo::get(
+            &format!("behind:{}:{range}", self.root.display()),
+            &[crate::memo::Dep::git_ref(&self.common_dir, &meta.base)],
+            || git::count_commits(&self.root, &range),
+        )
+    }
+
     pub fn status(&self) -> Result<RepoStatus> {
         let record = self.record()?;
         let golden = match self.golden_meta()? {
             Some(meta) => {
-                let range = format!("{}..{}", meta.commit, meta.base);
-                let behind = crate::memo::get(
-                    &format!("behind:{}:{range}", self.root.display()),
-                    &[crate::memo::Dep::git_ref(&self.common_dir, &meta.base)],
-                    || git::count_commits(&self.root, &range),
-                );
+                let behind = self.golden_behind(&meta);
                 let image_bytes = record
                     .as_ref()
                     .and_then(|r| r.backend.store().ok())

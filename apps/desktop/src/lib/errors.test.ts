@@ -1,19 +1,20 @@
-// The UI still reads a few backend errors as text. These pin the formats it
-// expects until errors carry a structured kind.
 import { describe, expect, it } from "vitest";
-import { busyUsers, resolverName } from "./ops";
+import { CloveError, toCmdError } from "./errors";
+import { resolverName } from "./ops";
 
-describe("busyUsers", () => {
-  it("lists who holds a busy volume", () => {
-    expect(busyUsers("volume is busy: zsh (pid 1), node (pid 2); close it or pass --force")).toBe(
-      "zsh (pid 1), node (pid 2)",
-    );
-    expect(busyUsers("volume is busy: zsh (pid 1)")).toBe("zsh (pid 1)");
+describe("toCmdError", () => {
+  it("keeps a refusal's kind and who holds the clone", () => {
+    const e = toCmdError({ kind: "busy", message: "volume is busy", users: ["zsh (pid 1)", 2] });
+    expect(e).toEqual({ kind: "busy", message: "volume is busy", users: ["zsh (pid 1)", "2"] });
   });
 
-  it("is null for other errors", () => {
-    expect(busyUsers("no clone named `x`")).toBeNull();
-    expect(busyUsers(undefined)).toBeNull();
+  it("drops kinds it doesn't know and reads plain strings", () => {
+    expect(toCmdError({ kind: "other", message: "x" }).kind).toBeNull();
+    expect(toCmdError("no clone named `x`")).toEqual({ kind: null, message: "no clone named `x`" });
+  });
+
+  it("prints as the message alone", () => {
+    expect(String(new CloveError({ kind: "in_use", message: "feat-a is in use", users: [] }))).toBe("feat-a is in use");
   });
 });
 
