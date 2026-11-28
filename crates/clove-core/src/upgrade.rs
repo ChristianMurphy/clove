@@ -36,7 +36,6 @@ pub fn releases_url() -> String {
 pub struct Release {
     /// Without the leading `v`.
     pub version: String,
-    /// The release page.
     pub url: String,
     /// Release notes (markdown).
     #[serde(default)]
@@ -460,7 +459,6 @@ pub struct Upgraded {
     pub from: String,
     /// The CLI's version afterwards.
     pub to: Option<String>,
-    /// The app was upgraded too.
     pub app: bool,
     /// The newer release whose app the tap doesn't have yet (Apple still
     /// notarizing it), when that left the app behind.

@@ -143,7 +143,6 @@ impl Clove {
             .collect())
     }
 
-    /// Deletes checkpoint `id` of clone `name`.
     pub fn drop_checkpoint(&self, name: &str, id: &str) -> Result<()> {
         let dir = self.checkpoint_dir(name, id);
         if sanitize_name(id) != id || !dir.join("meta.json").exists() {
@@ -330,13 +329,14 @@ impl Clove {
         };
 
         let mut timings = vec![];
+        let mut creating = vec![];
         // The source's image and index, copied under the lock so two forks
         // and a checkpoint can't interleave.
         {
             let _lock = self.lock()?;
             timed(r, &mut timings, "copy image", || {
                 for p in &plans {
-                    self.reserve_clone(&p.name, None)?;
+                    creating.push(self.reserve_clone(&p.name, None)?);
                     store.clone_fork(self, from, &src.mount, &p.name, &p.mount)?;
                 }
                 Ok(())
@@ -405,6 +405,10 @@ impl Clove {
             write_json(&self.clone_dir(&p.name).join("meta.json"), &meta).map_err(undo_all)?;
             self.record_created(&meta);
             out.push(self.info(&p.name, false)?);
+        }
+        drop(creating);
+        for p in &plans {
+            let _ = std::fs::remove_file(self.clone_dir(&p.name).join(crate::ops::CREATING_LOCK));
         }
         Ok(out)
     }

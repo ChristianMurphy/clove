@@ -432,23 +432,11 @@ pub fn qgroup_bytes(path: &Path) -> Option<(u64, u64)> {
     Some((read("referenced")?, read("exclusive")?))
 }
 
-/// Exclusive data bytes by walking the tree (`btrfs filesystem du`), for
-/// images without quotas. Slow (about 1s per 200k files): on demand only.
-pub fn du_exclusive(path: &Path) -> Option<u64> {
-    let out = run(Command::new(bin("btrfs"))
-        .args(["filesystem", "du", "-s", "--raw"])
-        .arg(path))
-    .ok()?;
-    // "Total Exclusive Set shared Filename" then one row.
-    out.lines().nth(1)?.split_whitespace().nth(1)?.parse().ok()
-}
-
 // ---- the store -----------------------------------------------------------
 
 /// The btrfs backend: one image per repo, snapshots for everything else.
 pub(super) struct Pool;
 
-/// The repo's image file.
 pub fn image_path(c: &Clove) -> PathBuf {
     c.state.join(Backend::Btrfs.file_name())
 }

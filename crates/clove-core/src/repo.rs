@@ -273,7 +273,6 @@ impl Clove {
         write_json(&self.record_path(), r)
     }
 
-    /// Current golden generation, if any.
     pub fn current_generation(&self) -> Result<Option<u32>> {
         let link = self.golden_dir().join("current");
         match std::fs::read_link(&link) {
@@ -346,7 +345,6 @@ pub fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<()> {
     write_atomic(path, &serde_json::to_vec_pretty(v)?)
 }
 
-/// Every repository clove knows about on this machine.
 /// A per-user secret that marks the `.clove-env` files clove wrote. The shell
 /// integration embeds it and ignores any file without it, so a repo cannot
 /// ship its own `.clove-env` to set PATH in your shell.
@@ -376,6 +374,7 @@ pub fn env_token() -> Result<String> {
     Ok(token)
 }
 
+/// Every repository clove knows about on this machine.
 pub fn known_repos() -> Vec<RepoRecord> {
     let mut out = vec![];
     if let Ok(rd) = std::fs::read_dir(state_home().join("repos")) {

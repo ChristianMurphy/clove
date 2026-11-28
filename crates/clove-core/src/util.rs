@@ -25,30 +25,6 @@ pub fn clonefile(src: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Reflink copy of one file with the FICLONE ioctl (btrfs, XFS); a plain
-/// copy where the filesystem can't share blocks. Directories aren't supported.
-#[cfg(target_os = "linux")]
-pub fn clonefile(src: &Path, dst: &Path) -> Result<()> {
-    use std::os::fd::AsRawFd;
-    // _IOW(0x94, 9, int)
-    const FICLONE: u64 = 0x4004_9409;
-    let from = std::fs::File::open(src).with_context(|| format!("open {}", src.display()))?;
-    let to = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(dst)
-        .with_context(|| format!("create {}", dst.display()))?;
-    // SAFETY: both fds are open for the call; FICLONE takes the source fd by value.
-    let rc = unsafe { libc::ioctl(to.as_raw_fd(), FICLONE as _, from.as_raw_fd()) };
-    if rc == 0 {
-        return Ok(());
-    }
-    drop(to);
-    std::fs::remove_file(dst)?;
-    std::fs::copy(src, dst).with_context(|| format!("copy {}", src.display()))?;
-    Ok(())
-}
-
 /// Runs a command and returns trimmed stdout, failing with stderr on non-zero exit.
 pub fn run(cmd: &mut Command) -> Result<String> {
     let out = output(cmd)?;
@@ -159,12 +135,58 @@ pub fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
-/// Writes a file atomically (temp file + rename).
+/// An env var set to anything but empty or `0`.
+pub fn env_flag(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+/// Replaces `path` so readers see the old or the new content, never a mix,
+/// even with several clove processes writing it or after a crash. The parent
+/// must exist. A new file gets mode 0o666 minus the umask; an existing one
+/// keeps its permissions.
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, data).with_context(|| format!("write {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("rename to {}", path.display()))?;
-    Ok(())
+    write_atomic_mode(path, data, 0o666)
+}
+
+/// [`write_atomic`], creating a new file with `mode` (minus the umask).
+pub fn write_atomic_mode(path: &Path, data: &[u8], mode: u32) -> Result<()> {
+    use std::io::{ErrorKind, Write};
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let (tmp, mut file) = loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let tmp = parent.join(format!(".clove-{}-{n}.tmp", std::process::id()));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&tmp)
+        {
+            Ok(file) => break (tmp, file),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(|| format!("create {}", tmp.display())),
+        }
+    };
+    let result = (|| -> std::io::Result<()> {
+        file.write_all(data)?;
+        match std::fs::metadata(path) {
+            Ok(meta) => file.set_permissions(meta.permissions())?,
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result.with_context(|| format!("write {}", path.display()))
 }
 
 /// Advisory exclusive lock on a file, released on drop.
@@ -189,12 +211,23 @@ impl FileLock {
 
     /// Fails immediately when another process holds the lock.
     pub fn try_acquire(path: &Path) -> Result<Self> {
-        use std::os::fd::AsRawFd;
         let f = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(path)?;
+        Self::try_lock(f, path)
+    }
+
+    /// Like [`FileLock::try_acquire`], but fails when `path` is missing
+    /// instead of creating it.
+    pub fn try_acquire_existing(path: &Path) -> Result<Self> {
+        let f = std::fs::OpenOptions::new().write(true).open(path)?;
+        Self::try_lock(f, path)
+    }
+
+    fn try_lock(f: std::fs::File, path: &Path) -> Result<Self> {
+        use std::os::fd::AsRawFd;
         // SAFETY: fd is valid for the lifetime of `f`.
         let rc = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if rc != 0 {
@@ -252,24 +285,40 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_atomic_writes_never_mix() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("meta.json");
+        write_atomic(&path, b"first").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let bodies: Vec<Vec<u8>> = (0..8u8).map(|i| vec![b'a' + i; 64 << 10]).collect();
+        std::thread::scope(|s| {
+            for b in &bodies {
+                let path = &path;
+                s.spawn(move || {
+                    for _ in 0..20 {
+                        write_atomic(path, b).unwrap();
+                    }
+                });
+            }
+        });
+        let got = std::fs::read(&path).unwrap();
+        assert!(bodies.contains(&got), "a torn write");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let left: Vec<_> = std::fs::read_dir(d.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left, ["meta.json"]);
+    }
+
+    #[test]
     fn human_units() {
         assert_eq!(human_bytes(512), "512B");
         assert_eq!(human_bytes(3 * 1024 * 1024 * 1024 / 2), "1.5G");
         assert_eq!(human_age(7200), "2h");
-    }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod clone_tests {
-    #[test]
-    fn clonefile_copies_contents_and_refuses_to_overwrite() {
-        let d = tempfile::tempdir().unwrap();
-        let a = d.path().join("a");
-        std::fs::write(&a, b"hello").unwrap();
-        let b = d.path().join("b");
-        super::clonefile(&a, &b).unwrap();
-        assert_eq!(std::fs::read(&b).unwrap(), b"hello");
-        assert!(super::clonefile(&a, &b).is_err());
     }
 }
 
@@ -295,9 +344,4 @@ mod private_size_tests {
         }
         assert!(super::private_bytes(&b) >= 4 << 20);
     }
-}
-
-/// An env var set to anything but empty or `0`.
-pub fn env_flag(name: &str) -> bool {
-    std::env::var_os(name).is_some_and(|v| !v.is_empty() && v != "0")
 }

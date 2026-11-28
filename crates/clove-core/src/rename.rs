@@ -14,7 +14,6 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// What happens to the clone's branch.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum BranchChoice {
     /// Rename it when it was named after the clone (`feat/x` for `feat-x`,
@@ -23,7 +22,6 @@ pub enum BranchChoice {
     Auto,
     /// Never touch it.
     Keep,
-    /// Rename it to this.
     To(String),
 }
 
@@ -47,18 +45,15 @@ pub struct RenamePlan {
     pub path: PathBuf,
     /// The branch checked out now (None when detached).
     pub branch: Option<String>,
-    /// The branch's new name, when it gets one.
     pub new_branch: Option<String>,
     /// Why the branch keeps its name, when the default would rename it.
     pub branch_note: Option<String>,
 }
 
-/// What a rename did.
 #[derive(Debug, Clone, Serialize)]
 pub struct Renamed {
     pub from: String,
     pub old_path: PathBuf,
-    /// The branch before the rename.
     pub old_branch: Option<String>,
     pub branch_renamed: bool,
     /// Why the branch kept its name, when that wasn't asked for.
@@ -452,7 +447,7 @@ impl Clove {
 
 /// Points a registration at its worktree and the worktree back at it, as
 /// `git worktree move` would, and names the clone in the lock reason.
-fn link_admin(admin: &Path, wt: &Path, name: &str) -> Result<()> {
+pub(crate) fn link_admin(admin: &Path, wt: &Path, name: &str) -> Result<()> {
     std::fs::write(admin.join("gitdir"), format!("{}\n", wt.join(".git").display()))?;
     std::fs::write(admin.join("locked"), lock_reason(name))?;
     crate::util::write_atomic(
@@ -461,7 +456,7 @@ fn link_admin(admin: &Path, wt: &Path, name: &str) -> Result<()> {
     )
 }
 
-fn is_empty_or_missing(p: &Path) -> bool {
+pub(crate) fn is_empty_or_missing(p: &Path) -> bool {
     match std::fs::read_dir(p) {
         Ok(mut d) => d.next().is_none(),
         Err(_) => !p.exists(),

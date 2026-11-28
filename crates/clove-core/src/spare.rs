@@ -26,9 +26,7 @@ pub enum SpareState {
     /// `spare = false`, or this backend keeps none.
     Off,
     Ready(u32),
-    /// A fill is running.
     Filling,
-    /// Nothing there.
     Missing,
     /// Something is there that `new` won't use: why.
     Stale(String),

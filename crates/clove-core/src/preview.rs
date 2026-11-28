@@ -40,7 +40,6 @@ pub struct InitPreview {
     pub exec: Exec,
     /// Upper bound of each sparse image; it takes only what is written.
     pub image_size: String,
-    /// Where clones will mount.
     pub clone_root: PathBuf,
     /// Where the images and clove's records go.
     pub state: PathBuf,

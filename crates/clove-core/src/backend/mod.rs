@@ -225,12 +225,6 @@ pub(crate) trait Store: Sync {
     fn deinit(&self, c: &Clove) -> Result<()>;
 }
 
-/// Device id of the volume holding `path`; two paths can share clones only if equal.
-pub fn volume_id(path: &Path) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(path).ok().map(|m| m.dev())
-}
-
 /// A process with files (or its cwd) open on a volume.
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct VolumeUser {
@@ -314,7 +308,6 @@ pub fn stop_orphan_daemons(mount: &Path, grace: std::time::Duration) -> Vec<Volu
     orphans
 }
 
-/// A process's argv, when the kernel says.
 pub(crate) fn proc_args(pid: i32) -> Option<Vec<String>> {
     proc_info(pid)?.args
 }
@@ -371,7 +364,6 @@ fn proc_parent_and_exe(pid: i32) -> Option<(i32, PathBuf)> {
     proc_info(pid).and_then(|i| Some((i.ppid, i.exe?)))
 }
 
-/// Owner of a process.
 fn proc_uid(pid: i32) -> Option<u32> {
     proc_info(pid).map(|i| i.uid)
 }

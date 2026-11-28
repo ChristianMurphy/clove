@@ -171,7 +171,6 @@ fn admin_dir(worktree: &Path) -> Option<PathBuf> {
     Some(PathBuf::from(s.trim().strip_prefix("gitdir:")?.trim()))
 }
 
-/// Clone options for [`Clove::adopt`].
 #[derive(Debug, Clone, Default)]
 pub struct AdoptOptions {
     /// Clone name. Default: the branch with `/` turned into `-`.

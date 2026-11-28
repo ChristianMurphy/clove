@@ -34,7 +34,6 @@ pub struct NewOptions {
     pub name: Option<String>,
     /// Detached HEAD at `base` instead of a branch.
     pub detach: bool,
-    /// Skip setup steps.
     pub no_setup: bool,
     /// `Some(true)` always fetches, `Some(false)` never; `None` follows config
     /// and skips a fetch made less than `fetch_interval` ago.
@@ -316,7 +315,6 @@ impl Clove {
 
     /// Builds the golden image: a checkout of `base` with every warm step run.
     pub fn init(&self, r: &dyn Reporter) -> Result<GoldenMeta> {
-        let _no_fsmonitor = git::golden_git();
         let _refresh = self.refresh_lock()?;
         if self.current_generation()?.is_some() {
             bail!(
@@ -417,7 +415,6 @@ impl Clove {
     /// Like [`refresh`](Self::refresh). Warm steps whose `watch` paths did not
     /// change since the previous golden commit are skipped unless `full`.
     pub fn refresh_with(&self, opts: &RefreshOptions, r: &dyn Reporter) -> Result<GoldenMeta> {
-        let _no_fsmonitor = git::golden_git();
         let _refresh = self.refresh_lock()?;
         let record = self.require_record()?;
         let prev = self.golden_meta()?;
@@ -733,7 +730,7 @@ impl Clove {
 
         // Copy the image and the matching index snapshot under the short lock so a
         // concurrent refresh cannot swap generations in between.
-        let (golden, claimed) = {
+        let (golden, claimed, creating) = {
             let _lock = self.lock()?;
             let generation = self
                 .current_generation()?
@@ -741,7 +738,8 @@ impl Clove {
             let gen_dir = self.golden_gen_dir(generation);
             let meta: GoldenMeta = read_json(&gen_dir.join("meta.json"))?.context("golden meta missing")?;
             // Only clean up after taking ownership of the slot.
-            self.reserve_clone(&name, request_id)
+            let creating = self
+                .reserve_clone(&name, request_id)
                 .with_context(|| format!("reserve clone `{name}`"))?;
             // A spare of this generation is already mounted: rename it into place.
             let start = std::time::Instant::now();
@@ -772,7 +770,7 @@ impl Clove {
                     .with_context(|| format!("copy {f} from {}", gen_dir.display()))
                     .map_err(cleanup)?;
             }
-            (meta, claimed)
+            (meta, claimed, creating)
         };
 
         // Fetch runs while the image mounts; both take ~1s.
@@ -845,6 +843,8 @@ impl Clove {
             past: vec![],
         };
         write_json(&dir.join("meta.json"), &meta).map_err(cleanup)?;
+        drop(creating);
+        let _ = std::fs::remove_file(dir.join(CREATING_LOCK));
         let info = self.info(&name, false).map_err(cleanup)?;
         self.record_created(&meta);
         Ok(info)
@@ -865,11 +865,16 @@ impl Clove {
     /// Called under the repo lock. The named slot becomes visible only with
     /// its request marker already in place. Keep the marker with the clone so
     /// late cancellation still works after metadata and stdout are written.
-    pub(crate) fn reserve_clone(&self, name: &str, request_id: Option<&str>) -> Result<()> {
+    ///
+    /// The returned lock marks the slot as being created: hold it until
+    /// `meta.json` is written, so `gc` leaves the slot alone (see
+    /// [`Clove::clone_in_progress`]).
+    pub(crate) fn reserve_clone(&self, name: &str, request_id: Option<&str>) -> Result<FileLock> {
         let dir = self.clone_dir(name);
         std::fs::create_dir_all(self.state.join("clones"))?;
         let Some(id) = request_id else {
-            return std::fs::create_dir(dir).map_err(Into::into);
+            std::fs::create_dir(&dir)?;
+            return FileLock::acquire(&dir.join(CREATING_LOCK));
         };
         match dir.symlink_metadata() {
             Ok(_) => bail!("clone `{name}` already exists"),
@@ -878,12 +883,23 @@ impl Clove {
         }
         let staging = self.request_staging(id)?;
         std::fs::create_dir(&staging)?;
-        let result =
-            std::fs::write(staging.join(".request"), id).and_then(|()| std::fs::rename(&staging, &dir));
+        let result = FileLock::acquire(&staging.join(CREATING_LOCK)).and_then(|lock| {
+            std::fs::write(staging.join(".request"), id)?;
+            std::fs::rename(&staging, &dir)?;
+            Ok(lock)
+        });
         if result.is_err() {
             let _ = std::fs::remove_dir_all(&staging);
         }
         result.with_context(|| format!("publish {}", dir.display()))
+    }
+
+    /// A `clove new` or `fork` is still making this clone: its creator holds
+    /// the slot's lock until `meta.json` is written. A creator that died
+    /// released it, so its leftovers are fair game.
+    pub(crate) fn clone_in_progress(&self, name: &str) -> bool {
+        let path = self.clone_dir(name).join(CREATING_LOCK);
+        path.exists() && FileLock::try_acquire_existing(&path).is_err()
     }
 
     fn checkout(&self, wt: &Path, branch: Option<&str>, base: &str, golden: &str) -> Result<()> {
@@ -1112,8 +1128,19 @@ impl Clove {
         Ok(())
     }
 
+    /// Refuses a clone with uncommitted changes, or one it cannot inspect
+    /// (see [`Clove::require_clean_clone`]), unless `force`.
     pub fn remove(&self, name: &str, opts: &RemoveOptions, r: &dyn Reporter) -> Result<()> {
+        self.ensure_removable(name, opts)?;
         self.remove_with_lock(name, opts, r, None)
+    }
+
+    /// The one check every removal without `force` goes through.
+    fn ensure_removable(&self, name: &str, opts: &RemoveOptions) -> Result<()> {
+        if opts.force {
+            return Ok(());
+        }
+        self.require_clean_clone(name)
     }
 
     fn remove_with_lock(
@@ -1126,12 +1153,6 @@ impl Clove {
         let meta = self.clone_meta(name)?.ok_or_else(|| self.no_clone(name))?;
         let mut timings = vec![];
         let store = self.store()?;
-        if store.clone_attached(self, name, &meta.mount)
-            && !opts.force
-            && git::is_dirty(&meta.path).unwrap_or(false)
-        {
-            bail!("`{name}` has uncommitted changes; commit them, or `clove rm --force {name}` to discard");
-        }
         let branch = git::current_branch(&meta.path).or(meta.branch.clone());
         let head = git::out(&meta.path, &["rev-parse", "HEAD"])
             .or_else(|_| {
@@ -1431,33 +1452,29 @@ impl Clove {
     /// it. Uncommitted changes refuse either way, unless `force`.
     pub fn remove_or_defer(&self, name: &str, opts: &RemoveOptions, r: &dyn Reporter) -> Result<Removal> {
         let meta = self.clone_meta(name)?.ok_or_else(|| self.no_clone(name))?;
-        if !opts.force {
-            let store = self.store()?;
-            if store.clone_attached(self, name, &meta.mount) {
-                if git::is_dirty(&meta.path).unwrap_or(false) {
-                    bail!(
-                        "`{name}` has uncommitted changes; commit them, or `clove rm --force {name}` to discard"
-                    );
-                }
-                stop_daemons(&meta.path, &meta.mount);
-                let users = backend::users(&meta.mount);
-                if !users.is_empty() {
-                    let pending = serde_json::json!({
-                        "delete_branch": opts.delete_branch,
-                        "branch_merged": opts.branch_merged,
-                        "by": opts.by,
-                        "reason": opts.reason,
-                        "asked_at": now_unix(),
-                    });
-                    write_json(&self.clone_dir(name).join(PENDING_FILE), &pending)?;
-                    let mut names: Vec<String> = users.iter().map(backend::describe).collect();
-                    names.sort();
-                    names.dedup();
-                    return Ok(Removal::WhenFree(names));
-                }
+        // Before the check, which mounts an unmounted clone to inspect it:
+        // nothing can be using one that was unmounted.
+        let attached = self.store()?.clone_attached(self, name, &meta.mount);
+        self.ensure_removable(name, opts)?;
+        if !opts.force && attached {
+            stop_daemons(&meta.path, &meta.mount);
+            let users = backend::users(&meta.mount);
+            if !users.is_empty() {
+                let pending = serde_json::json!({
+                    "delete_branch": opts.delete_branch,
+                    "branch_merged": opts.branch_merged,
+                    "by": opts.by,
+                    "reason": opts.reason,
+                    "asked_at": now_unix(),
+                });
+                write_json(&self.clone_dir(name).join(PENDING_FILE), &pending)?;
+                let mut names: Vec<String> = users.iter().map(backend::describe).collect();
+                names.sort();
+                names.dedup();
+                return Ok(Removal::WhenFree(names));
             }
         }
-        self.remove(name, opts, r)?;
+        self.remove_with_lock(name, opts, r, None)?;
         Ok(Removal::Removed)
     }
 
@@ -1621,6 +1638,35 @@ impl Clove {
         None
     }
 
+    /// Puts back what [`Clove::clone_issue`] finds missing, so the clone can be
+    /// inspected again. Git's own copy of HEAD went with a deleted registration:
+    /// the new one is on the clone's branch, or when detached the commit it was
+    /// made at, with the index read from it, so any difference shows as a change.
+    fn relink_clone(&self, name: &str, meta: &CloneMeta) -> Result<()> {
+        if !self.store()?.clone_attached(self, name, &meta.mount) {
+            self.mount(name)?;
+        }
+        let admin = self.clone_admin(name);
+        if admin.exists() {
+            return crate::rename::link_admin(&admin, &meta.path, name);
+        }
+        let head = match &meta.branch {
+            Some(b) if git::ref_exists(&self.root, &format!("refs/heads/{b}")) => {
+                format!("ref: refs/heads/{b}")
+            }
+            _ => meta
+                .setup_commit
+                .clone()
+                .unwrap_or_else(|| meta.golden_commit.clone()),
+        };
+        std::fs::create_dir_all(self.common_dir.join("worktrees"))?;
+        std::fs::create_dir(&admin)?;
+        std::fs::write(admin.join("HEAD"), format!("{head}\n"))?;
+        std::fs::write(admin.join("commondir"), "../..\n")?;
+        crate::rename::link_admin(&admin, &meta.path, name)?;
+        git::run_ok(&meta.path, &["read-tree", "HEAD"])
+    }
+
     pub fn list(&self, status: bool) -> Result<Vec<CloneInfo>> {
         if self.record()?.is_none() {
             return Ok(vec![]);
@@ -1735,11 +1781,19 @@ impl Clove {
         }
         let names = self.clone_names()?;
         let store = self.store()?;
+        // Not just `names`: a clone may be mid-creation (no meta.json yet), or
+        // made while the lock is released below. Check progress before meta:
+        // a creator writes meta.json before it lets go of the lock.
+        let live = |n: &str| {
+            names.iter().any(|x| x == n)
+                || self.clone_in_progress(n)
+                || self.clone_dir(n).join("meta.json").exists()
+        };
 
         if let Ok(rd) = std::fs::read_dir(self.state.join("clones")) {
             for e in rd.flatten() {
                 let n = e.file_name().to_string_lossy().to_string();
-                if !names.contains(&n) {
+                if !live(&n) {
                     actions.push(format!("remove half-created clone {n}"));
                     if apply {
                         let _ = store.clone_detach(self, &n, &self.clone_mount(&n), true);
@@ -1768,22 +1822,38 @@ impl Clove {
             };
             let mounted = store.clone_attached(self, n, &meta.mount);
             if let Some(issue) = self.clone_issue(n, &meta.path, mounted) {
-                actions.push(format!("remove clone {n}: {issue}"));
-                if apply {
-                    let _ = store.clone_detach(self, n, &meta.mount, true);
-                    let _ = std::fs::remove_dir_all(self.clone_admin(n));
-                    self.forget_checkpoints(n);
-                    let _ = store.clone_delete(self, n, &meta.mount);
-                    let _ = std::fs::remove_dir_all(self.clone_dir(n));
-                    let _ = std::fs::remove_dir(&meta.mount);
+                // A mounted worktree with nothing in it has nothing to lose.
+                // Anything else may hold work, and goes only as `rm` would let it.
+                let empty = mounted && crate::rename::is_empty_or_missing(&meta.path);
+                actions.push(if empty {
+                    format!("remove clone {n}: {issue}")
+                } else {
+                    format!("remove clone {n}: {issue}, unless it has uncommitted changes")
+                });
+                if !apply {
+                    continue;
                 }
+                if !empty
+                    && let Err(e) = self
+                        .relink_clone(n, &meta)
+                        .and_then(|()| self.require_clean_clone(n))
+                {
+                    actions.push(format!("kept clone {n}: {e:#}"));
+                    continue;
+                }
+                let _ = store.clone_detach(self, n, &meta.mount, true);
+                let _ = std::fs::remove_dir_all(self.clone_admin(n));
+                self.forget_checkpoints(n);
+                let _ = store.clone_delete(self, n, &meta.mount);
+                let _ = std::fs::remove_dir_all(self.clone_dir(n));
+                let _ = std::fs::remove_dir(&meta.mount);
             }
         }
         if let Ok(rd) = std::fs::read_dir(self.common_dir.join("worktrees")) {
             for e in rd.flatten() {
                 let n = e.file_name().to_string_lossy().to_string();
                 if let Some(clone) = n.strip_prefix("clove-")
-                    && !names.iter().any(|x| x == clone)
+                    && !live(clone)
                 {
                     actions.push(format!("remove git registration {n}"));
                     if apply {
@@ -1799,7 +1869,7 @@ impl Clove {
                     .map(|mut d| d.next().is_none())
                     .unwrap_or(false);
                 // The spare's mount point is handled below, with the spare.
-                if !names.contains(&n) && empty && e.path() != self.spare_mount() {
+                if !live(&n) && empty && e.path() != self.spare_mount() {
                     actions.push(format!("remove empty mount point {}", e.path().display()));
                     if apply {
                         let _ = std::fs::remove_dir(e.path());
@@ -1815,7 +1885,7 @@ impl Clove {
             let Some(clone) = clone_of(&exe, &roots) else {
                 continue;
             };
-            let known = names.contains(&clone);
+            let known = live(&clone);
             if ppid != 1 || (known && store.clone_attached(self, &clone, &self.clone_mount(&clone))) {
                 continue;
             }
@@ -1903,6 +1973,9 @@ impl Clove {
 /// Inside a clone's state dir: removal asked while the clone was in use.
 pub const PENDING_FILE: &str = "remove-when-free.json";
 
+/// Inside a clone's state dir: locked by the process creating the clone.
+pub(crate) const CREATING_LOCK: &str = "creating.lock";
+
 pub(crate) fn admin_registration_matches(dir: &Path, wt: &Path) -> bool {
     dir.symlink_metadata().is_ok_and(|meta| meta.is_dir())
         && std::fs::read_to_string(dir.join("gitdir"))
@@ -1924,8 +1997,6 @@ fn remove_reservation_dir(path: &Path) -> Result<()> {
     }
 }
 
-/// The lock reason git prints when something tries `git worktree remove` on a
-/// clone: it names the command that works.
 /// Why `git branch -d` kept a branch. Its "not fully merged" refusal means
 /// commits neither in the base nor pushed; anything else keeps git's words.
 pub(crate) fn kept_branch(branch: &str, base: &str, e: &anyhow::Error) -> String {
@@ -1937,6 +2008,8 @@ pub(crate) fn kept_branch(branch: &str, base: &str, e: &anyhow::Error) -> String
     }
 }
 
+/// The lock reason git prints when something tries `git worktree remove` on a
+/// clone: it names the command that works.
 pub(crate) fn lock_reason(name: &str) -> String {
     format!("clove clone: remove it with `clove rm {name}` (git can't unmount or delete its disk image)")
 }
@@ -2110,6 +2183,109 @@ impl Clove {
 #[cfg(test)]
 mod stray_tests {
     use super::*;
+    use crate::events::Silent;
+
+    /// A repo with state in a temp dir and no golden image, so nothing mounts.
+    fn scratch() -> (tempfile::TempDir, Clove) {
+        let temp = tempfile::tempdir().unwrap();
+        let mut c = Clove::open(temp.path()).unwrap();
+        c.state = temp.path().join("state");
+        c.config.clone_root = temp.path().join("mounts");
+        (temp, c)
+    }
+
+    /// A clone's records, with a file in its worktree, as an unmounted clone
+    /// leaves them. `registered`: its git admin dir exists.
+    fn unmounted_clone(c: &Clove, name: &str, registered: bool) {
+        let wt = c.clone_worktree(name);
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(wt.join("work.txt"), "uncommitted").unwrap();
+        if registered {
+            std::fs::create_dir_all(c.clone_admin(name)).unwrap();
+        }
+        let meta = CloneMeta {
+            name: name.into(),
+            branch: Some(name.into()),
+            path: wt,
+            mount: c.clone_mount(name),
+            base: "origin/main".into(),
+            golden_commit: String::new(),
+            golden_generation: 1,
+            created_at: 1,
+            timings: vec![],
+            total_ms: 0.0,
+            failed_steps: vec![],
+            setup_commit: None,
+            forked_from: None,
+            past: vec![],
+        };
+        write_json(&c.clone_dir(name).join("meta.json"), &meta).unwrap();
+    }
+
+    #[test]
+    fn rm_refuses_an_unmounted_clone_it_cannot_inspect() {
+        let (_t, c) = scratch();
+        unmounted_clone(&c, "parked", true);
+        let err = c
+            .remove("parked", &RemoveOptions::default(), &Silent)
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("cannot safely inspect"), "{err:#}");
+        let err = c
+            .remove_or_defer("parked", &RemoveOptions::default(), &Silent)
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("cannot safely inspect"), "{err:#}");
+        assert!(c.clone_meta("parked").unwrap().is_some());
+    }
+
+    #[test]
+    fn gc_leaves_a_clone_being_created_alone() {
+        let (_t, c) = scratch();
+        let creating = {
+            let _lock = c.lock().unwrap();
+            [
+                c.reserve_clone("plain", None).unwrap(),
+                c.reserve_clone("requested", Some("req-1")).unwrap(),
+            ]
+        };
+        // What `new` has made by the time it mounts and registers the clone.
+        for name in ["plain", "requested"] {
+            std::fs::create_dir_all(c.clone_mount(name)).unwrap();
+            std::fs::create_dir_all(c.clone_admin(name)).unwrap();
+        }
+        let plan = c.gc(true).unwrap();
+        for name in ["plain", "requested"] {
+            assert!(!plan.iter().any(|a| a.contains(name)), "{plan:?}");
+            assert!(c.clone_dir(name).is_dir());
+            assert!(c.clone_mount(name).is_dir());
+            assert!(c.clone_admin(name).is_dir());
+        }
+        // Its creator died: the slot is a leftover.
+        drop(creating);
+        let plan = c.gc(true).unwrap();
+        for name in ["plain", "requested"] {
+            assert!(
+                plan.iter()
+                    .any(|a| a == &format!("remove half-created clone {name}")),
+                "{plan:?}"
+            );
+            assert!(!c.clone_dir(name).exists());
+            assert!(!c.clone_mount(name).exists());
+            assert!(!c.clone_admin(name).exists());
+        }
+    }
+
+    #[test]
+    fn gc_keeps_an_unregistered_clone_it_cannot_inspect() {
+        let (_t, c) = scratch();
+        unmounted_clone(&c, "orphan", false);
+        let actions = c.gc(true).unwrap();
+        assert!(
+            actions.iter().any(|a| a.starts_with("kept clone orphan: ")),
+            "{actions:?}"
+        );
+        assert!(c.clone_meta("orphan").unwrap().is_some());
+        assert!(c.clone_worktree("orphan").join("work.txt").exists());
+    }
 
     #[test]
     fn abort_clone_by_request_only_rolls_back_its_own_reservation() {

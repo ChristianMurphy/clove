@@ -544,8 +544,13 @@ fn full_lifecycle() {
 
     // Broken outside clove: registration deleted (git worktree remove -f -f,
     // prune), or the worktree deleted while mounted. Both are flagged, and gc
-    // finishes removing them.
-    for (name, how) in [("gone-admin", "unregistered"), ("gone-tree", "worktree deleted")] {
+    // finishes removing them, unless the clone holds uncommitted work: that
+    // one gets its registration back and stays.
+    for (name, how) in [
+        ("gone-admin", "unregistered"),
+        ("gone-tree", "worktree deleted"),
+        ("gone-work", "unregistered"),
+    ] {
         let b = c
             .new_clone(
                 &NewOptions {
@@ -556,7 +561,10 @@ fn full_lifecycle() {
                 &Silent,
             )
             .unwrap();
-        if name == "gone-admin" {
+        if name == "gone-work" {
+            std::fs::write(b.path.join("app.txt"), "unsaved work\n").unwrap();
+        }
+        if how == "unregistered" {
             std::fs::remove_dir_all(root.join(".git/worktrees").join(format!("clove-{name}"))).unwrap();
         } else {
             std::fs::remove_dir_all(&b.path).unwrap();
@@ -573,9 +581,27 @@ fn full_lifecycle() {
         plan.iter().any(|a| a.contains("remove clone gone-tree")),
         "{plan:?}"
     );
-    c.gc(true).unwrap();
+    let done = c.gc(true).unwrap();
+    assert!(
+        done.iter()
+            .any(|a| a.starts_with("kept clone gone-work: ") && a.contains("uncommitted changes")),
+        "{done:?}"
+    );
     let names = c.clone_names().unwrap();
-    assert!(!names.iter().any(|n| n.starts_with("gone-")), "{names:?}");
+    let gone: Vec<_> = names.iter().filter(|n| n.starts_with("gone-")).collect();
+    assert_eq!(gone, ["gone-work"]);
+    let kept = c.info("gone-work", false).unwrap();
+    assert_eq!(kept.issue, None);
+    assert_eq!(git(&kept.path, &["status", "--porcelain"]), "M app.txt");
+    c.remove(
+        "gone-work",
+        &RemoveOptions {
+            force: true,
+            ..Default::default()
+        },
+        &Silent,
+    )
+    .unwrap();
     // A healthy clone's lock tells git users what to run instead.
     let lock = std::fs::read_to_string(root.join(".git/worktrees/clove-peek/locked")).unwrap();
     assert!(lock.contains("clove rm peek"), "{lock}");
@@ -924,6 +950,20 @@ fn full_lifecycle() {
             .contains("has uncommitted changes")
     );
     assert!(c.remove("feat-a", &RemoveOptions::default(), &Silent).is_err());
+    // Unmounted, it is checked all the same: rm mounts it to look.
+    c.unmount("feat-a", false).unwrap();
+    for err in [
+        c.remove("feat-a", &RemoveOptions::default(), &Silent)
+            .unwrap_err(),
+        c.remove_or_defer("feat-a", &RemoveOptions::default(), &Silent)
+            .unwrap_err(),
+    ] {
+        assert!(format!("{err:#}").contains("has uncommitted changes"), "{err:#}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(a.path.join("app.txt")).unwrap(),
+        "dirty\n"
+    );
     // --force discards the changes but never unmerged commits: the branch stays.
     let warns = Mutex::new(vec![]);
     let collect = |e: Event| {

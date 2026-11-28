@@ -64,7 +64,6 @@ pub struct FieldState {
     pub field: Field,
     /// The value each layer sets, in [`Layer::ALL`] order; None where unset.
     pub layers: [Option<String>; 3],
-    /// What clove uses.
     pub effective: String,
     /// The layer it comes from; None for the default.
     pub source: Option<Layer>,
