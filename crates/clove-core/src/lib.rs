@@ -22,6 +22,8 @@ pub mod events;
 pub mod git;
 pub mod history;
 mod layout;
+#[cfg(test)]
+mod lifecycle_tests;
 pub mod lineage;
 pub mod memo;
 pub mod names;

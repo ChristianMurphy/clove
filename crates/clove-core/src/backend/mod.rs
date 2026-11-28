@@ -8,6 +8,8 @@
 
 #[cfg(target_os = "linux")]
 pub mod btrfs;
+#[cfg(test)]
+pub(crate) mod dir;
 #[cfg(target_os = "macos")]
 mod image;
 #[cfg(target_os = "linux")]
@@ -42,17 +44,21 @@ pub enum Backend {
     Sparse,
     /// One btrfs image per repo; clones are subvolume snapshots (Linux).
     Btrfs,
+    /// Plain folders, copied; tests only (see `dir`).
+    #[cfg(test)]
+    Dir,
 }
 
 impl Backend {
-    #[cfg(target_os = "macos")]
     pub fn detect() -> Result<Self> {
-        image::detect()
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn detect() -> Result<Self> {
-        btrfs::detect()
+        #[cfg(test)]
+        if dir::chosen() {
+            return Ok(Self::Dir);
+        }
+        #[cfg(target_os = "macos")]
+        return image::detect();
+        #[cfg(target_os = "linux")]
+        return btrfs::detect();
     }
 
     /// The backend this OS uses, without probing tools. For cleanup paths
@@ -70,6 +76,8 @@ impl Backend {
             Self::Asif => "image.asif",
             Self::Sparse => "image.sparseimage",
             Self::Btrfs => "pool.btrfs",
+            #[cfg(test)]
+            Self::Dir => "tree",
         }
     }
 
@@ -82,6 +90,8 @@ impl Backend {
             Self::Sparse => Ok(&image::SPARSE),
             #[cfg(target_os = "linux")]
             Self::Btrfs => Ok(&btrfs::POOL),
+            #[cfg(test)]
+            Self::Dir => Ok(&dir::DIR),
             #[allow(unreachable_patterns)]
             other => bail!(
                 "this repo's golden image uses the {other:?} backend, which this OS can't open; \

@@ -1,0 +1,308 @@
+//! The clone lifecycle end to end through the plain-folder store
+//! (`backend::dir`): init, new, rm, refresh, rewind, rename, fork, gc and
+//! deinit, with real git but no disk images or root, so on Linux CI too.
+
+use crate::backend::{Backend, dir};
+use crate::events::Silent;
+use crate::history::By;
+use crate::repo::{CloneInfo, Clove};
+use crate::{ForkOptions, NewOptions, RemoveOptions, RenameOptions, RewindOptions};
+use std::path::Path;
+use std::process::Command;
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+fn commit(root: &Path, file: &str, body: &str) {
+    std::fs::write(root.join(file), body).unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", file]);
+}
+
+/// A repo with one commit on main and its golden image; state and clones in
+/// a temp dir, and none of the user's steps, env or spare.
+fn repo() -> (tempfile::TempDir, Clove) {
+    dir::use_on_this_thread();
+    let t = tempfile::tempdir().unwrap();
+    // As git records them: macOS temp dirs sit behind a symlink.
+    let tmp = t.path().canonicalize().unwrap();
+    let root = tmp.join("app");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    commit(&root, "README", "one\n");
+    let mut c = Clove::open(&root).unwrap();
+    c.state = tmp.join("state");
+    c.config.clone_root = tmp.join("app.clove");
+    c.config.base = "main".into();
+    c.config.steps = vec![];
+    c.config.env.clear();
+    c.config.fetch = false;
+    c.config.spare = false;
+    c.config.copy = Some(vec![]);
+    c.init(&Silent).unwrap();
+    assert_eq!(c.require_record().unwrap().backend, Backend::Dir);
+    (t, c)
+}
+
+fn new(c: &Clove, branch: &str) -> CloneInfo {
+    let opts = NewOptions {
+        branch: Some(branch.into()),
+        ..Default::default()
+    };
+    c.new_clone(&opts, &Silent).unwrap()
+}
+
+fn golden_attached(c: &Clove) -> bool {
+    c.store().unwrap().golden_stuck(&c.layout())
+}
+
+fn dirty(c: &Clove, name: &str) -> bool {
+    !git(&c.clone_worktree(name), &["status", "--porcelain"]).is_empty()
+}
+
+#[test]
+fn new_unmount_and_rm() {
+    let (_t, c) = repo();
+    assert_eq!(c.current_generation().unwrap(), Some(1));
+    assert!(!golden_attached(&c));
+
+    let info = new(&c, "feat/x");
+    assert_eq!(info.name, "feat-x");
+    assert!(info.mounted);
+    assert_eq!(info.branch.as_deref(), Some("feat/x"));
+    assert_eq!(
+        std::fs::read_to_string(info.path.join("README")).unwrap(),
+        "one\n"
+    );
+    assert_eq!(git(&info.path, &["rev-parse", "--abbrev-ref", "HEAD"]), "feat/x");
+    assert!(!dirty(&c, "feat-x"));
+    assert_eq!(c.resolve("feat/x").unwrap(), "feat-x");
+    assert_eq!(c.status().unwrap().mounted, 1);
+
+    c.unmount("feat-x", false).unwrap();
+    assert!(!c.info("feat-x", false).unwrap().mounted);
+    assert!(!info.path.join("README").exists());
+
+    // Clean: `rm` mounts it to check, then removes it.
+    c.remove("feat-x", &RemoveOptions::default(), &Silent).unwrap();
+    assert!(c.clone_names().unwrap().is_empty());
+    assert!(!c.clone_dir("feat-x").exists());
+    assert!(!c.clone_mount("feat-x").exists());
+    assert!(!c.clone_admin("feat-x").exists());
+    assert_eq!(c.history()[0].name, "feat-x");
+    assert!(crate::git::ref_exists(&c.root, "refs/heads/feat/x"));
+    assert_eq!(c.gc(false).unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn rm_refuses_uncommitted_work_even_unmounted() {
+    let (_t, c) = repo();
+    let info = new(&c, "wip");
+    std::fs::write(info.path.join("notes.txt"), "work").unwrap();
+    c.unmount("wip", false).unwrap();
+
+    for err in [
+        c.remove("wip", &RemoveOptions::default(), &Silent).unwrap_err(),
+        c.remove_or_defer("wip", &RemoveOptions::default(), &Silent)
+            .unwrap_err(),
+    ] {
+        assert!(format!("{err:#}").contains("uncommitted changes"), "{err:#}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(info.path.join("notes.txt")).unwrap(),
+        "work"
+    );
+
+    let force = RemoveOptions {
+        force: true,
+        delete_branch: true,
+        ..Default::default()
+    };
+    c.remove("wip", &force, &Silent).unwrap();
+    assert!(c.clone_names().unwrap().is_empty());
+    // `-d` keeps a branch with commits the base lacks; this one has none.
+    assert!(!crate::git::ref_exists(&c.root, "refs/heads/wip"));
+}
+
+#[test]
+fn refresh_makes_a_new_generation_and_leaves_clones_alone() {
+    let (_t, c) = repo();
+    let old = new(&c, "old");
+    commit(&c.root, "CHANGES", "two\n");
+
+    let meta = c.refresh(&Silent).unwrap();
+    assert_eq!(meta.generation, 2);
+    assert_eq!(c.current_generation().unwrap(), Some(2));
+    assert!(!c.golden_gen_dir(1).exists());
+    assert!(!golden_attached(&c));
+
+    let fresh = new(&c, "fresh");
+    assert_eq!(fresh.golden_generation, 2);
+    assert!(fresh.path.join("CHANGES").is_file());
+    assert!(!old.path.join("CHANGES").exists());
+    assert!(c.info("old", false).unwrap().mounted);
+    assert!(!dirty(&c, "old"));
+}
+
+#[test]
+fn rewind_restores_files_and_keeps_what_it_replaced() {
+    let (_t, c) = repo();
+    let info = new(&c, "cp");
+    let file = info.path.join("a.txt");
+    std::fs::write(&file, "before").unwrap();
+    c.checkpoint("cp", Some("one"), &Silent).unwrap();
+    std::fs::write(&file, "after").unwrap();
+    std::fs::write(info.path.join("b.txt"), "new").unwrap();
+
+    let rewind = |id: &str| {
+        let opts = RewindOptions {
+            id: Some(id.into()),
+            ..Default::default()
+        };
+        c.rewind("cp", &opts, &Silent).unwrap()
+    };
+    let r = rewind("one");
+    assert_eq!(r.saved.as_deref(), Some("before-rewind"));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "before");
+    assert!(!info.path.join("b.txt").exists());
+    assert!(c.info("cp", false).unwrap().mounted);
+    let ids: Vec<String> = c
+        .checkpoints("cp")
+        .unwrap()
+        .into_iter()
+        .map(|i| i.meta.id)
+        .collect();
+    assert!(
+        ids.contains(&"one".to_string()) && ids.contains(&"before-rewind".to_string()),
+        "{ids:?}"
+    );
+
+    rewind("before-rewind");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "after");
+    assert!(info.path.join("b.txt").exists());
+}
+
+#[test]
+fn rename_moves_the_clone_and_its_branch() {
+    let (_t, c) = repo();
+    new(&c, "old-name");
+    let renamed = c
+        .rename("old-name", "new-name", &RenameOptions::default(), &Silent)
+        .unwrap();
+    assert!(renamed.branch_renamed);
+    assert_eq!(c.clone_names().unwrap(), ["new-name"]);
+    assert!(!c.clone_mount("old-name").exists());
+    let wt = c.clone_worktree("new-name");
+    assert_eq!(renamed.clone.path, wt);
+    assert!(wt.join("README").is_file());
+    assert_eq!(git(&wt, &["rev-parse", "--abbrev-ref", "HEAD"]), "new-name");
+    assert!(!dirty(&c, "new-name"));
+    assert_eq!(c.gc(false).unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn fork_copies_uncommitted_work() {
+    let (_t, c) = repo();
+    let src = new(&c, "src");
+    std::fs::write(src.path.join("w.txt"), "draft").unwrap();
+    let opts = ForkOptions {
+        names: vec!["copy".into()],
+        ..Default::default()
+    };
+    let forks = c.fork("src", &opts, &Silent).unwrap();
+    assert_eq!(forks.len(), 1);
+    assert_eq!(forks[0].forked_from.as_deref(), Some("src"));
+    assert_eq!(
+        std::fs::read_to_string(forks[0].path.join("w.txt")).unwrap(),
+        "draft"
+    );
+    // The source is untouched and both stay usable.
+    assert!(src.path.join("w.txt").is_file());
+    assert!(dirty(&c, "src") && dirty(&c, "copy"));
+}
+
+#[test]
+fn gc_finishes_what_interrupted_operations_left() {
+    let (_t, c) = repo();
+    // Clones whose git registration someone deleted: one clean, one not.
+    new(&c, "lost");
+    let keep = new(&c, "keep");
+    std::fs::write(keep.path.join("work.txt"), "mine").unwrap();
+    for n in ["lost", "keep"] {
+        std::fs::remove_dir_all(c.clone_admin(n)).unwrap();
+    }
+    // A refresh that died while warming, and a generation it never dropped.
+    c.store().unwrap().golden_attach(&c.layout(), 1).unwrap();
+    std::fs::create_dir_all(c.golden_gen_dir(7)).unwrap();
+
+    let plan = c.gc(false).unwrap();
+    for want in [
+        "unmount golden image left mounted by an interrupted refresh",
+        "remove old golden gen-7",
+        "remove clone lost: unregistered from git outside clove, unless it has uncommitted changes",
+    ] {
+        assert!(plan.iter().any(|a| a == want), "{want}: {plan:?}");
+    }
+    assert!(golden_attached(&c), "a dry run changes nothing");
+
+    let done = c.gc(true).unwrap();
+    assert!(
+        done.iter().any(|a| a.starts_with("kept clone keep: ")),
+        "{done:?}"
+    );
+    assert!(!golden_attached(&c));
+    assert!(!c.golden_gen_dir(7).exists());
+    assert_eq!(c.clone_names().unwrap(), ["keep"]);
+    // Kept, and registered again, so `clove rm` can look at it.
+    assert!(c.clone_admin("keep").is_dir());
+    assert!(dirty(&c, "keep"));
+    // `new` still works from the generation gc put back.
+    assert!(new(&c, "after").path.join("README").is_file());
+}
+
+#[test]
+fn abort_by_request_removes_a_finished_clone() {
+    let (_t, c) = repo();
+    let opts = NewOptions {
+        branch: Some("req".into()),
+        ..Default::default()
+    };
+    c.new_clone_with_request(&opts, Some("req-1"), &Silent).unwrap();
+    c.abort_clone_by_request("req-1", By::OpencodeHook, &Silent)
+        .unwrap();
+    assert!(c.clone_names().unwrap().is_empty());
+    assert!(!c.clone_dir("req").exists());
+    assert!(!c.clone_admin("req").exists());
+}
+
+#[test]
+fn deinit_only_without_clones() {
+    let (_t, c) = repo();
+    new(&c, "x");
+    let err = c.deinit(&Silent).unwrap_err();
+    assert!(format!("{err:#}").contains("remove the clones first"), "{err:#}");
+    c.remove("x", &RemoveOptions::default(), &Silent).unwrap();
+    c.deinit(&Silent).unwrap();
+    assert!(!c.state.exists());
+    assert!(!c.config.clone_root.exists());
+}
