@@ -4,15 +4,16 @@
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, width};
 use crate::jobs::Finish;
-use crate::keys::{ASK, Ask, Binding, Hint, Key::Any, bind, find, hint};
+use crate::keys::{ASK, Ask, Binding, Hint, Key::Any, bind, find, hint, hit};
+use crate::layout::{button, buttons, focus_mark, inner_width, modal_block, modal_rect, open_modal};
 use crate::model::*;
 use crate::theme::*;
-use crate::ui::*;
+use crate::ui::Drawn;
 use crate::worker::guarded;
 use clove_core::Clove;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -216,11 +217,13 @@ pub fn hints(v: &RewindView) -> Vec<Hint> {
 
 /// The rewind picker: a clone's checkpoints, newest first; or, after a
 /// refusal, who uses the clone and whether to rewind anyway.
+/// The picker's width.
+const W: u16 = 64;
+
 pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &RewindView) {
-    let w: u16 = 64;
-    let iw = (w - 6) as usize;
+    let iw = inner_width(W);
     let mut lines = vec![];
-    let mut buttons = None;
+    let mut btns = None;
     if let Some((id, who)) = &v.busy {
         let head = format!("! {} is in use, so it can't go back to {id} safely", v.name);
         for l in fmt::wrap(&head, iw) {
@@ -257,15 +260,11 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &RewindVie
         lines.push(Line::from(""));
         let b1 = button("force rewind", !v.focus_cancel, true);
         let b2 = button("cancel", v.focus_cancel, false);
-        let (b1w, b2w) = (width(&b1.content) as u16, width(&b2.content) as u16);
-        let bw = (b1w + 2 + b2w) as usize;
-        buttons = Some((lines.len() as u16, b1w, b2w, bw));
-        lines.push(Line::from(vec![
-            Span::raw(" ".repeat(iw.saturating_sub(bw))),
-            b1,
-            Span::raw("  "),
-            b2,
-        ]));
+        btns = Some(buttons(
+            &mut lines,
+            iw,
+            vec![(b1, hit(ASK, Ask::Yes)), (b2, hit(ASK, Ask::No))],
+        ));
     } else {
         for l in fmt::wrap(
             "puts its files, index and branch back as they were; what it replaces is kept as before-rewind",
@@ -297,11 +296,7 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &RewindVie
                     .min(iw.saturating_sub(aw + sw + 6));
                 for (i, cp) in list.iter().enumerate() {
                     let on = i == v.cursor.min(list.len() - 1);
-                    let cursor = if on {
-                        Span::styled("› ", fg(BOTTLE).add_modifier(Modifier::BOLD))
-                    } else {
-                        Span::raw("  ")
-                    };
+                    let cursor = focus_mark(on);
                     let age = format!(
                         "{} ago",
                         fmt::age(app.now_unix.saturating_sub(cp.meta.created_at))
@@ -324,24 +319,15 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &RewindVie
             }
         }
     }
-    let h = lines.len() as u16 + 4;
-    let rect = centered(area, w, h);
+    let rect = modal_rect(area, W, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("rewind ", title()),
-        Span::styled(trunc(&v.name, iw.saturating_sub(7)), bold()),
+        Span::styled(trunc(&v.name, iw.saturating_sub(width("rewind "))), bold()),
     ]);
     let inner = block.inner(rect);
     f.render_widget(Paragraph::new(lines).block(block), rect);
-    if let Some((line, b1w, b2w, bw)) = buttons {
-        let bx = inner.x + (iw.saturating_sub(bw)) as u16;
-        let by = inner.y + line;
-        if by < inner.bottom() {
-            out.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
-            out.hits.push((
-                Rect::new(bx + b1w + 2, by, b2w, 1),
-                Hit::Key(KeyCode::Esc, KeyModifiers::NONE),
-            ));
-        }
+    if let Some(b) = btns {
+        b.place(inner, &mut out.hits);
     }
 }

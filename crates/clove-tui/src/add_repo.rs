@@ -5,10 +5,10 @@
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, trunc_left, width};
 use crate::keys::{self, Binding, Hint, Key::Any, bind, hint};
+use crate::layout::{button, centered, inner_width, key_hit, modal_block, open_modal, put, row};
 use crate::model::*;
 use crate::theme::*;
 use crate::ui::Drawn;
-use crate::ui::{button, centered, key_hit, modal_block, open_modal, put, row};
 use clove_core::{InitPreview, RepoCandidate};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
@@ -44,12 +44,12 @@ pub struct Preview {
     pub cancel: bool,
 }
 
-pub fn looks_like_path(s: &str) -> bool {
+fn looks_like_path(s: &str) -> bool {
     s.starts_with('/') || s.starts_with('~') || s.starts_with('.')
 }
 
 /// `~` is home; a relative path is taken from `base` (where clove started).
-pub fn expand(s: &str, base: &Path) -> PathBuf {
+fn expand(s: &str, base: &Path) -> PathBuf {
     let home = clove_core::util::home();
     if s == "~" {
         return home;
@@ -102,7 +102,7 @@ impl App {
 
     /// Found repos matching what is typed: name prefix first, then name or
     /// path containing it; a path keeps those under it.
-    pub fn repo_matches<'a>(&self, v: &'a AddRepo) -> Vec<&'a RepoCandidate> {
+    fn repo_matches<'a>(&self, v: &'a AddRepo) -> Vec<&'a RepoCandidate> {
         let Some(found) = &v.found else {
             return vec![];
         };
@@ -132,7 +132,7 @@ impl App {
     }
 
     /// What Enter previews: the highlighted repo, or the typed path.
-    pub fn add_repo_target(&self, v: &AddRepo) -> Option<PathBuf> {
+    fn add_repo_target(&self, v: &AddRepo) -> Option<PathBuf> {
         let q = v.input.text.trim();
         if looks_like_path(q) && !v.browsing {
             return Some(expand(q, &self.start_dir));
@@ -679,7 +679,7 @@ fn preview_lines<'a>(pr: &InitPreview, iw: usize, max_steps: usize) -> Vec<Line<
 }
 
 fn draw_preview(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, p: &Preview) {
-    let iw = (W - 6) as usize;
+    let iw = inner_width(W);
     let max_h = area.height.saturating_sub(2);
     // Fixed rows besides steps: header, blank, ~8 fields, footer and buttons.
     let max_steps = (max_h as usize).saturating_sub(20).max(2);

@@ -457,7 +457,7 @@ impl DiffView {
     }
 
     /// Marks where to come back to before a reload.
-    pub fn reloading(&mut self) {
+    fn reloading(&mut self) {
         self.pending_file = self
             .top_file()
             .and_then(|f| self.data().map(|d| d.files[f].path.clone()));
@@ -746,7 +746,7 @@ impl DiffView {
         }
     }
 
-    pub fn click_entry(&mut self, i: usize, prefs: DiffPrefs) {
+    fn click_entry(&mut self, i: usize, prefs: DiffPrefs) {
         let entries = self.entries(prefs);
         if let Some(e) = entries.get(i).cloned() {
             if let Entry::Group(g) = &e
@@ -896,7 +896,7 @@ pub fn draw(
 
     // The header card, like the main screen's: what is compared, and how.
     let head_rect = Rect::new(body.x, body.y, body.width, 4.min(body.height));
-    let block = crate::ui::panel(vec![Span::styled("changes", theme::title())], false);
+    let block = crate::layout::panel(vec![Span::styled("changes", theme::title())], false);
     let head = block.inner(head_rect);
     f.render_widget(block, head_rect);
     let mut l1 = vec![Span::raw(" "), Span::styled(v.name.clone(), bold())];
@@ -944,15 +944,15 @@ pub fn draw(
             right_align(&mut l2, right, head.width as usize);
         }
     }
-    crate::ui::put(f, crate::ui::row(head, 0), Line::from(l1));
-    crate::ui::put(f, crate::ui::row(head, 1), Line::from(l2));
+    crate::layout::put(f, crate::layout::row(head, 0), Line::from(l1));
+    crate::layout::put(f, crate::layout::row(head, 1), Line::from(l2));
     let main = main_rect(area);
 
     let message = |f: &mut Frame, text: Line<'static>| {
-        let block = crate::ui::panel(vec![Span::styled("files", theme::title())], true);
+        let block = crate::layout::panel(vec![Span::styled("files", theme::title())], true);
         let inner = block.inner(main);
         f.render_widget(block, main);
-        crate::ui::put(f, crate::ui::row(inner, 1), text);
+        crate::layout::put(f, crate::layout::row(inner, 1), text);
     };
     let d = match (&v.load, data) {
         (Load::Loading, _) => {
@@ -997,14 +997,14 @@ pub fn draw(
         title.push(Span::styled(format!(" +{}", file.added), fg(SAGE)));
         title.push(Span::styled(format!(" −{}", file.removed), fg(RED)));
     }
-    let block = crate::ui::panel(title, !tree);
+    let block = crate::layout::panel(title, !tree);
     let inner = block.inner(diff_rect);
     f.render_widget(block, diff_rect);
     // Hits are found newest first: whole-panel scroll areas go in before
     // the rows and the divider drawn over them.
     out.hits.push((diff_rect, Hit::ScrollDiff));
     draw_rows(f, inner, v, &d, prefs);
-    crate::ui::scrollbar(
+    crate::layout::scrollbar(
         f,
         Rect::new(diff_rect.right() - 1, inner.y, 1, inner.height),
         v.top,
@@ -1044,7 +1044,7 @@ fn draw_list(f: &mut Frame, out: &mut Drawn, area: Rect, v: &DiffView, d: &DiffD
             Span::styled(format!(" {}", d.files.len()), muted()),
         ]
     };
-    let block = crate::ui::panel(title, true);
+    let block = crate::layout::panel(title, true);
     let outer = area;
     let area = block.inner(outer);
     f.render_widget(block, outer);
@@ -1139,10 +1139,10 @@ fn draw_list(f: &mut Frame, out: &mut Drawn, area: Rect, v: &DiffView, d: &DiffD
                     .collect::<Vec<_>>(),
             );
         }
-        crate::ui::put(f, r, line);
+        crate::layout::put(f, r, line);
         out.hits.push((r, Hit::DiffEntry(i)));
     }
-    crate::ui::scrollbar(
+    crate::layout::scrollbar(
         f,
         Rect::new(outer.right() - 1, area.y, 1, area.height),
         v.list_top,
@@ -1294,7 +1294,7 @@ fn draw_rows(f: &mut Frame, area: Rect, v: &DiffView, d: &DiffData, prefs: DiffP
                 Line::from(spans)
             }
         };
-        crate::ui::put(f, r, line);
+        crate::layout::put(f, r, line);
     }
 }
 

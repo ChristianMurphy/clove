@@ -3,14 +3,15 @@
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, width};
 use crate::jobs::Finish;
-use crate::keys::{Ask, Binding, Hint, Key::Any, bind, find, hint};
+use crate::keys::{Ask, Binding, Hint, Key::Any, bind, find, hint, hit};
+use crate::layout::{button, buttons, inner_width, modal_block, modal_width, open_modal, tall_modal_rect};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, cut};
-use crate::ui::*;
+use crate::ui::Drawn;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -132,11 +133,14 @@ pub fn hints(g: &GcView) -> Vec<Hint> {
     v
 }
 
+/// The view's width, when the terminal has room.
+const W: u16 = 76;
+
 pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, g: &GcView) {
     use clove_core::Verdict;
-    let w: u16 = 76.min(area.width.saturating_sub(4));
-    let iw = w.saturating_sub(6) as usize;
-    let mut apply_line = None;
+    let w = modal_width(area, W);
+    let iw = inner_width(w);
+    let mut btns = None;
     let mut lines = vec![];
     let mut tips = SpanTips::default();
     let section = |s: &str| {
@@ -295,35 +299,23 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, g: &GcView) {
                 lines.push(Line::from(""));
                 let b1 = button("remove", !g.focus_close, true);
                 let b2 = button("close", g.focus_close, false);
-                let (b1w, b2w) = (width(&b1.content) as u16, width(&b2.content) as u16);
-                let bw = (b1w + 2 + b2w) as usize;
-                apply_line = Some((lines.len() as u16, (iw.saturating_sub(bw)) as u16, b1w, b2w));
-                lines.push(Line::from(vec![
-                    Span::raw(" ".repeat(iw.saturating_sub(bw))),
-                    b1,
-                    Span::raw("  "),
-                    b2,
-                ]));
+                btns = Some(buttons(
+                    &mut lines,
+                    iw,
+                    vec![(b1, hit(KEYS, Ask::Yes)), (b2, hit(KEYS, Ask::No))],
+                ));
             } else {
                 lines.push(Line::from(Span::styled("✓ nothing to clean", fg(SAGE))));
             }
         }
     }
-    let h = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
-    let rect = centered(area, w, h);
+    let rect = tall_modal_rect(area, w, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![Span::styled("cleanup", title())]);
     let inner = block.inner(rect);
     tips.place(&lines, inner, 0, &mut out.tips);
     f.render_widget(Paragraph::new(lines).block(block), rect);
-    if let Some((y, x, b1w, b2w)) = apply_line {
-        let by = inner.y + y;
-        if by < inner.bottom() {
-            out.hits.push((Rect::new(inner.x + x, by, b1w, 1), key_hit('a')));
-            out.hits.push((
-                Rect::new(inner.x + x + b1w + 2, by, b2w, 1),
-                Hit::Key(KeyCode::Esc, KeyModifiers::NONE),
-            ));
-        }
+    if let Some(b) = btns {
+        b.place(inner, &mut out.hits);
     }
 }

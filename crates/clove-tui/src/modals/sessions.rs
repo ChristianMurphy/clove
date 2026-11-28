@@ -3,16 +3,17 @@
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, width};
 use crate::keys::{Binding, Hint, Key::Any, Key::Ctrl, bind, find, hint};
+use crate::layout::{focus_mark, inner_width, key_row, modal_block, modal_rect, modal_width, open_modal};
 use crate::model::*;
 use crate::theme::*;
-use crate::ui::*;
+use crate::ui::Drawn;
 use crate::worker::guarded;
 use clove_core::Clove;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use std::path::PathBuf;
@@ -143,13 +144,16 @@ pub fn hints() -> Vec<Hint> {
         .to_vec()
 }
 
+/// The list's width, when the terminal has room.
+const W: u16 = 96;
+
 pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &SessionsView) {
     use clove_core::sessions::Strength;
-    let w: u16 = 96.min(area.width.saturating_sub(4)).max(44);
-    let iw = (w - 6) as usize;
+    let w = modal_width(area, W).max(44);
+    let iw = inner_width(w);
     let list = app.sessions_of(&v.name);
     let mut lines = vec![];
-    let mut keys: Vec<(u16, u16, u16, KeyCode)> = vec![];
+    let mut keys = None;
     match &list {
         None => lines.push(Line::from(Span::styled(
             format!("{} reading agent logs", spinner(app.now_ms)),
@@ -189,11 +193,7 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &SessionsV
                     ),
                 };
                 lines.push(Line::from(vec![
-                    if on {
-                        Span::styled("› ", fg(BOTTLE).add_modifier(Modifier::BOLD))
-                    } else {
-                        Span::raw("  ")
-                    },
+                    focus_mark(on),
                     Span::styled(
                         pad(&trunc(&format!("{glyph} {}", agent_name(s)), sw), sw),
                         muted(),
@@ -233,44 +233,32 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &SessionsV
             }
             // Its keys, here where they act, each one clickable.
             lines.push(Line::from(""));
-            let mut spans = vec![];
-            let mut xo = 0u16;
             let join = if s.can_resume {
                 " join it here"
             } else {
                 " (can't be joined)"
             };
             let close = hint(KEYS, SessionsKey::Close);
-            for (h, label) in [
+            let shown = [
                 (hint(KEYS, SessionsKey::Join), join.to_string()),
                 (close, format!(" {}", close.label)),
-            ] {
-                let kw = (width(h.key) + width(&label)) as u16;
-                keys.push((lines.len() as u16, xo, kw, h.code));
-                spans.extend([
-                    Span::styled(h.key, key()),
-                    Span::styled(label, muted()),
-                    Span::raw("   "),
-                ]);
-                xo += kw + 3;
-            }
-            lines.push(Line::from(spans));
+            ];
+            keys = Some(key_row(&mut lines, &shown));
         }
     }
-    let h = (lines.len() as u16 + 4).min(area.height);
-    let rect = centered(area, w, h);
+    let rect = modal_rect(area, w, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("agent sessions in ", title()),
-        Span::styled(trunc(&v.name, iw.saturating_sub(18)), bold()),
+        Span::styled(
+            trunc(&v.name, iw.saturating_sub(width("agent sessions in "))),
+            bold(),
+        ),
     ]);
     let inner = block.inner(rect);
     f.render_widget(Paragraph::new(lines).block(block), rect);
-    for (line, x, kw, code) in keys {
-        let r = Rect::new(inner.x + x, inner.y + line, kw, 1).intersection(inner);
-        if !r.is_empty() {
-            out.hits.push((r, Hit::Key(code, KeyModifiers::NONE)));
-        }
+    if let Some(k) = keys {
+        k.place_clipped(inner, &mut out.hits);
     }
 }
 

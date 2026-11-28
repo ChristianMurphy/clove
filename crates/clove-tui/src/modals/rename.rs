@@ -4,16 +4,19 @@ use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, trunc_left, width};
 use crate::jobs::Finish;
 use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
+use crate::layout::{
+    button, button_off, buttons, checkbox, inner_width, modal_block, modal_rect, open_modal, row, title_room,
+};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::cut_left;
-use crate::ui::*;
+use crate::ui::Drawn;
 use clove_core::repo::sanitize_name;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Position, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use std::path::PathBuf;
@@ -50,7 +53,7 @@ impl RenameForm {
         RenameItem::Cancel,
     ];
 
-    pub fn move_focus(&mut self, d: isize) {
+    fn move_focus(&mut self, d: isize) {
         let n = Self::ITEMS.len() as isize;
         let i = Self::ITEMS.iter().position(|x| *x == self.focus).unwrap_or(0) as isize;
         self.focus = Self::ITEMS[((i + d).rem_euclid(n)) as usize];
@@ -246,9 +249,11 @@ pub fn hints(f: &RenameForm) -> Vec<Hint> {
     v
 }
 
+/// The dialog's width.
+const W: u16 = 62;
+
 pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, r: &RenameForm) {
-    let w: u16 = 62;
-    let iw = (w - 6) as usize;
+    let iw = inner_width(W);
     let mut lines = vec![];
     let mut head = vec![Span::styled(trunc(&r.name, iw / 2), bold())];
     if let Some(b) = &r.branch {
@@ -288,36 +293,23 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, r: &RenameFor
         lines.push(Line::from(Span::styled(l, muted())));
     }
     lines.push(Line::from(""));
-    let check = |item: RenameItem, on: bool| {
-        let cursor = if r.focus == item {
-            Span::styled("› ", fg(BOTTLE).add_modifier(Modifier::BOLD))
-        } else {
-            Span::raw("  ")
-        };
-        let mark = if on {
-            Span::styled("[x] ", key())
-        } else {
-            Span::styled("[ ] ", muted())
-        };
-        (cursor, mark, if r.focus == item { bold() } else { Style::new() })
-    };
     let mut toggles = vec![];
     if r.branch.is_some() {
         toggles.push((lines.len(), RenameItem::KeepBranch));
-        let (cursor, mark, st) = check(RenameItem::KeepBranch, r.keep_branch);
-        lines.push(Line::from(vec![
-            cursor,
-            mark,
-            Span::styled("keep the branch's name", st),
-        ]));
+        lines.push(checkbox(
+            r.focus == RenameItem::KeepBranch,
+            r.keep_branch,
+            "keep the branch's name",
+            vec![],
+        ));
     }
     toggles.push((lines.len(), RenameItem::Force));
-    let (cursor, mark, st) = check(RenameItem::Force, r.force);
-    lines.push(Line::from(vec![
-        cursor,
-        mark,
-        Span::styled("force: rename even if in use", st),
-    ]));
+    lines.push(checkbox(
+        r.focus == RenameItem::Force,
+        r.force,
+        "force: rename even if in use",
+        vec![],
+    ));
     lines.push(Line::from(""));
     let b1 = if err.is_some() {
         button_off("rename")
@@ -325,21 +317,19 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, r: &RenameFor
         button("rename", r.focus == RenameItem::Rename, false)
     };
     let b2 = button("cancel", r.focus == RenameItem::Cancel, false);
-    let (b1w, b2w) = (width(&b1.content) as u16, width(&b2.content) as u16);
-    let bw = (b1w + 2 + b2w) as usize;
-    let btn_line = lines.len() as u16;
-    lines.push(Line::from(vec![
-        Span::raw(" ".repeat(iw.saturating_sub(bw))),
-        b1,
-        Span::raw("  "),
-        b2,
-    ]));
-    let h = lines.len() as u16 + 4;
-    let rect = centered(area, w, h);
+    let btns = buttons(
+        &mut lines,
+        iw,
+        vec![
+            (b1, Hit::RenameRow(RenameItem::Rename)),
+            (b2, Hit::RenameRow(RenameItem::Cancel)),
+        ],
+    );
+    let rect = modal_rect(area, W, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("rename ", title()),
-        Span::styled(trunc(&r.name, (w as usize).saturating_sub(14)), bold()),
+        Span::styled(trunc(&r.name, title_room(W, "rename ")), bold()),
     ]);
     let inner = block.inner(rect);
     f.render_widget(Paragraph::new(lines).block(block), rect);
@@ -353,14 +343,5 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, r: &RenameFor
     for (i, item) in toggles {
         out.hits.push((row(inner, i as u16), Hit::RenameRow(item)));
     }
-    let bx = inner.x + (iw.saturating_sub(bw)) as u16;
-    let by = inner.y + btn_line;
-    if by < inner.bottom() {
-        out.hits
-            .push((Rect::new(bx, by, b1w, 1), Hit::RenameRow(RenameItem::Rename)));
-        out.hits.push((
-            Rect::new(bx + b1w + 2, by, b2w, 1),
-            Hit::RenameRow(RenameItem::Cancel),
-        ));
-    }
+    btns.place(inner, &mut out.hits);
 }

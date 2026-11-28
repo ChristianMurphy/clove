@@ -1,4 +1,5 @@
-//! App state and every input/message transition. Pure: side effects come back as
+//! App state, the queries on it, and the dispatch of input and worker messages
+//! to the views (list.rs, modals/). Pure: side effects come back as
 //! [`Effect`]s for the runtime to perform, so tests drive this directly.
 
 use crate::lineage::{self, Folds, TreeRow};

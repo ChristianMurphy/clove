@@ -1,6 +1,7 @@
 //! Key bindings: one table per view, read by its key handler, by its footer
 //! hints and, for the main view, by the help screen.
 
+use crate::model::Hit;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// A key a binding answers to.
@@ -112,6 +113,12 @@ pub fn hint<A: Copy + PartialEq>(table: &[Binding<A>], action: A) -> Hint {
         mods,
         tip: b.and_then(|b| b.tip),
     }
+}
+
+/// What a click on a button bound to `action` does: replay its key.
+pub fn hit<A: Copy + PartialEq>(table: &[Binding<A>], action: A) -> Hit {
+    let h = hint(table, action);
+    Hit::Key(h.code, h.mods)
 }
 
 /// The help screen's sections, in the table's order, with their rows.

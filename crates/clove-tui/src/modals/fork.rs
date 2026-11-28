@@ -4,11 +4,12 @@ use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, width};
 use crate::jobs::Finish;
 use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
+use crate::layout::{inner_width, modal_block, modal_rect, open_modal};
 use crate::lineage;
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::cut_left;
-use crate::ui::*;
+use crate::ui::Drawn;
 use clove_core::repo::sanitize_name;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
@@ -53,7 +54,7 @@ impl App {
 
     /// The first `<from>-<a..z, 2..99>` that names no clone and whose branch
     /// isn't taken (by the refs known so far).
-    pub fn fork_name(&self, from: &str, branch: Option<&str>) -> String {
+    fn fork_name(&self, from: &str, branch: Option<&str>) -> String {
         let suffixes = (b'a'..=b'z')
             .map(|c| (c as char).to_string())
             .chain((2..100).map(|n| n.to_string()));
@@ -70,12 +71,12 @@ impl App {
         format!("{from}-fork")
     }
 
-    pub(crate) fn clone_exists(&self, name: &str) -> bool {
+    fn clone_exists(&self, name: &str) -> bool {
         self.current()
             .is_some_and(|d| d.clones.iter().any(|c| c.name == name))
     }
 
-    pub(crate) fn local_branch(&self, b: &str) -> bool {
+    fn local_branch(&self, b: &str) -> bool {
         self.branches.root == self.root()
             && self
                 .branches
@@ -85,7 +86,7 @@ impl App {
     }
 
     /// What the fork form will make: (name · branch, or an error).
-    pub fn fork_preview(&self, f: &ForkForm) -> Result<String, String> {
+    fn fork_preview(&self, f: &ForkForm) -> Result<String, String> {
         let name = f.name.text.trim();
         if name.is_empty() {
             return Err("name the fork".into());
@@ -202,9 +203,11 @@ pub fn hints() -> Vec<Hint> {
 }
 
 /// The fork form: a name, prefilled, and what it will make.
+/// The form's width.
+const W: u16 = 64;
+
 pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, form: &ForkForm) {
-    let w: u16 = 64;
-    let iw = (w - 6) as usize;
+    let iw = inner_width(W);
     let mut lines = vec![];
     let prefix = "name ❯ ";
     let pw = width(prefix);
@@ -230,8 +233,7 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, form: &ForkFo
             }
         }
     }
-    let h = lines.len() as u16 + 4;
-    let rect = centered(area, w, h);
+    let rect = modal_rect(area, W, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("fork ", title()),

@@ -148,7 +148,7 @@ impl App {
 
     /// `<` `>` move the detail panel's border, `{` `}` the sidebar's, `=`
     /// resets every panel. Applies to the layout last drawn.
-    pub(crate) fn resize_key(&mut self, code: KeyCode) -> Vec<Effect> {
+    fn resize_key(&mut self, code: KeyCode) -> Vec<Effect> {
         let (id, pane, delta) = match code {
             KeyCode::Char('=') => {
                 self.panes.reset_all();
@@ -178,7 +178,7 @@ impl App {
 
     /// ← folds the selected clone's forks, else goes to its parent; → unfolds
     /// them, else goes to its first fork.
-    pub(crate) fn fork_key(&mut self, right: bool) {
+    fn fork_key(&mut self, right: bool) {
         let rows = self.tree();
         let Some(row) = rows.get(self.list.selected) else {
             return;
@@ -204,7 +204,7 @@ impl App {
     }
 
     /// `*`: unfolds every lineage, or folds them all when all are open.
-    pub(crate) fn toggle_all_forks(&mut self) {
+    fn toggle_all_forks(&mut self) {
         let Some(d) = self.current() else { return };
         let keep = self.selected_clone().map(|c| c.name.clone());
         let empty = Folds::default();
@@ -231,7 +231,7 @@ impl App {
     }
 
     /// Selects clone `name`, or its nearest listed ancestor when folded away.
-    pub(crate) fn select_clone(&mut self, name: &str) {
+    fn select_clone(&mut self, name: &str) {
         let Some(d) = self.current() else { return };
         let f = lineage::Forest::new(&d.clones);
         let mut chain = vec![name.to_string()];
@@ -250,7 +250,7 @@ impl App {
     }
 
     /// `c` on a clone: a checkpoint of it as it is now.
-    pub(crate) fn checkpoint_selected(&mut self) -> Vec<Effect> {
+    fn checkpoint_selected(&mut self) -> Vec<Effect> {
         let Some(c) = self.selected_clone().cloned() else {
             return vec![];
         };
@@ -261,7 +261,7 @@ impl App {
     }
 
     /// The selected row's mark, if it can have one.
-    pub fn selected_mark(&self) -> Option<Mark> {
+    fn selected_mark(&self) -> Option<Mark> {
         if let Some(w) = self.selected_worktree() {
             return Some(Mark::Worktree(w.path.clone()));
         }
@@ -272,7 +272,7 @@ impl App {
         self.list.marks.contains(m)
     }
 
-    pub(crate) fn toggle_mark(&mut self) {
+    fn toggle_mark(&mut self) {
         let Some(m) = self.selected_mark() else {
             return;
         };
@@ -283,7 +283,7 @@ impl App {
         }
     }
 
-    pub(crate) fn mount_selected(&mut self, after: After) -> Vec<Effect> {
+    fn mount_selected(&mut self, after: After) -> Vec<Effect> {
         if self.selected_worktree().is_some() {
             self.toast(ToastKind::Info, "a plain git worktree has nothing to mount");
             return vec![];
@@ -303,7 +303,7 @@ impl App {
 
     /// `U` updates the clone onto the latest base, or finishes an update
     /// stopped on conflicts; `X` undoes a stopped one.
-    pub(crate) fn update_selected(&mut self, abort: bool) -> Vec<Effect> {
+    fn update_selected(&mut self, abort: bool) -> Vec<Effect> {
         if self.selected_worktree().is_some() {
             self.toast(
                 ToastKind::Info,
@@ -330,7 +330,7 @@ impl App {
     }
 
     /// `R` on a clone stopped on conflicts: hand them to the resolver.
-    pub(crate) fn resolve_selected(&mut self) -> Vec<Effect> {
+    fn resolve_selected(&mut self) -> Vec<Effect> {
         let Some(c) = self.selected_clone().cloned() else {
             return vec![];
         };
@@ -349,7 +349,7 @@ impl App {
         }]
     }
 
-    pub(crate) fn unmount_selected(&mut self) -> Vec<Effect> {
+    fn unmount_selected(&mut self) -> Vec<Effect> {
         if self.selected_worktree().is_some() {
             self.toast(ToastKind::Info, "a plain git worktree has nothing to unmount");
             return vec![];
@@ -422,7 +422,7 @@ impl App {
         }
     }
 
-    pub(crate) fn open_selected(&mut self) -> Vec<Effect> {
+    fn open_selected(&mut self) -> Vec<Effect> {
         if let Some(w) = self.selected_worktree().cloned() {
             return if w.missing {
                 vec![]

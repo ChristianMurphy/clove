@@ -1,17 +1,20 @@
-//! The processes using a clone, to stop them.
+//! The processes using a clone: list them, and stop one or all.
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, width};
 use crate::jobs::Finish;
-use crate::keys::{Ask, Binding, Hint, Key::Any, Key::Ctrl, bind, find, hint};
+use crate::keys::{Ask, Binding, Hint, Key::Any, Key::Ctrl, bind, find, hint, hit};
+use crate::layout::{
+    button, buttons, focus_mark, inner_width, key_row, modal_block, modal_rect, modal_width, open_modal,
+};
 use crate::model::*;
 use crate::theme::*;
-use crate::ui::*;
+use crate::ui::Drawn;
 use crate::worker::guarded;
 use clove_core::Clove;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -261,17 +264,20 @@ pub fn hints(v: &ProcsView) -> Vec<Hint> {
     .to_vec()
 }
 
+/// The list's width, when the terminal has room.
+const W: u16 = 80;
+
 pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &ProcsView) {
-    let w: u16 = 80.min(area.width.saturating_sub(4)).max(40);
-    let iw = (w - 6) as usize;
+    let w = modal_width(area, W).max(40);
+    let iw = inner_width(w);
     let removing = app
         .current()
         .and_then(|d| d.clones.iter().find(|c| c.name == v.name))
         .is_some_and(|c| c.removing_when_free);
     let list = app.procs_of(&v.name);
     let mut lines = vec![];
-    let mut buttons = None;
-    let mut keys: Vec<(u16, u16, u16, KeyCode)> = vec![];
+    let mut btns = None;
+    let mut keys = None;
     if removing {
         lines.push(Line::from(Span::styled(
             "removing when free: it goes once these exit",
@@ -302,11 +308,7 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &ProcsView
             for (i, p) in l.iter().enumerate() {
                 let on = i == cursor;
                 let mut spans = vec![
-                    if on {
-                        Span::styled("› ", fg(BOTTLE).add_modifier(Modifier::BOLD))
-                    } else {
-                        Span::raw("  ")
-                    },
+                    focus_mark(on),
                     Span::styled(format!("{:>pw$}", p.pid), muted()),
                     Span::raw("  "),
                     Span::styled(
@@ -382,60 +384,35 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &ProcsView
                 lines.push(Line::from(""));
                 let b1 = button("stop", !v.focus_cancel, true);
                 let b2 = button("cancel", v.focus_cancel, false);
-                let (b1w, b2w) = (width(&b1.content) as u16, width(&b2.content) as u16);
-                let bw = (b1w + 2 + b2w) as usize;
-                buttons = Some((lines.len() as u16, b1w, b2w, bw));
-                lines.push(Line::from(vec![
-                    Span::raw(" ".repeat(iw.saturating_sub(bw))),
-                    b1,
-                    Span::raw("  "),
-                    b2,
-                ]));
+                btns = Some(buttons(
+                    &mut lines,
+                    iw,
+                    vec![(b1, hit(CONFIRM, Ask::Yes)), (b2, hit(CONFIRM, Ask::No))],
+                ));
             } else {
                 // Its keys, here where they act, each one clickable.
                 lines.push(Line::from(""));
-                let mut spans = vec![];
-                let mut x = 0u16;
-                for h in [ProcsKey::Stop, ProcsKey::StopAll, ProcsKey::Close].map(|a| hint(KEYS, a)) {
-                    let label = format!(" {}", h.label);
-                    let kw = (width(h.key) + width(&label)) as u16;
-                    keys.push((lines.len() as u16, x, kw, h.code));
-                    spans.extend([
-                        Span::styled(h.key, key()),
-                        Span::styled(label, muted()),
-                        Span::raw("   "),
-                    ]);
-                    x += kw + 3;
-                }
-                lines.push(Line::from(spans));
+                let shown = [ProcsKey::Stop, ProcsKey::StopAll, ProcsKey::Close].map(|a| {
+                    let h = hint(KEYS, a);
+                    (h, format!(" {}", h.label))
+                });
+                keys = Some(key_row(&mut lines, &shown));
             }
         }
     }
-    let h = (lines.len() as u16 + 4).min(area.height);
-    let rect = centered(area, w, h);
+    let rect = modal_rect(area, w, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("processes in ", title()),
-        Span::styled(trunc(&v.name, iw.saturating_sub(13)), bold()),
+        Span::styled(trunc(&v.name, iw.saturating_sub(width("processes in "))), bold()),
     ]);
     let inner = block.inner(rect);
     f.render_widget(Paragraph::new(lines).block(block), rect);
-    for (line, x, kw, code) in keys {
-        let r = Rect::new(inner.x + x, inner.y + line, kw, 1).intersection(inner);
-        if !r.is_empty() {
-            out.hits.push((r, Hit::Key(code, KeyModifiers::NONE)));
-        }
+    if let Some(k) = keys {
+        k.place_clipped(inner, &mut out.hits);
     }
-    if let Some((line, b1w, b2w, bw)) = buttons {
-        let bx = inner.x + (iw.saturating_sub(bw)) as u16;
-        let by = inner.y + line;
-        if by < inner.bottom() {
-            out.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
-            out.hits.push((
-                Rect::new(bx + b1w + 2, by, b2w, 1),
-                Hit::Key(KeyCode::Char('n'), KeyModifiers::NONE),
-            ));
-        }
+    if let Some(b) = btns {
+        b.place(inner, &mut out.hits);
     }
 }
 

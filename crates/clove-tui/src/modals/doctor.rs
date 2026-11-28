@@ -4,10 +4,11 @@ use super::log::Scroll;
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad};
 use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
+use crate::layout::{inner_width, modal_block, modal_width, open_modal, scrollbar, tall_modal_rect};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, cut};
-use crate::ui::*;
+use crate::ui::Drawn;
 use clove_core::doctor::{Check, Level};
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode::*, KeyEvent};
@@ -77,9 +78,12 @@ pub fn hints() -> Vec<Hint> {
     vec![hint(KEYS, Scroll::Lines(1)), hint(KEYS, Scroll::Close)]
 }
 
+/// The view's width, when the terminal has room.
+const W: u16 = 84;
+
 pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, d: &DoctorView) {
-    let w = 84.min(area.width.saturating_sub(4));
-    let iw = w.saturating_sub(6) as usize;
+    let w = modal_width(area, W);
+    let iw = inner_width(w);
     let mut lines: Vec<Line> = vec![];
     let mut tips = SpanTips::default();
     match (&d.checks, &d.error) {
@@ -140,8 +144,7 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, d: &DoctorVie
             });
         }
     }
-    let h = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
-    let rect = centered(area, w, h);
+    let rect = tall_modal_rect(area, w, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![Span::styled("doctor", title())]);
     let inner = block.inner(rect);

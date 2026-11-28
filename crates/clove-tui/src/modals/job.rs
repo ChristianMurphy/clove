@@ -3,11 +3,12 @@
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, width};
 use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
+use crate::layout::{centered, empty_state, open_modal, panel, put, scrollbar};
 use crate::model::*;
 use crate::panes;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, cut};
-use crate::ui::*;
+use crate::ui::Drawn;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -16,7 +17,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-pub(crate) fn scroll_job(job: &mut Job, d: isize, page: usize) {
+fn scroll_job(job: &mut Job, d: isize, page: usize) {
     let max = job.log.len().saturating_sub(page);
     let t = (job.scroll.target() as isize + d).clamp(0, max as isize) as usize;
     job.scroll.set(t);

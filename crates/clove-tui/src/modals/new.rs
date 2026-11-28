@@ -5,10 +5,11 @@ use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, width};
 use crate::jobs::Finish;
 use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
+use crate::layout::{panel, put, row};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{cut, cut_left};
-use crate::ui::*;
+use crate::ui::{Drawn, occlude, tip};
 use clove_core::NewOptions;
 use clove_core::repo::sanitize_name;
 use ratatui::Frame;
@@ -33,7 +34,7 @@ impl NewForm {
     pub fn field(&self) -> &Input {
         if self.focus == 0 { &self.branch } else { &self.base }
     }
-    pub fn field_mut(&mut self) -> &mut Input {
+    fn field_mut(&mut self) -> &mut Input {
         if self.focus == 0 {
             &mut self.branch
         } else {
@@ -74,7 +75,7 @@ impl App {
     }
 
     /// What `new` will do with the form as typed, for the preview line.
-    pub fn new_preview(&self, form: &NewForm) -> (String, Option<String>) {
+    fn new_preview(&self, form: &NewForm) -> (String, Option<String>) {
         let base = if form.base.text.trim().is_empty() {
             self.current().map(|d| d.status.base.clone()).unwrap_or_default()
         } else {

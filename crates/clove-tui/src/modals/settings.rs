@@ -5,10 +5,13 @@ use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, trunc_left, width};
 use crate::jobs::Finish;
 use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
+use crate::layout::{
+    focus_mark, inner_width, modal_block, modal_width, open_modal, row, scrollbar, tall_modal_rect,
+};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, Tip, cut, cut_left};
-use crate::ui::*;
+use crate::ui::Drawn;
 use clove_core::settings::{self, FIELDS, FieldState, Kind, Layer};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
@@ -94,13 +97,13 @@ impl App {
     }
 
     /// A setting's values per layer, from the last load.
-    pub fn field_state(&self, i: usize) -> Option<&FieldState> {
+    fn field_state(&self, i: usize) -> Option<&FieldState> {
         let key = FIELDS.get(i)?.key;
         self.current()?.fields.iter().find(|s| s.field.key == key)
     }
 
     /// Writes `value` (None: removes) for setting `i` to the view's target file.
-    pub(crate) fn write_setting(&mut self, v: &SettingsView, i: usize, value: Option<String>) -> Vec<Effect> {
+    fn write_setting(&mut self, v: &SettingsView, i: usize, value: Option<String>) -> Vec<Effect> {
         let Some(d) = self.current() else {
             return vec![];
         };
@@ -133,7 +136,7 @@ impl App {
 
     /// Enter on a setting: flips a toggle, or opens the value editor on what
     /// the target file holds (else the effective value).
-    pub(crate) fn settings_field(&mut self, mut v: SettingsView, i: usize) -> (Option<Modal>, Vec<Effect>) {
+    fn settings_field(&mut self, mut v: SettingsView, i: usize) -> (Option<Modal>, Vec<Effect>) {
         let Some(st) = self.field_state(i).cloned() else {
             return (Some(Modal::Settings(v)), vec![]);
         };
@@ -154,11 +157,7 @@ impl App {
         (Some(Modal::Settings(v)), vec![])
     }
 
-    pub(crate) fn settings_edit_key(
-        &mut self,
-        mut v: SettingsView,
-        k: KeyEvent,
-    ) -> (Option<Modal>, Vec<Effect>) {
+    fn settings_edit_key(&mut self, mut v: SettingsView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
         let Some(mut e) = v.editing.take() else {
             return (Some(Modal::Settings(v)), vec![]);
         };
@@ -194,7 +193,7 @@ impl App {
         (Some(Modal::Settings(v)), vec![])
     }
 
-    pub(crate) fn settings_agents(&mut self, v: SettingsView, install: bool) -> (Option<Modal>, Vec<Effect>) {
+    fn settings_agents(&mut self, v: SettingsView, install: bool) -> (Option<Modal>, Vec<Effect>) {
         if self.running().any(|j| matches!(j.task, Task::Agents { .. })) {
             return (Some(Modal::Settings(v)), vec![]);
         }
@@ -202,11 +201,7 @@ impl App {
         (None, self.spawn(Task::Agents { install }, After::Nothing))
     }
 
-    pub(crate) fn settings_act(
-        &mut self,
-        v: SettingsView,
-        a: SettingsAction,
-    ) -> (Option<Modal>, Vec<Effect>) {
+    fn settings_act(&mut self, v: SettingsView, a: SettingsAction) -> (Option<Modal>, Vec<Effect>) {
         match a {
             SettingsAction::Field(i) => self.settings_field(v, i),
             SettingsAction::Edit(i) => {
@@ -560,11 +555,7 @@ fn settings_lines(app: &App, iw: usize) -> SettingsLayout {
     let kva = |a: SettingsAction, k: &str, v: Vec<Span<'static>>| {
         let on = cur == Some(a);
         let mut s = vec![
-            if on {
-                Span::styled("› ", fg(BOTTLE).add_modifier(Modifier::BOLD))
-            } else {
-                Span::raw("  ")
-            },
+            focus_mark(on),
             Span::styled(pad(k, kw), if on { bold() } else { muted() }),
         ];
         s.extend(v);
@@ -847,9 +838,12 @@ fn settings_lines(app: &App, iw: usize) -> SettingsLayout {
     out
 }
 
+/// The view's width, when the terminal has room.
+const W: u16 = 92;
+
 pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &SettingsView) {
-    let w = 92.min(area.width.saturating_sub(4));
-    let iw = w.saturating_sub(6) as usize;
+    let w = modal_width(area, W);
+    let iw = inner_width(w);
     let SettingsLayout {
         lines,
         rows,
@@ -857,8 +851,7 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &SettingsV
         cursor,
         tips,
     } = settings_lines(app, iw);
-    let h = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
-    let rect = centered(area, w, h);
+    let rect = tall_modal_rect(area, w, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![Span::styled("settings", title())]);
     let inner = block.inner(rect);

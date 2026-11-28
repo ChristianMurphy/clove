@@ -4,15 +4,18 @@ use crate::app::Exit;
 use crate::app::{App, Effect};
 use crate::fmt::{self, trunc, width};
 use crate::jobs::Finish;
-use crate::keys::{Binding, Hint, Key::Any, bind, find, hint};
+use crate::keys::{Binding, Hint, Key::Any, bind, find, hint, hit};
+use crate::layout::{
+    button, button_off, buttons, checkbox, inner_width, modal_block, modal_rect, open_modal, row, title_room,
+};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, cut, cut_left};
-use crate::ui::*;
+use crate::ui::Drawn;
 use clove_core::{CloneInfo, OtherWorktree, RemoveOptions};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -72,7 +75,7 @@ pub enum RemoveItem {
 impl RemoveForm {
     /// The remove button can't act: a plain worktree with a blocker that
     /// force doesn't lift (or force not ticked).
-    pub fn blocked(&self) -> bool {
+    fn blocked(&self) -> bool {
         // Several: each one that can't go fails on its own.
         if !self.batch.is_empty() {
             return false;
@@ -121,7 +124,7 @@ impl RemoveForm {
         items[self.focus.min(items.len() - 1)]
     }
 
-    pub fn focus_on(&mut self, item: RemoveItem) {
+    fn focus_on(&mut self, item: RemoveItem) {
         if let Some(i) = self.items().iter().position(|x| *x == item) {
             self.focus = i;
         }
@@ -141,7 +144,7 @@ impl RemoveForm {
 }
 
 impl App {
-    pub(crate) fn worktree_form(&self, w: &OtherWorktree) -> RemoveForm {
+    fn worktree_form(&self, w: &OtherWorktree) -> RemoveForm {
         let base = self.current().map(|d| d.status.base.clone()).unwrap_or_default();
         RemoveForm {
             inside: self.start_dir.starts_with(&w.path),
@@ -169,7 +172,7 @@ impl App {
         }
     }
 
-    pub(crate) fn clone_form(&self, c: &CloneInfo) -> RemoveForm {
+    fn clone_form(&self, c: &CloneInfo) -> RemoveForm {
         let base = self.current().map(|d| d.status.base.clone()).unwrap_or_default();
         RemoveForm {
             name: c.name.clone(),
@@ -189,7 +192,7 @@ impl App {
     }
 
     /// Forms for the marked rows that still exist and aren't busy, in list order.
-    pub(crate) fn marked_forms(&self) -> Vec<RemoveForm> {
+    fn marked_forms(&self) -> Vec<RemoveForm> {
         let mut v = vec![];
         let Some(d) = self.current() else {
             return v;
@@ -469,12 +472,14 @@ pub fn hints(f: &RemoveForm) -> Vec<Hint> {
     v
 }
 
+/// The dialog's width.
+const W: u16 = 62;
+
 pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
     if !r.batch.is_empty() {
         return draw_remove_many(f, out, area, r);
     }
-    let w: u16 = 62;
-    let iw = (w - 6) as usize;
+    let iw = inner_width(W);
     let mut lines = vec![];
     let mut tips = SpanTips::default();
     let bw = r.branch.as_deref().map(width).unwrap_or(0);
@@ -636,63 +641,45 @@ pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
     lines.push(Line::from(""));
     let focused = r.focused();
     // `›` marks the focused checkbox; space toggles it.
-    let check = |item: RemoveItem, on: bool| {
-        let cursor = if focused == item {
-            Span::styled("› ", fg(BOTTLE).add_modifier(Modifier::BOLD))
-        } else {
-            Span::raw("  ")
-        };
-        let mark = if on {
-            Span::styled("[x] ", key())
-        } else {
-            Span::styled("[ ] ", muted())
-        };
-        (cursor, mark, if focused == item { bold() } else { Style::new() })
-    };
     let mut toggles = vec![];
     if !r.forks.is_empty() {
         toggles.push((lines.len(), RemoveItem::Forks));
-        let (cursor, mark, st) = check(RemoveItem::Forks, r.remove_forks);
         let n = r.forks.len();
-        lines.push(Line::from(vec![
-            cursor,
-            mark,
-            Span::styled(
-                format!("also remove {n} fork{}", if n == 1 { "" } else { "s" }),
-                st,
-            ),
-        ]));
+        lines.push(checkbox(
+            focused == RemoveItem::Forks,
+            r.remove_forks,
+            format!("also remove {n} fork{}", if n == 1 { "" } else { "s" }),
+            vec![],
+        ));
     }
     if let Some(b) = &r.branch {
         toggles.push((lines.len(), RemoveItem::DeleteBranch));
-        let (cursor, mark, st) = check(RemoveItem::DeleteBranch, r.delete_branch);
         let (b, t) = cut(b, iw.saturating_sub(30));
         tips.add(lines.len(), 3, t);
-        lines.push(Line::from(vec![
-            cursor,
-            mark,
-            Span::styled("also delete branch ", st),
-            Span::styled(b, fg(PLUM)),
-        ]));
+        lines.push(checkbox(
+            focused == RemoveItem::DeleteBranch,
+            r.delete_branch,
+            "also delete branch ",
+            vec![Span::styled(b, fg(PLUM))],
+        ));
     }
     if r.worktree && r.forceable && r.locked {
         toggles.push((lines.len(), RemoveItem::Unlock));
-        let (cursor, mark, st) = check(RemoveItem::Unlock, r.unlock);
-        lines.push(Line::from(vec![
-            cursor,
-            mark,
-            Span::styled("unlock it (git worktree unlock)", st),
-        ]));
+        lines.push(checkbox(
+            focused == RemoveItem::Unlock,
+            r.unlock,
+            "unlock it (git worktree unlock)",
+            vec![],
+        ));
     }
     if !r.worktree || (r.forceable && r.dirty == Some(true)) {
         toggles.push((lines.len(), RemoveItem::Force));
-        let (cursor, mark, st) = check(RemoveItem::Force, r.force);
         let label = if r.worktree {
             "discard these changes (git worktree remove --force)"
         } else {
             "force: discard changes, eject if busy"
         };
-        lines.push(Line::from(vec![cursor, mark, Span::styled(label, st)]));
+        lines.push(checkbox(focused == RemoveItem::Force, r.force, label, vec![]));
     }
     lines.push(Line::from(""));
     let danger = r.force && r.dirty == Some(true);
@@ -703,27 +690,20 @@ pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
         button(confirm, focused == RemoveItem::Remove, danger)
     };
     let b2 = button("cancel", focused == RemoveItem::Cancel, false);
-    let (b1w, b2w) = (width(&b1.content) as u16, width(&b2.content) as u16);
-    let bw = (b1w + 2 + b2w) as usize;
-    let btn_line = lines.len() as u16;
-    lines.push(Line::from(vec![
-        Span::raw(" ".repeat(iw.saturating_sub(bw))),
-        b1,
-        Span::raw("  "),
-        b2,
-    ]));
-    let h = lines.len() as u16 + 4;
-    let rect = centered(area, w, h);
+    let btns = buttons(
+        &mut lines,
+        iw,
+        vec![
+            (b1, hit(KEYS, RemoveKey::Yes)),
+            (b2, hit(KEYS, RemoveKey::Cancel)),
+        ],
+    );
+    let rect = modal_rect(area, W, lines.len());
     open_modal(f, &mut out.hits, area, rect);
+    let prefix = if r.worktree { "remove worktree " } else { "remove " };
     let block = modal_block(vec![
-        Span::styled(if r.worktree { "remove worktree " } else { "remove " }, title()),
-        Span::styled(
-            trunc(
-                &r.name,
-                (w as usize).saturating_sub(if r.worktree { 23 } else { 14 }),
-            ),
-            bold(),
-        ),
+        Span::styled(prefix, title()),
+        Span::styled(trunc(&r.name, title_room(W, prefix)), bold()),
     ]);
     let inner = block.inner(rect);
     tips.place(&lines, inner, 0, &mut out.tips);
@@ -731,22 +711,13 @@ pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
     for (i, item) in toggles {
         out.hits.push((row(inner, i as u16), Hit::RemoveRow(item)));
     }
-    let bx = inner.x + (iw.saturating_sub(bw)) as u16;
-    let by = inner.y + btn_line;
-    if by < inner.bottom() {
-        out.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
-        out.hits.push((
-            Rect::new(bx + b1w + 2, by, b2w, 1),
-            Hit::Key(KeyCode::Esc, KeyModifiers::NONE),
-        ));
-    }
+    btns.place(inner, &mut out.hits);
 }
 
 /// The remove dialog for marked rows: their names, then toggles for all.
 fn draw_remove_many(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
     const SHOWN: usize = 8;
-    let w: u16 = 62;
-    let iw = (w - 6) as usize;
+    let iw = inner_width(W);
     let b = &r.batch;
     let mut lines = vec![];
     let mut tips = SpanTips::default();
@@ -822,19 +793,6 @@ fn draw_remove_many(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) 
     }
     lines.push(Line::from(""));
     let focused = r.focused();
-    let check = |item: RemoveItem, on: bool| {
-        let cursor = if focused == item {
-            Span::styled("› ", fg(BOTTLE).add_modifier(Modifier::BOLD))
-        } else {
-            Span::raw("  ")
-        };
-        let mark = if on {
-            Span::styled("[x] ", key())
-        } else {
-            Span::styled("[ ] ", muted())
-        };
-        (cursor, mark, if focused == item { bold() } else { Style::new() })
-    };
     let mut toggles = vec![];
     for item in r.items() {
         let (on, label) = match item {
@@ -844,8 +802,7 @@ fn draw_remove_many(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) 
             _ => continue,
         };
         toggles.push((lines.len(), item));
-        let (cursor, mark, st) = check(item, on);
-        lines.push(Line::from(vec![cursor, mark, Span::styled(label, st)]));
+        lines.push(checkbox(focused == item, on, label, vec![]));
     }
     lines.push(Line::from(""));
     let danger = r.force && dirty > 0;
@@ -856,17 +813,15 @@ fn draw_remove_many(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) 
     );
     let b1 = button(&confirm, focused == RemoveItem::Remove, danger);
     let b2 = button("cancel", focused == RemoveItem::Cancel, false);
-    let (b1w, b2w) = (width(&b1.content) as u16, width(&b2.content) as u16);
-    let bw = (b1w + 2 + b2w) as usize;
-    let btn_line = lines.len() as u16;
-    lines.push(Line::from(vec![
-        Span::raw(" ".repeat(iw.saturating_sub(bw))),
-        b1,
-        Span::raw("  "),
-        b2,
-    ]));
-    let h = lines.len() as u16 + 4;
-    let rect = centered(area, w, h);
+    let btns = buttons(
+        &mut lines,
+        iw,
+        vec![
+            (b1, hit(KEYS, RemoveKey::Yes)),
+            (b2, hit(KEYS, RemoveKey::Cancel)),
+        ],
+    );
+    let rect = modal_rect(area, W, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let wts = b.iter().filter(|t| t.worktree).count();
     let n = |k: usize, one: &str| format!("{k} {one}{}", if k == 1 { "" } else { "s" });
@@ -882,13 +837,5 @@ fn draw_remove_many(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) 
     for (i, item) in toggles {
         out.hits.push((row(inner, i as u16), Hit::RemoveRow(item)));
     }
-    let bx = inner.x + (iw.saturating_sub(bw)) as u16;
-    let by = inner.y + btn_line;
-    if by < inner.bottom() {
-        out.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
-        out.hits.push((
-            Rect::new(bx + b1w + 2, by, b2w, 1),
-            Hit::Key(KeyCode::Esc, KeyModifiers::NONE),
-        ));
-    }
+    btns.place(inner, &mut out.hits);
 }

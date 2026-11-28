@@ -4,10 +4,11 @@ use super::log::{RemovalsView, Scroll};
 use crate::app::{App, Effect};
 use crate::fmt::width;
 use crate::keys::{Binding, Hint, Key::Any, bind, hint};
+use crate::layout::{inner_width, modal_block, modal_width, open_modal, scrollbar, tall_modal_rect};
 use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::cut;
-use crate::ui::*;
+use crate::ui::Drawn;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode::*, KeyEvent};
 use ratatui::layout::Rect;
@@ -52,10 +53,13 @@ pub fn hints() -> Vec<Hint> {
 
 /// `clove stats` in the TUI: how long clones take, where the time goes,
 /// and the recent creations.
+/// The view's width, when the terminal has room.
+const W: u16 = 100;
+
 pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &RemovalsView) {
     use clove_core::stats::{FAST_MS, RERAN_MS};
-    let w = 100.min(area.width.saturating_sub(4));
-    let iw = w.saturating_sub(6) as usize;
+    let w = modal_width(area, W);
+    let iw = inner_width(w);
     let secs = |ms: f64| {
         if ms < 1000.0 {
             format!("{:.2}s", ms / 1000.0)
@@ -196,8 +200,7 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &RemovalsV
             ]));
         }
     }
-    let h = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
-    let rect = centered(area, w, h);
+    let rect = tall_modal_rect(area, w, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![Span::styled("timings · clove stats", title())]);
     let inner = block.inner(rect);

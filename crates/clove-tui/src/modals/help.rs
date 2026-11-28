@@ -2,10 +2,11 @@
 
 use crate::app::Effect;
 use crate::keys::{self, Binding, Hint, Key::Any, bind, find, hint};
+use crate::layout::{modal_block, modal_rect, open_modal};
 use crate::list::MAIN;
 use crate::model::Modal;
 use crate::theme::*;
-use crate::ui::*;
+use crate::ui::Drawn;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::KeyEvent;
@@ -32,6 +33,9 @@ pub fn hints() -> Vec<Hint> {
     vec![hint(KEYS, ())]
 }
 
+/// The screen's width.
+const W: u16 = 56;
+
 pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect) {
     let mut lines = vec![];
     for (i, (name, rows)) in keys::help(MAIN).into_iter().enumerate() {
@@ -55,8 +59,7 @@ pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect) {
         "rows, tabs and hints are clickable; borders drag",
         muted(),
     )));
-    let h = lines.len() as u16 + 4;
-    let rect = centered(area, 56, h);
+    let rect = modal_rect(area, W, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![Span::styled("keys", title())]);
     f.render_widget(Paragraph::new(lines).block(block), rect);

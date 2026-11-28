@@ -1,15 +1,16 @@
 //! Offered when an update stops on conflicts: hand them to the resolver?
 
 use crate::app::{App, Effect};
-use crate::fmt::{self, trunc_left, width};
-use crate::keys::{Ask, Binding, Hint, Key::Any, bind, find, hint};
+use crate::fmt::{self, trunc_left};
+use crate::keys::{Ask, Binding, Hint, Key::Any, bind, find, hint, hit};
+use crate::layout::{button, buttons, inner_width, modal_block, modal_rect, modal_width, open_modal};
 use crate::model::*;
 use crate::theme::*;
-use crate::ui::*;
+use crate::ui::Drawn;
 use clove_core::update::{Strategy, resolver_name};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
@@ -101,9 +102,12 @@ pub fn hints() -> Vec<Hint> {
 }
 
 /// After an update stops on conflicts: hand them to the resolver?
+/// The dialog's width, when the terminal has room.
+const W: u16 = 66;
+
 pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, o: &ResolveOffer) {
-    let w: u16 = 66.min(area.width.saturating_sub(4));
-    let iw = w.saturating_sub(6) as usize;
+    let w = modal_width(area, W);
+    let iw = inner_width(w);
     let mut lines = vec![];
     let n = o.files.len();
     for l in fmt::wrap(
@@ -139,28 +143,15 @@ pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, o: &ResolveOffer) {
     lines.push(Line::from(""));
     let b1 = button(&format!("resolve with {}", o.who), !o.focus_no, false);
     let b2 = button("no", o.focus_no, false);
-    let (b1w, b2w) = (width(&b1.content) as u16, width(&b2.content) as u16);
-    let bw = (b1w + 2 + b2w) as usize;
-    let btn_line = lines.len() as u16;
-    lines.push(Line::from(vec![
-        Span::raw(" ".repeat(iw.saturating_sub(bw))),
-        b1,
-        Span::raw("  "),
-        b2,
-    ]));
-    let h = lines.len() as u16 + 4;
-    let rect = centered(area, w, h);
+    let btns = buttons(
+        &mut lines,
+        iw,
+        vec![(b1, hit(KEYS, Ask::Yes)), (b2, hit(KEYS, Ask::No))],
+    );
+    let rect = modal_rect(area, w, lines.len());
     open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![Span::styled("conflicts", title())]);
     let inner = block.inner(rect);
     f.render_widget(Paragraph::new(lines).block(block), rect);
-    let bx = inner.x + (iw.saturating_sub(bw)) as u16;
-    let by = inner.y + btn_line;
-    if by < inner.bottom() {
-        out.hits.push((Rect::new(bx, by, b1w, 1), key_hit('y')));
-        out.hits.push((
-            Rect::new(bx + b1w + 2, by, b2w, 1),
-            Hit::Key(KeyCode::Esc, KeyModifiers::NONE),
-        ));
-    }
+    btns.place(inner, &mut out.hits);
 }

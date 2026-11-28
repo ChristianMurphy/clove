@@ -10,6 +10,7 @@ mod diffview;
 mod fmt;
 mod jobs;
 mod keys;
+mod layout;
 mod lineage;
 mod list;
 mod modals;

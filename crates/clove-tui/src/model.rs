@@ -1,4 +1,5 @@
-//! Plain data the UI renders: repos, jobs, forms, toasts. No I/O here.
+//! Plain data the UI renders: repos, tasks and jobs, toasts, which modal is
+//! open (each modal's state lives in its module). No I/O here.
 
 use clove_core::doctor::Check;
 use clove_core::settings::Layer;

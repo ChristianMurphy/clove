@@ -5,6 +5,7 @@
 use crate::app::App;
 use crate::fmt::{self, pad, trunc, trunc_left, width};
 use crate::keys::Hint;
+use crate::layout::{Cells, Cols, columns, empty_state, key_hit, kv, line_width, panel, put, row, scrollbar};
 use crate::modals::{
     adopt, doctor, fork, gc, help, job, log, new, procs, remove, rename, resolve, rewind, sessions, settings,
     stats,
@@ -359,76 +360,6 @@ fn hover_panel(f: &mut Frame, app: &App, out: &Drawn) {
             }
         }
     }
-}
-
-// ---- building blocks -------------------------------------------------
-
-pub(crate) fn panel<'a>(title_spans: Vec<Span<'a>>, focus: bool) -> Block<'a> {
-    let mut t = vec![Span::raw(" ")];
-    t.extend(title_spans);
-    t.push(Span::raw(" "));
-    Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(if focus { fg(BOTTLE) } else { border() })
-        .title(Line::from(t))
-}
-
-pub(crate) fn put(f: &mut Frame, area: Rect, line: Line) {
-    if area.width > 0 && area.height > 0 {
-        f.render_widget(Paragraph::new(line), area);
-    }
-}
-
-pub(crate) fn row(area: Rect, i: u16) -> Rect {
-    Rect::new(area.x, area.y + i, area.width, 1).intersection(area)
-}
-
-pub(crate) fn centered(area: Rect, w: u16, h: u16) -> Rect {
-    let w = w.min(area.width);
-    let h = h.min(area.height);
-    Rect::new(
-        area.x + (area.width - w) / 2,
-        area.y + (area.height - h) / 2,
-        w,
-        h,
-    )
-}
-
-pub(crate) fn line_width(l: &Line) -> usize {
-    l.spans.iter().map(|s| width(&s.content)).sum()
-}
-
-/// A thin scrollbar on a border column: `│` track, `┃` thumb.
-pub(crate) fn scrollbar(f: &mut Frame, track: Rect, offset: usize, view: usize, len: usize) {
-    if len <= view || track.height == 0 {
-        return;
-    }
-    let h = track.height as usize;
-    let thumb = ((h * view) / len).clamp(1, h);
-    let max_off = len - view;
-    let start = ((h - thumb) * offset.min(max_off) + max_off / 2) / max_off.max(1);
-    let buf = f.buffer_mut();
-    for i in 0..h {
-        let (sym, style) = if i >= start && i < start + thumb {
-            ("┃", fg(BOTTLE))
-        } else {
-            ("│", border())
-        };
-        if let Some(cell) = buf.cell_mut(Position::new(track.x, track.y + i as u16)) {
-            cell.set_symbol(sym).set_style(style);
-        }
-    }
-}
-
-pub(crate) fn dim_backdrop(f: &mut Frame, area: Rect) {
-    f.buffer_mut()
-        .set_style(area, Style::new().add_modifier(Modifier::DIM));
-}
-
-pub(crate) fn kv<'a>(label: &'a str, value: Vec<Span<'a>>) -> Line<'a> {
-    let mut s = vec![Span::styled(format!("{label:<8}"), muted())];
-    s.extend(value);
-    Line::from(s)
 }
 
 // ---- header ------------------------------------------------------------
@@ -862,21 +793,6 @@ fn draw_body(f: &mut Frame, app: &App, out: &mut Drawn, s: &Screen) {
     out.hits.extend(s.dividers.iter().copied());
 }
 
-pub(crate) fn empty_state(f: &mut Frame, area: Rect, mut lines: Vec<Line>) {
-    // A lone ◆ heading becomes the full mark when there is room for it.
-    let mark = crate::theme::mark_lines();
-    if lines.first().is_some_and(|l| l.to_string() == "◆") && (lines.len() + mark.len()) as u16 <= area.height
-    {
-        lines.splice(0..1, mark.into_iter().chain([Line::from("")]));
-    }
-    let h = lines.len() as u16;
-    let y = area.y + area.height.saturating_sub(h) / 2;
-    f.render_widget(
-        Paragraph::new(lines).centered(),
-        Rect::new(area.x, y, area.width, h.min(area.height)),
-    );
-}
-
 /// The clone list. With `inline_wts`, plain worktrees follow the clones under
 /// a heading; otherwise `draw_worktrees` shows them in their own panel.
 fn draw_list(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, inline_wts: bool) {
@@ -1017,7 +933,7 @@ fn draw_list(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, inline_wts: 
     let all_wts = app.visible_worktrees();
     let tree = tree_marks(app);
     // Columns line up across both panels.
-    let cols = columns(&clones, &all_wts, &tree, inner.width as usize);
+    let cols = list_columns(&clones, &all_wts, &tree, inner.width as usize);
     let wts = if inline_wts { all_wts } else { vec![] };
     if !inline_wts && clones.is_empty() {
         let msg = if app.list.filter.is_empty() {
@@ -1079,6 +995,24 @@ fn tree_marks(app: &App) -> Vec<TreeMark> {
         .collect()
 }
 
+/// Columns that line up across the clones and worktrees panels.
+fn list_columns(clones: &[&CloneInfo], wts: &[&OtherWorktree], tree: &[TreeMark], w: usize) -> Cols {
+    let extra = |i: usize| {
+        tree.get(i)
+            .map_or(0, |m| width(&m.gutter) + width(&m.note_text()))
+    };
+    let names = clones
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.name.as_str(), extra(i)))
+        .chain(wts.iter().map(|w| (w.name.as_str(), 0)));
+    let branches = clones
+        .iter()
+        .map(|c| c.branch.as_deref())
+        .chain(wts.iter().map(|w| w.branch.as_deref()));
+    columns(names, branches, w)
+}
+
 /// A clone's name cell in the tree: (gutter, name, note) cut to `w` columns
 /// together; the note goes first when they don't fit.
 fn tree_name(m: &TreeMark, name: &str, w: usize) -> (String, String, String) {
@@ -1117,7 +1051,7 @@ fn draw_worktrees(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
     f.render_widget(block, area);
     out.panels.push(area);
     out.hits.push((inner, Hit::ScrollList));
-    let cols = columns(&clones, &wts, &tree, inner.width as usize);
+    let cols = list_columns(&clones, &wts, &tree, inner.width as usize);
     let mut head = format!(
         "  {}  {}  {}",
         pad("NAME", cols.name),
@@ -1157,64 +1091,6 @@ fn draw_worktrees(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
     }
     let track = Rect::new(area.right() - 1, inner.y + 1, 1, h as u16);
     scrollbar(f, track, off, h, len);
-}
-
-struct Cols {
-    name: usize,
-    branch: usize,
-    changes: usize,
-    age: usize,
-    size: usize,
-    path: usize,
-}
-
-fn columns(clones: &[&CloneInfo], wts: &[&OtherWorktree], tree: &[TreeMark], w: usize) -> Cols {
-    // The tree's connectors and notes widen the name column, up to a point.
-    let extra = |i: usize| {
-        tree.get(i)
-            .map(|m| width(&m.gutter) + width(&m.note_text()))
-            .unwrap_or(0)
-    };
-    let max_extra = (0..clones.len()).map(extra).max().unwrap_or(0).min(12);
-    let name = clones
-        .iter()
-        .enumerate()
-        .map(|(i, c)| width(&c.name) + extra(i))
-        .chain(wts.iter().map(|w| width(&w.name)))
-        .max()
-        .unwrap_or(4)
-        .clamp(4, 26 + max_extra);
-    let branch = clones
-        .iter()
-        .map(|c| c.branch.as_deref().map(width).unwrap_or(10))
-        .chain(wts.iter().map(|w| w.branch.as_deref().map(width).unwrap_or(10)))
-        .max()
-        .unwrap_or(6)
-        .clamp(6, 30);
-    let (changes, age, size) = (11, 4, 6);
-    // dot(2) + gaps(2 each between six columns)
-    let fixed = 2 + changes + age + size + 2 * 5;
-    let mut c = Cols {
-        name,
-        branch,
-        changes,
-        age,
-        size,
-        path: 0,
-    };
-    let avail = w.saturating_sub(fixed);
-    if c.name + c.branch > avail {
-        // Shrink both in proportion, keeping each readable.
-        let total = c.name + c.branch;
-        let name = (avail * c.name / total).max(4);
-        c.branch = avail.saturating_sub(name).max(6);
-        c.name = name;
-    }
-    c.path = avail.saturating_sub(c.name + c.branch);
-    if c.path < 10 {
-        c.path = 0;
-    }
-    c
 }
 
 /// One line of the list: a clone, the worktrees' heading (with a blank line
@@ -1414,19 +1290,14 @@ fn in_use_dot(app: &App, c: &CloneInfo) -> &'static str {
 /// Tooltips over a clone row's cells: the full text of cut ones, and what
 /// the dot and the CHANGES badges mean.
 fn row_tips(app: &App, out: &mut Drawn, c: &CloneInfo, cols: &Cols, r: Rect, tree: Option<&TreeMark>) {
-    let dot = Rect::new(r.x, r.y, 1, 1).intersection(r);
-    let mut x = r.x + 2;
-    let mut cell = |w: usize| {
-        let c = Rect::new(x, r.y, w as u16, 1).intersection(r);
-        x = x.saturating_add(w as u16 + 2);
-        c
-    };
-    let name = cell(cols.name);
-    let branch = cell(cols.branch);
-    let changes = cell(cols.changes);
-    let _age = cell(cols.age);
-    let size = cell(cols.size);
-    let path = cell(cols.path);
+    let Cells {
+        dot,
+        name,
+        branch,
+        changes,
+        size,
+        path,
+    } = cols.cells(r);
 
     let dot_tip = match (app.busy(&c.name), c.mounted) {
         (Some(j), _) => Tip::new(format!("{}…", j.verb())),
@@ -1543,9 +1414,14 @@ fn changes_tip(app: &App, c: &CloneInfo, base: &str) -> Option<Tip> {
 
 /// Tooltips over a plain worktree's row: what it is, and the full text of cut cells.
 fn worktree_tips(out: &mut Drawn, w: &OtherWorktree, cols: &Cols, r: Rect) {
-    let dot = Rect::new(r.x, r.y, 1, 1).intersection(r);
-    let name = Rect::new(r.x + 2, r.y, cols.name as u16, 1).intersection(r);
-    let branch = Rect::new(name.right() + 2, r.y, cols.branch as u16, 1).intersection(r);
+    let Cells {
+        dot,
+        name,
+        branch,
+        changes: state,
+        path,
+        ..
+    } = cols.cells(r);
     let mut what = Tip::new("A plain git worktree, not a clone: c makes it one.");
     if let Some(b) = &w.blocker {
         what = what.note(b.clone());
@@ -1555,7 +1431,6 @@ fn worktree_tips(out: &mut Drawn, w: &OtherWorktree, cols: &Cols, r: Rect) {
     if let Some(b) = &w.branch {
         tip(out, branch, cut(b, cols.branch).1);
     }
-    let state = Rect::new(branch.right() + 2, r.y, cols.changes as u16, 1).intersection(r);
     let mut lines: Vec<String> = vec![];
     if let Some(pr) = &w.pr {
         lines.push(format!(
@@ -1585,8 +1460,6 @@ fn worktree_tips(out: &mut Drawn, w: &OtherWorktree, cols: &Cols, r: Rect) {
         tip(out, state, Some(Tip::new(lines.join("\n"))));
     }
     if cols.path > 0 {
-        let x = r.right().saturating_sub(cols.path as u16);
-        let path = Rect::new(x, r.y, cols.path as u16, 1).intersection(r);
         tip(out, path, cut_left(&fmt::tilde(&w.path), cols.path).1);
     }
 }
@@ -2374,43 +2247,5 @@ fn draw_modal(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, s: &Screen)
         Modal::Diff(v) => crate::diffview::draw(f, app, out, area, v, s.diff.as_ref()),
         Modal::Job(id) => job::draw(f, app, out, *id, s.job.as_ref()),
         Modal::AddRepo(v) => crate::add_repo::draw(f, app, out, area, v),
-    }
-}
-
-pub(crate) fn modal_block<'a>(title_spans: Vec<Span<'a>>) -> Block<'a> {
-    panel(title_spans, true).padding(ratatui::widgets::Padding::new(2, 2, 1, 1))
-}
-
-/// Dims everything behind a centered modal and makes a click outside it close
-/// it (the footer stays clickable).
-pub(crate) fn open_modal(f: &mut Frame, hits: &mut Vec<(Rect, Hit)>, area: Rect, rect: Rect) {
-    dim_backdrop(f, area);
-    f.render_widget(Clear, rect);
-    let above_footer = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
-    hits.push((above_footer, Hit::Dismiss));
-    hits.push((rect, Hit::Inert));
-}
-
-pub(crate) fn key_hit(c: char) -> Hit {
-    Hit::Key(KeyCode::Char(c), KeyModifiers::NONE)
-}
-
-/// A button that can't act right now: muted, no fill, even when focused.
-pub(crate) fn button_off<'a>(label: &str) -> Span<'a> {
-    Span::styled(format!(" {label} "), muted().add_modifier(Modifier::DIM))
-}
-
-pub(crate) fn button<'a>(label: &str, focused: bool, danger: bool) -> Span<'a> {
-    let s = format!(" {label} ");
-    if focused {
-        Span::styled(
-            s,
-            Style::new()
-                .bg(if danger { RED } else { BOTTLE })
-                .fg(IVORY)
-                .add_modifier(Modifier::BOLD),
-        )
-    } else {
-        Span::styled(s, muted().add_modifier(Modifier::REVERSED))
     }
 }
