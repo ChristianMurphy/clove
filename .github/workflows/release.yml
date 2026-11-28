@@ -1,9 +1,9 @@
 name: release
 # Push a tag like v0.2.0: builds the CLI for macOS and Linux, publishes a
 # GitHub release with checksums, and updates the formula in
-# pierre-borckmans/homebrew-tap. The tag sets the version: every build
-# stamps it into Cargo.toml first (scripts/ci/set-version.sh), so a release
-# needs no version bump on main.
+# pierre-borckmans/homebrew-tap and, once NPM_PUBLISH is set, the npm
+# packages. The tag sets the version: every build stamps it into Cargo.toml
+# first (scripts/ci/set-version.sh), so a release needs no version bump on main.
 #
 # With the Apple secrets set (see RELEASING.md), the macOS CLI is signed with
 # Developer ID and sent to Apple's notary service, and the Mac app is built,
@@ -28,7 +28,8 @@ jobs:
       on: ${{ steps.check.outputs.on }}
     steps:
       - id: check
-        run: echo "on=${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_API_KEY != '' }}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "on=${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_API_KEY != '' }}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: signing
@@ -305,3 +306,43 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -m "clove ${GITHUB_REF_NAME#v}"
           git pull --rebase -q && git push
+
+  npm:
+    # Packs the released tarballs, so the macOS binaries keep their signature.
+    # Publishes through npm trusted publishing (OIDC, no token). Off until the
+    # NPM_PUBLISH repo variable is "true", since trusted publishing only works
+    # for packages that already exist (see RELEASING.md).
+    needs: [release]
+    if: vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g npm@11.6.2
+      - name: Assemble the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/assets" \
+            -p 'clove-v*.tar.gz' -p checksums.txt
+          node scripts/npm/assemble.mjs "$GITHUB_REF_NAME" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/npm"
+      - name: Publish
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          tag=latest
+          [[ "$v" == *-* ]] && tag=next
+          # Platform packages first: the launcher depends on them. A rerun
+          # skips what is already up.
+          for dir in "$RUNNER_TEMP"/npm/clove-* "$RUNNER_TEMP/npm/clove"; do
+            name=$(node -p "require('$dir/package.json').name")
+            if npm view "$name@$v" version >/dev/null 2>&1; then
+              echo "$name@$v is already published"
+              continue
+            fi
+            npm publish "$dir" --provenance --access public --tag "$tag"
+          done
