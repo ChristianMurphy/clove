@@ -469,6 +469,13 @@ enum ServiceAction {
     Uninstall,
     /// Show whether the agents are installed.
     Status,
+    /// Rewrite installed agents for this CLI (agents start it when they run
+    /// an older copy). Waits for process `after` to exit first.
+    #[command(hide = true)]
+    Sync {
+        #[arg(long)]
+        after: Option<u32>,
+    },
 }
 
 #[derive(Args)]
@@ -649,6 +656,9 @@ fn run(cli: Cli) -> Result<()> {
             after_init()?;
         }
         Cmd::WatchPrs { all_repos } => {
+            if *all_repos {
+                heal_service();
+            }
             let targets: Vec<Clove> = if *all_repos {
                 clove_core::known_repos()
                     .into_iter()
@@ -670,6 +680,9 @@ fn run(cli: Cli) -> Result<()> {
             full,
             prs,
         } => {
+            if *all_repos {
+                heal_service();
+            }
             let targets: Vec<Clove> = if *all_repos {
                 clove_core::known_repos()
                     .into_iter()
@@ -1128,6 +1141,9 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Status => cmd_status(&cli)?,
         Cmd::Mount { clones, all_repos } => {
+            if *all_repos {
+                heal_service();
+            }
             let targets: Vec<Clove> = if *all_repos {
                 clove_core::known_repos()
                     .into_iter()
@@ -1338,6 +1354,19 @@ fn run(cli: Cli) -> Result<()> {
             ServiceAction::Uninstall => {
                 for p in clove_core::service::uninstall()? {
                     eprintln!("{} removed {}", paint(GREEN, "✓"), tilde(&p));
+                }
+            }
+            ServiceAction::Sync { after } => {
+                // One at a time: several agents may notice together.
+                let lock = clove_core::state_home().join("service-sync.lock");
+                let Ok(_lock) = clove_core::util::FileLock::try_acquire(&lock) else {
+                    return Ok(());
+                };
+                if let Some(pid) = after {
+                    wait_for_exit(*pid);
+                }
+                if clove_core::service::sync()? {
+                    eprintln!("{} service synced", paint(GREEN, "✓"));
                 }
             }
             ServiceAction::Status => {
@@ -1732,6 +1761,43 @@ fn spawn_pending_waiter(c: &Clove) {
         cmd.stdout(o);
     }
     let _ = cmd.spawn();
+}
+
+/// Run by the agents (`--all-repos`): when they run an older copy of the CLI
+/// (written by an older clove, or upgraded since without a sync), the
+/// installed CLI rewrites them once this run exits. Its own process group,
+/// so launchd ending this job leaves it running.
+fn heal_service() {
+    if !clove_core::service::stale() {
+        return;
+    }
+    let Ok(exe) = clove_core::service::cli_exe() else {
+        return;
+    };
+    let log = clove_core::state_home().join("logs/service-sync.log");
+    let out = std::fs::File::create(&log).ok();
+    use std::os::unix::process::CommandExt;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(["service", "sync", "--after", &std::process::id().to_string()])
+        .stdin(std::process::Stdio::null())
+        .process_group(0);
+    if let Some(o) = out {
+        if let Ok(e) = o.try_clone() {
+            cmd.stderr(e);
+        }
+        cmd.stdout(o);
+    }
+    let _ = cmd.spawn();
+}
+
+/// Waits (up to two hours, a long golden refresh) for `pid` to exit.
+fn wait_for_exit(pid: u32) {
+    let start = std::time::Instant::now();
+    // SAFETY: signal 0 only checks that the process exists.
+    while unsafe { libc::kill(pid as i32, 0) } == 0 && start.elapsed() < std::time::Duration::from_secs(7200)
+    {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
 }
 
 /// When the PR cache is older than a few minutes, refresh it in a detached

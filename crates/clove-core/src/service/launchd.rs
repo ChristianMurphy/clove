@@ -19,7 +19,8 @@ fn xml_escape(s: &str) -> String {
 }
 
 fn plist(label: &str, args: &[&str], trigger: &str) -> Result<String> {
-    let exe = super::cli_exe()?;
+    // A fixed copy, not Homebrew's versioned binary: see `service_exe`.
+    let exe = super::stage_exe()?;
     let log = crate::state_home().join("logs").join(format!("{label}.log"));
     std::fs::create_dir_all(log.parent().context("log dir")?)?;
     // Steps need the user's tools (nix, direnv, pnpm); launchd starts with a bare PATH.
@@ -60,7 +61,12 @@ fn plist(label: &str, args: &[&str], trigger: &str) -> Result<String> {
     ))
 }
 
+/// `CLOVE_SERVICE_DRY_RUN=1` writes the agents without loading them: the
+/// labels are global, so a test under a fake HOME would replace the real ones.
 fn launchctl(args: &[&str]) {
+    if crate::util::env_flag("CLOVE_SERVICE_DRY_RUN") {
+        return;
+    }
     let _ = Command::new("launchctl").args(args).output();
 }
 
@@ -144,6 +150,16 @@ pub fn watches_prs() -> bool {
 }
 
 pub const PRS_LABEL: &str = PRS;
+
+/// Whether every installed agent runs `exe` (None when none is installed).
+pub fn runs(exe: &std::path::Path) -> Option<bool> {
+    let want = format!("<string>{}</string>", xml_escape(&exe.to_string_lossy()));
+    let bodies: Vec<String> = [MOUNT, REFRESH, PRS]
+        .iter()
+        .filter_map(|l| std::fs::read_to_string(plist_path(l)).ok())
+        .collect();
+    (!bodies.is_empty()).then(|| bodies.iter().all(|b| b.contains(&want)))
+}
 
 pub fn installed() -> Vec<(String, bool)> {
     [MOUNT, REFRESH]
