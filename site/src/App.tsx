@@ -270,6 +270,92 @@ function Features() {
   );
 }
 
+/** Prior art, short: the full list lives in the README. */
+const BUILT_ON: [string, string, string][] = [
+  ["git worktree", "every clone is a regular one", "https://git-scm.com/docs/git-worktree"],
+  [
+    "APFS clonefile",
+    "copies the image on macOS",
+    "https://keith.github.io/xcode-man-pages/clonefile.2.html",
+  ],
+  [
+    "btrfs snapshots",
+    "make the clones on Linux",
+    "https://btrfs.readthedocs.io/en/latest/Subvolumes.html",
+  ],
+];
+const ALONGSIDE: [string, string, string][] = [
+  [
+    "worktrunk",
+    "Worktrees for agents, copies ignored files file by file. Any file system.",
+    "https://github.com/max-sixty/worktrunk",
+  ],
+  [
+    "Grove",
+    "The closest idea: a warm golden copy, cloned per workspace. macOS for now.",
+    "https://github.com/chrisbanes/grove",
+  ],
+  [
+    "rift",
+    "Copy-on-write workspaces of your live working state, uncommitted changes included.",
+    "https://github.com/anomalyco/rift",
+  ],
+  [
+    "Conductor",
+    "A worktree per agent, with a review UI clove doesn't have.",
+    "https://www.conductor.build",
+  ],
+  [
+    "container-use",
+    "A container per agent, so processes and ports are isolated too.",
+    "https://github.com/dagger/container-use",
+  ],
+];
+
+function PriorArt() {
+  return (
+    <Beat
+      id="prior-art"
+      kicker="built on, and alongside"
+      title={<>Built on git and {em("your file system.")}</>}
+      copy="git and the file system do the heavy lifting. Other tools cover parts of this too, and some do them better."
+    >
+      <div className="grid gap-8 lg:grid-cols-[1fr_2fr]">
+        <div>
+          <p className="mb-3 font-mono text-[0.75rem] text-muted">built on</p>
+          <div className="grid gap-3">
+            {BUILT_ON.map(([name, what, href]) => (
+              <a key={name} href={href} className="glass block px-5 py-3 no-underline">
+                <div className="font-mono text-[1rem] text-ink">
+                  <span className="text-bottle">✓</span> {name}
+                </div>
+                <div className="text-[0.85rem] text-muted">{what}</div>
+              </a>
+            ))}
+          </div>
+        </div>
+        <div>
+          <p className="mb-3 font-mono text-[0.75rem] text-muted">alongside</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {ALONGSIDE.map(([name, what, href]) => (
+              <a key={name} href={href} className="glass block px-5 py-3 no-underline">
+                <div className="font-mono text-[1rem] text-ink">{name}</div>
+                <div className="text-[0.85rem] leading-[1.45] text-ink-2">{what}</div>
+              </a>
+            ))}
+            <a
+              href="/docs/#prior-art"
+              className="flex items-center px-5 py-3 font-mono text-[0.85rem] text-bottle"
+            >
+              the full list, with what each does better →
+            </a>
+          </div>
+        </div>
+      </div>
+    </Beat>
+  );
+}
+
 function Outro() {
   return (
     <footer className="mx-auto max-w-[76rem] px-5 pt-24 pb-16 text-center sm:px-8">
@@ -321,6 +407,7 @@ const RAIL: [string, string][] = [
   ["internals", "under the hood"],
   ["surfaces", "three ways in"],
   ["features", "features"],
+  ["prior-art", "prior art"],
 ];
 
 /** A quiet rail of dots: where you are on the page. Labels show on hover. */
@@ -423,6 +510,7 @@ export function App() {
         </Beat>
         <Surfaces />
         <Features />
+        <PriorArt />
       </main>
       <Outro />
     </>
