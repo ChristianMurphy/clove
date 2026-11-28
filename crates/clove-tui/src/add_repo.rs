@@ -4,11 +4,14 @@
 
 use crate::app::{App, Effect};
 use crate::fmt::{self, pad, trunc, trunc_left, width};
+use crate::keys::{self, Binding, Hint, Key::Any, bind, hint};
+use crate::layout::{button, centered, inner_width, key_hit, modal_block, open_modal, put, row};
 use crate::model::*;
 use crate::theme::*;
-use crate::ui::{Hint, button, centered, key_hit, modal_block, open_modal, put, row};
+use crate::ui::Drawn;
 use clove_core::{InitPreview, RepoCandidate};
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Modifier;
@@ -41,12 +44,12 @@ pub struct Preview {
     pub cancel: bool,
 }
 
-pub fn looks_like_path(s: &str) -> bool {
+fn looks_like_path(s: &str) -> bool {
     s.starts_with('/') || s.starts_with('~') || s.starts_with('.')
 }
 
 /// `~` is home; a relative path is taken from `base` (where clove started).
-pub fn expand(s: &str, base: &Path) -> PathBuf {
+fn expand(s: &str, base: &Path) -> PathBuf {
     let home = clove_core::util::home();
     if s == "~" {
         return home;
@@ -99,7 +102,7 @@ impl App {
 
     /// Found repos matching what is typed: name prefix first, then name or
     /// path containing it; a path keeps those under it.
-    pub fn repo_matches<'a>(&self, v: &'a AddRepo) -> Vec<&'a RepoCandidate> {
+    fn repo_matches<'a>(&self, v: &'a AddRepo) -> Vec<&'a RepoCandidate> {
         let Some(found) = &v.found else {
             return vec![];
         };
@@ -129,7 +132,7 @@ impl App {
     }
 
     /// What Enter previews: the highlighted repo, or the typed path.
-    pub fn add_repo_target(&self, v: &AddRepo) -> Option<PathBuf> {
+    fn add_repo_target(&self, v: &AddRepo) -> Option<PathBuf> {
         let q = v.input.text.trim();
         if looks_like_path(q) && !v.browsing {
             return Some(expand(q, &self.start_dir));
@@ -191,22 +194,17 @@ impl App {
         if v.preview.is_some() {
             return self.add_repo_preview_key(v, k);
         }
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let n = self.repo_matches(&v).len();
         let before = v.input.text.clone();
-        match k.code {
-            KeyCode::Esc => return (None, vec![]),
-            KeyCode::Enter => return self.add_repo_choose(v),
-            KeyCode::Char(' ') if v.input.text.is_empty() => return self.add_repo_choose(v),
-            KeyCode::Up | KeyCode::Down if n > 0 => {
-                v.pick = if k.code == KeyCode::Up {
-                    (v.pick + n - 1) % n
-                } else {
-                    (v.pick + 1) % n
-                };
+        match keys::find(PICK, k) {
+            Some(PickKey::Close) => return (None, vec![]),
+            Some(PickKey::Preview) => return self.add_repo_choose(v),
+            Some(PickKey::Space) if v.input.text.is_empty() => return self.add_repo_choose(v),
+            Some(PickKey::Move(d)) if n > 0 => {
+                v.pick = (v.pick as isize + d).rem_euclid(n as isize) as usize;
                 v.browsing = true;
             }
-            KeyCode::Tab => {
+            Some(PickKey::Complete) => {
                 let t = v.input.text.clone();
                 if looks_like_path(&t) && !v.browsing {
                     if let Some(c) = complete(&t, &self.start_dir) {
@@ -217,18 +215,9 @@ impl App {
                     v.input.set(&s);
                 }
             }
-            KeyCode::Left => v.input.left(),
-            KeyCode::Right => v.input.right(),
-            KeyCode::Home => v.input.home(),
-            KeyCode::End => v.input.end(),
-            KeyCode::Backspace => v.input.backspace(),
-            KeyCode::Delete => v.input.delete(),
-            KeyCode::Char('a') if ctrl => v.input.home(),
-            KeyCode::Char('e') if ctrl => v.input.end(),
-            KeyCode::Char('u') if ctrl => v.input.set(""),
-            KeyCode::Char('w') if ctrl => v.input.delete_word(),
-            KeyCode::Char(c) if !ctrl => v.input.insert(c),
-            _ => {}
+            _ => {
+                v.input.edit(k);
+            }
         }
         if v.input.text != before {
             v.pick = 0;
@@ -260,31 +249,24 @@ impl App {
             return (Some(Modal::AddRepo(v)), vec![]);
         };
         let ready = matches!(p.result, Some(Ok(_)));
-        let confirm = match k.code {
-            KeyCode::Esc | KeyCode::Backspace => {
+        let confirm = match keys::find(PREVIEW, k) {
+            Some(PreviewKey::Back) => {
                 v.preview = None;
                 return (Some(Modal::AddRepo(v)), vec![]);
             }
-            KeyCode::Char('n') | KeyCode::Char('q') => return (None, vec![]),
-            KeyCode::Left
-            | KeyCode::Right
-            | KeyCode::Up
-            | KeyCode::Down
-            | KeyCode::Tab
-            | KeyCode::BackTab
-                if ready =>
-            {
+            Some(PreviewKey::Close) => return (None, vec![]),
+            Some(PreviewKey::Swap) if ready => {
                 p.cancel = !p.cancel;
                 false
             }
-            KeyCode::Enter | KeyCode::Char(' ') => {
+            Some(PreviewKey::Press) => {
                 if ready && p.cancel {
                     return (None, vec![]);
                 }
                 true
             }
-            KeyCode::Char('y') => true,
-            _ => false,
+            Some(PreviewKey::Yes) => true,
+            Some(PreviewKey::Swap) | None => false,
         };
         if !confirm {
             return (Some(Modal::AddRepo(v)), vec![]);
@@ -315,9 +297,9 @@ impl App {
             }
         };
         let mut fx = self.switch_repo(idx);
-        if fx.is_empty() && !self.loading {
+        if fx.is_empty() && !self.poll.loading {
             // Already the current index (first run): load it now.
-            self.loaded_ms = None;
+            self.poll.loaded_ms = None;
             fx.push(Effect::Load);
         }
         (fx, idx)
@@ -355,47 +337,92 @@ pub fn preview(tx: Sender<Msg>, path: PathBuf) {
 
 // ---- drawing -----------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickKey {
+    Close,
+    Preview,
+    /// Previews too, while nothing is typed; else types a space.
+    Space,
+    Move(isize),
+    Complete,
+}
+
+/// Other keys edit the path or filter.
+pub const PICK: &[Binding<PickKey>] = &[
+    bind(&[Any(Enter)], "⏎", "preview", PickKey::Preview),
+    bind(&[Any(Char(' '))], "space", "preview", PickKey::Space),
+    bind(&[Any(Down)], "↑↓", "pick", PickKey::Move(1)),
+    bind(&[Any(Up)], "↑", "pick", PickKey::Move(-1)),
+    bind(&[Any(Tab)], "tab", "complete", PickKey::Complete),
+    bind(&[Any(Esc)], "esc", "close", PickKey::Close),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewKey {
+    /// To the list.
+    Back,
+    Close,
+    Swap,
+    Press,
+    Yes,
+}
+
+pub const PREVIEW: &[Binding<PreviewKey>] = &[
+    bind(&[Any(Enter), Any(Char(' '))], "⏎", "init", PreviewKey::Press),
+    bind(
+        &[Any(Right), Any(Left), Any(Up), Any(Down), Any(Tab), Any(BackTab)],
+        "←→",
+        "move",
+        PreviewKey::Swap,
+    ),
+    bind(&[Any(Esc), Any(Backspace)], "esc", "back", PreviewKey::Back),
+    bind(
+        &[Any(Char('n')), Any(Char('q'))],
+        "n",
+        "cancel",
+        PreviewKey::Close,
+    ),
+    bind(&[Any(Char('y'))], "y", "init", PreviewKey::Yes),
+];
+
 pub fn hints(v: &AddRepo) -> Vec<Hint> {
-    use KeyCode::*;
     match &v.preview {
-        None => vec![
-            ("⏎", "preview", Enter),
-            ("↑↓", "pick", Down),
-            ("tab", "complete", Tab),
-            ("esc", "close", Esc),
-        ],
+        None => [
+            PickKey::Preview,
+            PickKey::Move(1),
+            PickKey::Complete,
+            PickKey::Close,
+        ]
+        .map(|a| hint(PICK, a))
+        .to_vec(),
         Some(p) => match &p.result {
             Some(Ok(pr)) => vec![
-                (
-                    "⏎",
-                    match (p.cancel, pr.initialized) {
-                        (true, _) => "cancel",
-                        (false, true) => "open",
-                        (false, false) => "init",
-                    },
-                    Enter,
-                ),
-                ("←→", "move", Right),
-                ("esc", "back", Esc),
+                hint(PREVIEW, PreviewKey::Press).label(match (p.cancel, pr.initialized) {
+                    (true, _) => "cancel",
+                    (false, true) => "open",
+                    (false, false) => "init",
+                }),
+                hint(PREVIEW, PreviewKey::Swap),
+                hint(PREVIEW, PreviewKey::Back),
             ],
-            _ => vec![("esc", "back", Esc)],
+            _ => vec![hint(PREVIEW, PreviewKey::Back)],
         },
     }
 }
 
 const W: u16 = 78;
 
-pub fn draw(f: &mut Frame, app: &mut App, area: Rect, v: &AddRepo) {
+pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &AddRepo) {
     match &v.preview {
-        None => draw_pick(f, app, area, v),
-        Some(p) => draw_preview(f, app, area, p),
+        None => draw_pick(f, app, out, area, v),
+        Some(p) => draw_preview(f, app, out, area, p),
     }
 }
 
-fn draw_pick(f: &mut Frame, app: &mut App, area: Rect, v: &AddRepo) {
+fn draw_pick(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &AddRepo) {
     let h = area.height.saturating_sub(2).min(24);
     let rect = centered(area, W, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let t = if v.first_run {
         "welcome to clove · add a repo"
     } else {
@@ -439,7 +466,7 @@ fn draw_pick(f: &mut Frame, app: &mut App, area: Rect, v: &AddRepo) {
     f.set_cursor_position(Position::new(fr.x + lw + width(&before).min(tw) as u16, fr.y));
     y += 2;
 
-    let matches: Vec<RepoCandidate> = app.repo_matches(v).into_iter().cloned().collect();
+    let matches = app.repo_matches(v);
     let path_mode = looks_like_path(v.input.text.trim()) && !v.browsing;
     let head = match &v.found {
         None => Line::from(Span::styled(
@@ -506,7 +533,7 @@ fn draw_pick(f: &mut Frame, app: &mut App, area: Rect, v: &AddRepo) {
         if on {
             f.buffer_mut().set_style(rr, selected());
         }
-        app.hits.push((rr, Hit::Candidate(i)));
+        out.hits.push((rr, Hit::Candidate(i)));
     }
 
     let what = match app.add_repo_target(v) {
@@ -651,8 +678,8 @@ fn preview_lines<'a>(pr: &InitPreview, iw: usize, max_steps: usize) -> Vec<Line<
     lines
 }
 
-fn draw_preview(f: &mut Frame, app: &mut App, area: Rect, p: &Preview) {
-    let iw = (W - 6) as usize;
+fn draw_preview(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, p: &Preview) {
+    let iw = inner_width(W);
     let max_h = area.height.saturating_sub(2);
     // Fixed rows besides steps: header, blank, ~8 fields, footer and buttons.
     let max_steps = (max_h as usize).saturating_sub(20).max(2);
@@ -687,7 +714,7 @@ fn draw_preview(f: &mut Frame, app: &mut App, area: Rect, p: &Preview) {
     }
     let h = (lines.len() as u16 + 2 + 4).min(max_h);
     let rect = centered(area, W, h);
-    open_modal(f, &mut app.hits, area, rect);
+    open_modal(f, &mut out.hits, area, rect);
     let block = modal_block(vec![
         Span::styled("add ", title()),
         Span::styled(title_name, bold()),
@@ -723,7 +750,7 @@ fn draw_preview(f: &mut Frame, app: &mut App, area: Rect, p: &Preview) {
         let bw = width(&b.content) as u16;
         let r = Rect::new(x, by, bw, 1).intersection(inner);
         put(f, r, Line::from(b));
-        app.hits.push((r, hit));
+        out.hits.push((r, hit));
         x += bw + 2;
     }
 }

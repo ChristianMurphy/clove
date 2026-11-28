@@ -2,13 +2,18 @@
 //! app) beside a unified or split diff. Only the rows on screen are drawn,
 //! and syntax highlighting fills in from a background thread.
 
+use crate::app::{App, Effect};
 use crate::fmt::width;
-use crate::model::{Hit, Msg};
+use crate::keys::{Binding, Hint, Key::Any, Key::Ctrl, bind, find, hint};
+use crate::model::{Hit, Modal, Msg, ToastKind};
+use crate::panes;
 use crate::theme::{self, AMBER, BOTTLE, LINE, MUTED, RED, SAGE, bold, fg, muted};
+use crate::ui::Drawn;
 use clove_core::diff::{CloneDiff, Package};
 use clove_core::patch::{self, Change, FilePatch, Fold, LineKind};
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::KeyCode::*;
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -16,7 +21,11 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock, mpsc};
+
+/// A read and parsed diff with its highlighter, or why it failed.
+pub type DiffResult = Result<(Arc<DiffData>, Arc<Highlights>), String>;
 
 /// View choices that outlive one opening of the view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -448,7 +457,7 @@ impl DiffView {
     }
 
     /// Marks where to come back to before a reload.
-    pub fn reloading(&mut self) {
+    fn reloading(&mut self) {
         self.pending_file = self
             .top_file()
             .and_then(|f| self.data().map(|d| d.files[f].path.clone()));
@@ -558,6 +567,19 @@ impl DiffView {
         }
     }
 
+    /// Keeps the current list entry in view of the list's `h` rows.
+    fn follow_list(&mut self, h: usize, prefs: DiffPrefs) {
+        let entries = self.entries(prefs);
+        if let Some(c) = self.current(&entries) {
+            if c < self.list_top {
+                self.list_top = c;
+            } else if c >= self.list_top + h {
+                self.list_top = c + 1 - h;
+            }
+        }
+        self.list_top = self.list_top.min(entries.len().saturating_sub(h));
+    }
+
     /// The file at the top of the diff pane. A gap between files belongs to
     /// the file below it.
     fn top_file(&self) -> Option<usize> {
@@ -641,51 +663,44 @@ impl DiffView {
     /// Handles a key; Some(path) asks to open that file in the editor, and
     /// `close` asks to leave the view, `reload` to load again.
     pub fn key(&mut self, k: KeyEvent, prefs: &mut DiffPrefs) -> KeyResult {
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let page = self.page.max(2) as isize;
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('q') => return KeyResult::Close,
-            KeyCode::Char('r') => return KeyResult::Reload,
-            KeyCode::Char('s') => prefs.split = !prefs.split,
-            KeyCode::Char('w') => {
+        let Some(action) = find(KEYS, k) else {
+            return KeyResult::None;
+        };
+        match action {
+            DiffKey::Close => return KeyResult::Close,
+            DiffKey::Reload => return KeyResult::Reload,
+            DiffKey::Split => prefs.split = !prefs.split,
+            DiffKey::Wrap => {
                 prefs.wrap = !prefs.wrap;
                 self.hscroll = 0;
             }
-            KeyCode::Char('o') => prefs.by_changes = !prefs.by_changes,
-            KeyCode::Char('g') => {
+            DiffKey::Order => prefs.by_changes = !prefs.by_changes,
+            DiffKey::Group => {
                 prefs.grouped = !prefs.grouped;
                 self.cursor = None;
             }
-            KeyCode::Char('f') => prefs.tree = !prefs.tree,
-            KeyCode::Down | KeyCode::Char('j') | KeyCode::Up | KeyCode::Char('k') => {
+            DiffKey::Tree => prefs.tree = !prefs.tree,
+            DiffKey::File(d) => {
                 let entries = self.entries(*prefs);
                 if entries.is_empty() {
                     return KeyResult::None;
                 }
-                let d = if matches!(k.code, KeyCode::Down | KeyCode::Char('j')) {
-                    1
-                } else {
-                    -1
-                };
                 let next = match self.current(&entries) {
                     Some(i) => (i as isize + d).clamp(0, entries.len() as isize - 1) as usize,
                     None => 0,
                 };
                 self.select(entries[next].clone());
             }
-            KeyCode::Char('d') if ctrl => self.scroll(page / 2),
-            KeyCode::Char('u') if ctrl => self.scroll(-page / 2),
-            KeyCode::PageDown | KeyCode::Char(' ') => self.scroll(page - 2),
-            KeyCode::PageUp | KeyCode::Char('b') => self.scroll(-(page - 2)),
-            KeyCode::Char('J') => self.scroll(1),
-            KeyCode::Char('K') => self.scroll(-1),
-            KeyCode::Home => self.scroll(isize::MIN / 2),
-            KeyCode::End | KeyCode::Char('G') => self.scroll(isize::MAX / 2),
-            KeyCode::Left | KeyCode::Char('h') if !prefs.wrap => {
-                self.hscroll = self.hscroll.saturating_sub(8)
-            }
-            KeyCode::Right | KeyCode::Char('l') if !prefs.wrap => self.hscroll += 8,
-            KeyCode::Enter | KeyCode::Char('z') => {
+            DiffKey::HalfPage(d) => self.scroll(d * (page / 2)),
+            DiffKey::Page(d) => self.scroll(d * (page - 2)),
+            DiffKey::Line(d) => self.scroll(d),
+            DiffKey::Top => self.scroll(isize::MIN / 2),
+            DiffKey::Bottom => self.scroll(isize::MAX / 2),
+            DiffKey::Side(_) if prefs.wrap => {}
+            DiffKey::Side(d) if d < 0 => self.hscroll = self.hscroll.saturating_sub(8),
+            DiffKey::Side(_) => self.hscroll += 8,
+            DiffKey::Open => {
                 let entries = self.entries(*prefs);
                 match self.current(&entries).map(|i| entries[i].clone()) {
                     Some(Entry::Group(g)) if k.code == KeyCode::Enter => {
@@ -711,14 +726,14 @@ impl DiffView {
                     }
                 }
             }
-            KeyCode::Char('e') => {
+            DiffKey::Edit => {
                 if let (Some(f), Some(d)) = (self.focus_file(*prefs), self.data())
                     && d.files[f].change != Change::Deleted
                 {
                     return KeyResult::Edit(d.files[f].path.clone());
                 }
             }
-            _ => {}
+            DiffKey::Resize(_) => {}
         }
         KeyResult::None
     }
@@ -731,7 +746,7 @@ impl DiffView {
         }
     }
 
-    pub fn click_entry(&mut self, i: usize, prefs: DiffPrefs) {
+    fn click_entry(&mut self, i: usize, prefs: DiffPrefs) {
         let entries = self.entries(prefs);
         if let Some(e) = entries.get(i).cloned() {
             if let Entry::Group(g) = &e
@@ -817,16 +832,71 @@ fn gutter_width(d: &DiffData, split: bool) -> usize {
 
 // ---- drawing -------------------------------------------------------------
 
-pub fn draw(f: &mut Frame, app: &mut crate::app::App, area: Rect, v: &mut DiffView) {
+/// Where the diff view's panels go: the file list (tree mode) and the diff.
+pub struct DiffLayout {
+    list: Option<Rect>,
+    diff: Rect,
+}
+
+/// Lays out the open diff view and settles what depends on it: the rows for
+/// the diff's width, the page size, the list scrolled to its current entry.
+/// None while there is no diff to show.
+pub fn layout(app: &mut App, area: Rect) -> Option<DiffLayout> {
+    let prefs = app.diff_prefs;
+    let Some(Modal::Diff(v)) = &mut app.modal else {
+        return None;
+    };
+    let d = v.data().cloned()?;
+    if d.files.is_empty() {
+        return None;
+    }
+    let main = main_rect(area);
+    // file list | diff, a split like the main screen's.
+    let (list, diff) = if prefs.tree && main.width >= 70 {
+        let rects = app.panes.diff.layout(main);
+        (Some(rects[0]), rects[1])
+    } else {
+        (None, main)
+    };
+    v.page = diff.height.saturating_sub(2) as usize;
+    v.ensure_rows(diff.width.saturating_sub(2), prefs);
+    let max_top = v.rows.len().saturating_sub(v.page / 2);
+    v.top = v.top.min(max_top);
+    if let Some(r) = list {
+        v.follow_list(r.height.saturating_sub(2) as usize, prefs);
+    }
+    Some(DiffLayout { list, diff })
+}
+
+/// Below the header card, above the footer.
+fn main_rect(area: Rect) -> Rect {
+    let body = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
+    let head = 4.min(body.height);
+    Rect::new(
+        body.x,
+        body.y + head,
+        body.width,
+        body.height.saturating_sub(head),
+    )
+}
+
+pub fn draw(
+    f: &mut Frame,
+    app: &crate::app::App,
+    out: &mut Drawn,
+    area: Rect,
+    v: &DiffView,
+    laid: Option<&DiffLayout>,
+) {
     let prefs = app.diff_prefs;
     let body = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
     f.render_widget(ratatui::widgets::Clear, body);
-    app.hits.push((body, Hit::Inert));
+    out.hits.push((body, Hit::Inert));
     let data = v.data().cloned();
 
     // The header card, like the main screen's: what is compared, and how.
     let head_rect = Rect::new(body.x, body.y, body.width, 4.min(body.height));
-    let block = crate::ui::panel(vec![Span::styled("changes", theme::title())], false);
+    let block = crate::layout::panel(vec![Span::styled("changes", theme::title())], false);
     let head = block.inner(head_rect);
     f.render_widget(block, head_rect);
     let mut l1 = vec![Span::raw(" "), Span::styled(v.name.clone(), bold())];
@@ -874,20 +944,15 @@ pub fn draw(f: &mut Frame, app: &mut crate::app::App, area: Rect, v: &mut DiffVi
             right_align(&mut l2, right, head.width as usize);
         }
     }
-    crate::ui::put(f, crate::ui::row(head, 0), Line::from(l1));
-    crate::ui::put(f, crate::ui::row(head, 1), Line::from(l2));
-    let main = Rect::new(
-        body.x,
-        body.y + head_rect.height,
-        body.width,
-        body.height.saturating_sub(head_rect.height),
-    );
+    crate::layout::put(f, crate::layout::row(head, 0), Line::from(l1));
+    crate::layout::put(f, crate::layout::row(head, 1), Line::from(l2));
+    let main = main_rect(area);
 
     let message = |f: &mut Frame, text: Line<'static>| {
-        let block = crate::ui::panel(vec![Span::styled("files", theme::title())], true);
+        let block = crate::layout::panel(vec![Span::styled("files", theme::title())], true);
         let inner = block.inner(main);
         f.render_widget(block, main);
-        crate::ui::put(f, crate::ui::row(inner, 1), text);
+        crate::layout::put(f, crate::layout::row(inner, 1), text);
     };
     let d = match (&v.load, data) {
         (Load::Loading, _) => {
@@ -914,23 +979,13 @@ pub fn draw(f: &mut Frame, app: &mut crate::app::App, area: Rect, v: &mut DiffVi
         return;
     }
 
-    // file list | diff, a split like the main screen's: drag the border
-    // between them, or { } to move it, = to reset.
-    let tree = prefs.tree && main.width >= 70;
-    let (list_rect, diff_rect) = if tree {
-        let rects = app.panes.diff.layout(main);
-        (Some(rects[0]), rects[1])
-    } else {
-        (None, main)
-    };
-    // Rows are built for the inner width before the title needs the top file.
+    let Some(laid) = laid else { return };
+    // Drag the border between the list and the diff, or { } to move it, = to reset.
+    let (list_rect, diff_rect) = (laid.list, laid.diff);
+    let tree = list_rect.is_some();
     let inner_w = diff_rect.width.saturating_sub(2);
-    v.page = diff_rect.height.saturating_sub(2) as usize;
-    v.ensure_rows(inner_w, prefs);
-    let max_top = v.rows.len().saturating_sub(v.page / 2);
-    v.top = v.top.min(max_top);
     if let Some(r) = list_rect {
-        draw_list(f, app, r, v, &d, prefs);
+        draw_list(f, out, r, v, &d, prefs);
     }
     // The diff panel is titled with the file at its top.
     let mut title = vec![];
@@ -942,14 +997,14 @@ pub fn draw(f: &mut Frame, app: &mut crate::app::App, area: Rect, v: &mut DiffVi
         title.push(Span::styled(format!(" +{}", file.added), fg(SAGE)));
         title.push(Span::styled(format!(" −{}", file.removed), fg(RED)));
     }
-    let block = crate::ui::panel(title, !tree);
+    let block = crate::layout::panel(title, !tree);
     let inner = block.inner(diff_rect);
     f.render_widget(block, diff_rect);
     // Hits are found newest first: whole-panel scroll areas go in before
     // the rows and the divider drawn over them.
-    app.hits.push((diff_rect, Hit::ScrollDiff));
+    out.hits.push((diff_rect, Hit::ScrollDiff));
     draw_rows(f, inner, v, &d, prefs);
-    crate::ui::scrollbar(
+    crate::layout::scrollbar(
         f,
         Rect::new(diff_rect.right() - 1, inner.y, 1, inner.height),
         v.top,
@@ -957,7 +1012,7 @@ pub fn draw(f: &mut Frame, app: &mut crate::app::App, area: Rect, v: &mut DiffVi
         v.rows.len(),
     );
     if tree {
-        app.hits.extend(
+        out.hits.extend(
             app.panes
                 .diff
                 .dividers()
@@ -974,14 +1029,7 @@ fn right_align(left: &mut Vec<Span<'static>>, right: Vec<Span<'static>>, w: usiz
     left.extend(right);
 }
 
-fn draw_list(
-    f: &mut Frame,
-    app: &mut crate::app::App,
-    area: Rect,
-    v: &mut DiffView,
-    d: &DiffData,
-    prefs: DiffPrefs,
-) {
+fn draw_list(f: &mut Frame, out: &mut Drawn, area: Rect, v: &DiffView, d: &DiffData, prefs: DiffPrefs) {
     let entries = v.entries(prefs);
     let cur = v.current(&entries);
     let groups_n = entries.iter().filter(|e| matches!(e, Entry::Group(_))).count();
@@ -996,21 +1044,12 @@ fn draw_list(
             Span::styled(format!(" {}", d.files.len()), muted()),
         ]
     };
-    let block = crate::ui::panel(title, true);
+    let block = crate::layout::panel(title, true);
     let outer = area;
     let area = block.inner(outer);
     f.render_widget(block, outer);
-    app.hits.push((outer, Hit::ScrollDiffList));
+    out.hits.push((outer, Hit::ScrollDiffList));
     let h = area.height as usize;
-    // Keep the current entry in view.
-    if let Some(c) = cur {
-        if c < v.list_top {
-            v.list_top = c;
-        } else if c >= v.list_top + h {
-            v.list_top = c + 1 - h;
-        }
-    }
-    v.list_top = v.list_top.min(entries.len().saturating_sub(h));
     // One column of padding on each side, like the clone list.
     let w = area.width.saturating_sub(2) as usize;
     let mut groups: std::collections::HashMap<&str, (usize, u32, u32)> = Default::default();
@@ -1100,10 +1139,10 @@ fn draw_list(
                     .collect::<Vec<_>>(),
             );
         }
-        crate::ui::put(f, r, line);
-        app.hits.push((r, Hit::DiffEntry(i)));
+        crate::layout::put(f, r, line);
+        out.hits.push((r, Hit::DiffEntry(i)));
     }
-    crate::ui::scrollbar(
+    crate::layout::scrollbar(
         f,
         Rect::new(outer.right() - 1, area.y, 1, area.height),
         v.list_top,
@@ -1153,7 +1192,7 @@ fn clip_left(s: &str, w: usize) -> String {
     out.iter().rev().collect()
 }
 
-fn draw_rows(f: &mut Frame, area: Rect, v: &mut DiffView, d: &DiffData, prefs: DiffPrefs) {
+fn draw_rows(f: &mut Frame, area: Rect, v: &DiffView, d: &DiffData, prefs: DiffPrefs) {
     let Load::Ready(_, hl) = &v.load else { return };
     let hl = hl.clone();
     let tints = theme::tints();
@@ -1255,7 +1294,7 @@ fn draw_rows(f: &mut Frame, area: Rect, v: &mut DiffView, d: &DiffData, prefs: D
                 Line::from(spans)
             }
         };
-        crate::ui::put(f, r, line);
+        crate::layout::put(f, r, line);
     }
 }
 
@@ -1511,6 +1550,193 @@ fn text_spans(
         }
     }
     out
+}
+
+/// Reads a clone's changes, parses them, and starts highlighting.
+pub fn load_diff(tx: Sender<Msg>, root: PathBuf, name: String) {
+    std::thread::spawn(move || {
+        let result = clove_core::Clove::open(&root)
+            .and_then(|c| c.diff(&name))
+            .map(|d| {
+                let data = std::sync::Arc::new(crate::diffview::DiffData::new(d));
+                let hl = crate::diffview::highlight(data.clone(), tx.clone());
+                (data, hl)
+            })
+            .map_err(|e| format!("{e:#}"));
+        let _ = tx.send(Msg::Diff { root, name, result });
+    });
+}
+
+impl App {
+    /// `v`: the selected clone's changes against its base.
+    pub(crate) fn open_diff(&mut self) -> Vec<Effect> {
+        let Some(root) = self.root() else { return vec![] };
+        let Some(c) = self.selected_clone().cloned() else {
+            self.toast(ToastKind::Info, "select a clone to see its changes");
+            return vec![];
+        };
+        if !c.mounted {
+            self.toast(ToastKind::Info, format!("{} is unmounted: m mounts it", c.name));
+            return vec![];
+        }
+        self.modal = Some(Modal::Diff(Box::new(crate::diffview::DiffView::new(
+            root.clone(),
+            c.name.clone(),
+            c.branch.clone(),
+        ))));
+        vec![Effect::LoadDiff { root, name: c.name }]
+    }
+
+    pub(crate) fn diff_key(
+        &mut self,
+        mut v: Box<crate::diffview::DiffView>,
+        k: KeyEvent,
+    ) -> (Option<Modal>, Vec<Effect>) {
+        use crate::diffview::KeyResult;
+        if let Some(DiffKey::Resize(delta)) = find(KEYS, k) {
+            let split = &mut self.panes.diff;
+            let changed = if delta == 0 {
+                split.reset_all();
+                true
+            } else {
+                split.move_divider(panes::DIFF_FILES, delta)
+            };
+            let effects = if changed { vec![Effect::SaveLayout] } else { vec![] };
+            return (Some(Modal::Diff(v)), effects);
+        }
+        let mut prefs = self.diff_prefs;
+        let r = v.key(k, &mut prefs);
+        self.diff_prefs = prefs;
+        match r {
+            KeyResult::Close => {
+                v.stop();
+                (None, vec![])
+            }
+            KeyResult::Reload => {
+                v.reloading();
+                let e = Effect::LoadDiff {
+                    root: v.root.clone(),
+                    name: v.name.clone(),
+                };
+                (Some(Modal::Diff(v)), vec![e])
+            }
+            KeyResult::Edit(path) => {
+                let clone = self
+                    .current()
+                    .and_then(|d| d.clones.iter().find(|c| c.name == v.name))
+                    .map(|c| c.path.join(&path));
+                (
+                    Some(Modal::Diff(v)),
+                    clone.map(Effect::OpenEditor).into_iter().collect(),
+                )
+            }
+            KeyResult::None => (Some(Modal::Diff(v)), vec![]),
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn on_diff(&mut self, root: PathBuf, name: String, result: DiffResult) {
+        match &mut self.modal {
+            Some(Modal::Diff(v)) if v.root == root && v.name == name => v.set(match result {
+                Ok((data, hl)) => Load::Ready(data, hl),
+                Err(e) => Load::Failed(e),
+            }),
+            // Closed meanwhile: stop highlighting what nobody will see.
+            _ => {
+                if let Ok((_, hl)) = result {
+                    hl.stop();
+                }
+            }
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn diff_entry_click(&mut self, i: usize) {
+        let prefs = self.diff_prefs;
+        if let Some(Modal::Diff(v)) = &mut self.modal {
+            v.click_entry(i, prefs);
+        }
+    }
+
+    pub(crate) fn diff_wheel(&mut self, over_list: bool, d: isize) {
+        if let Some(Modal::Diff(v)) = &mut self.modal {
+            v.wheel(over_list, d);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiffKey {
+    Close,
+    Reload,
+    Split,
+    Wrap,
+    Order,
+    Group,
+    Tree,
+    /// The next (1) or previous (-1) entry of the file list.
+    File(isize),
+    HalfPage(isize),
+    Page(isize),
+    Line(isize),
+    Top,
+    Bottom,
+    /// Scrolls sideways, unwrapped.
+    Side(isize),
+    /// Unfolds the file (Enter also opens a package).
+    Open,
+    Edit,
+    /// Moves the border between the file list and the diff; 0 resets it.
+    Resize(i32),
+}
+
+pub const KEYS: &[Binding<DiffKey>] = &[
+    bind(&[Any(Down), Any(Char('j'))], "↑↓", "file", DiffKey::File(1)),
+    bind(&[Any(Up), Any(Char('k'))], "↑", "file", DiffKey::File(-1)),
+    bind(
+        &[Any(Char(' ')), Any(PageDown)],
+        "space",
+        "page",
+        DiffKey::Page(1),
+    ),
+    bind(&[Any(PageUp), Any(Char('b'))], "pgup", "page", DiffKey::Page(-1)),
+    bind(&[Ctrl(Char('d'))], "ctrl-d", "half page", DiffKey::HalfPage(1)),
+    bind(&[Ctrl(Char('u'))], "ctrl-u", "half page", DiffKey::HalfPage(-1)),
+    bind(&[Any(Char('J'))], "J", "line", DiffKey::Line(1)),
+    bind(&[Any(Char('K'))], "K", "line", DiffKey::Line(-1)),
+    bind(&[Any(Home)], "home", "top", DiffKey::Top),
+    bind(&[Any(End), Any(Char('G'))], "end", "bottom", DiffKey::Bottom),
+    bind(&[Any(Left), Any(Char('h'))], "←", "left", DiffKey::Side(-1)),
+    bind(&[Any(Right), Any(Char('l'))], "→", "right", DiffKey::Side(1)),
+    bind(&[Any(Enter), Any(Char('z'))], "⏎", "open", DiffKey::Open),
+    bind(&[Any(Char('s'))], "s", "split", DiffKey::Split),
+    bind(&[Any(Char('w'))], "w", "wrap", DiffKey::Wrap),
+    bind(&[Any(Char('o'))], "o", "by size", DiffKey::Order),
+    bind(&[Any(Char('g'))], "g", "packages", DiffKey::Group),
+    bind(&[Any(Char('f'))], "f", "tree", DiffKey::Tree),
+    bind(&[Any(Char('e'))], "e", "edit", DiffKey::Edit),
+    bind(&[Any(Char('r'))], "r", "reload", DiffKey::Reload),
+    bind(&[Any(Char('{'))], "{", "narrower", DiffKey::Resize(-2)),
+    bind(&[Any(Char('}'))], "}", "wider", DiffKey::Resize(2)),
+    bind(&[Any(Char('='))], "=", "reset", DiffKey::Resize(0)),
+    bind(&[Any(Esc), Any(Char('q'))], "esc", "back", DiffKey::Close),
+];
+
+pub fn hints(p: DiffPrefs) -> Vec<Hint> {
+    let h = |a| hint(KEYS, a);
+    vec![
+        h(DiffKey::File(1)),
+        h(DiffKey::Page(1)),
+        h(DiffKey::Open),
+        h(DiffKey::Split).label(if p.split { "unified" } else { "split" }),
+        h(DiffKey::Wrap).label(if p.wrap { "no wrap" } else { "wrap" }),
+        h(DiffKey::Order).label(if p.by_changes { "by path" } else { "by size" }),
+        h(DiffKey::Group).label(if p.grouped { "ungroup" } else { "packages" }),
+        h(DiffKey::Edit),
+        h(DiffKey::Close),
+    ]
 }
 
 #[cfg(test)]

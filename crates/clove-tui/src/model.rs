@@ -1,13 +1,28 @@
-//! Plain data the UI renders: repos, jobs, forms, toasts. No I/O here.
+//! Plain data the UI renders: repos, tasks and jobs, toasts, which modal is
+//! open (each modal's state lives in its module). No I/O here.
 
 use clove_core::doctor::Check;
 use clove_core::settings::Layer;
 use clove_core::{
     CloneInfo, Config, GoldenMeta, MergeCheck, NewOptions, RemoveOptions, RepoStatus, RepoSummary,
 };
-use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+use crate::modals::adopt::AdoptForm;
+use crate::modals::doctor::DoctorView;
+use crate::modals::fork::ForkForm;
+use crate::modals::gc::GcView;
+use crate::modals::log::RemovalsView;
+use crate::modals::new::NewForm;
+use crate::modals::procs::ProcsView;
+use crate::modals::remove::{RemoveForm, RemoveItem};
+use crate::modals::rename::{RenameForm, RenameItem};
+use crate::modals::resolve::ResolveOffer;
+use crate::modals::rewind::RewindView;
+use crate::modals::sessions::SessionsView;
+use crate::modals::settings::{SettingsAction, SettingsView};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RepoTab {
@@ -240,13 +255,7 @@ pub enum Msg {
     Diff {
         root: PathBuf,
         name: String,
-        result: Result<
-            (
-                std::sync::Arc<crate::diffview::DiffData>,
-                std::sync::Arc<crate::diffview::Highlights>,
-            ),
-            String,
-        >,
+        result: crate::diffview::DiffResult,
     },
     /// Another file of an open diff got its syntax colours.
     DiffHighlighted,
@@ -383,6 +392,16 @@ pub struct Job {
     pub path: Option<PathBuf>,
     pub scroll: Smooth,
     pub follow: bool,
+}
+
+impl Task {
+    /// Works on the machine, not on a repo: runs with no repo, and reloads none.
+    pub fn global(&self) -> bool {
+        matches!(
+            self,
+            Task::Doctor | Task::Service { .. } | Task::Agents { .. } | Task::ShellInstall | Task::Upgrade
+        )
+    }
 }
 
 impl Job {
@@ -612,6 +631,42 @@ impl Input {
     pub fn set(&mut self, s: &str) {
         *self = Self::new(s);
     }
+    /// Line editing: cursor moves, deletions, ctrl-a/e/u/w and typing. None
+    /// for keys it leaves alone; Some(true) for those that edit the text.
+    pub fn edit(&mut self, k: KeyEvent) -> Option<bool> {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let (moved, edited) = (Some(false), Some(true));
+        match k.code {
+            KeyCode::Left => self.left(),
+            KeyCode::Right => self.right(),
+            KeyCode::Home => self.home(),
+            KeyCode::End => self.end(),
+            KeyCode::Char('a') if ctrl => self.home(),
+            KeyCode::Char('e') if ctrl => self.end(),
+            KeyCode::Backspace => {
+                self.backspace();
+                return edited;
+            }
+            KeyCode::Delete => {
+                self.delete();
+                return edited;
+            }
+            KeyCode::Char('u') if ctrl => {
+                self.set("");
+                return edited;
+            }
+            KeyCode::Char('w') if ctrl => {
+                self.delete_word();
+                return edited;
+            }
+            KeyCode::Char(c) if !ctrl => {
+                self.insert(c);
+                return edited;
+            }
+            _ => return None,
+        }
+        moved
+    }
     /// Deletes the word before the cursor (ctrl-w).
     pub fn delete_word(&mut self) {
         let chars: Vec<char> = self.text.chars().collect();
@@ -631,29 +686,6 @@ impl Input {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct NewForm {
-    pub branch: Input,
-    pub base: Input,
-    /// 0 = branch, 1 = base.
-    pub focus: usize,
-    /// Highlighted suggestion, once the user moves into the list.
-    pub pick: Option<usize>,
-}
-
-impl NewForm {
-    pub fn field(&self) -> &Input {
-        if self.focus == 0 { &self.branch } else { &self.base }
-    }
-    pub fn field_mut(&mut self) -> &mut Input {
-        if self.focus == 0 {
-            &mut self.branch
-        } else {
-            &mut self.base
-        }
-    }
-}
-
 /// A row marked for removal in the list (space).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mark {
@@ -661,270 +693,8 @@ pub enum Mark {
     Worktree(PathBuf),
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct RemoveForm {
-    pub name: String,
-    pub branch: Option<String>,
-    pub path: PathBuf,
-    pub mounted: bool,
-    pub dirty: Option<bool>,
-    pub ahead: Option<u32>,
-    pub base: String,
-    pub delete_branch: bool,
-    pub force: bool,
-    /// Index into [`RemoveForm::items`].
-    pub focus: usize,
-    /// The shell that started the TUI is inside this clone.
-    pub inside: bool,
-    /// A plain git worktree, not a clone: no force, `git worktree remove`.
-    pub worktree: bool,
-    /// Why a plain worktree can't go (locked, dirty, ...), if it can't.
-    pub blocker: Option<String>,
-    /// A plain worktree blocked only by things the user may override: a lock
-    /// (`unlock`) and uncommitted changes (`force`).
-    pub forceable: bool,
-    /// A plain worktree's `git worktree lock`, and its reason.
-    pub locked: bool,
-    pub lock_reason: Option<String>,
-    /// Lift that lock to remove it.
-    pub unlock: bool,
-    /// Its `git status --short` lines (at most a dozen) and how many there are.
-    pub changes: Vec<String>,
-    pub changes_total: usize,
-    /// Marked rows removed together, one form each; empty for a single one.
-    /// The toggles here then apply to all of them.
-    pub batch: Vec<RemoveForm>,
-    /// Its forks at any depth, deepest first (a single clone only).
-    pub forks: Vec<String>,
-    /// Remove those forks first; off, they stay as clones of their own.
-    pub remove_forks: bool,
-}
-
-/// The focusable rows of the remove dialog, top to bottom.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RemoveItem {
-    Forks,
-    DeleteBranch,
-    Unlock,
-    Force,
-    Remove,
-    Cancel,
-}
-
-impl RemoveForm {
-    /// The remove button can't act: a plain worktree with a blocker that
-    /// force doesn't lift (or force not ticked).
-    pub fn blocked(&self) -> bool {
-        // Several: each one that can't go fails on its own.
-        if !self.batch.is_empty() {
-            return false;
-        }
-        let overridden =
-            self.forceable && (!self.locked || self.unlock) && (self.dirty != Some(true) || self.force);
-        self.worktree && self.blocker.is_some() && !overridden
-    }
-
-    pub fn items(&self) -> Vec<RemoveItem> {
-        let mut v = vec![];
-        if !self.batch.is_empty() {
-            let b = &self.batch;
-            if b.iter().any(|f| f.branch.is_some()) {
-                v.push(RemoveItem::DeleteBranch);
-            }
-            if b.iter().any(|f| f.worktree && f.forceable && f.locked) {
-                v.push(RemoveItem::Unlock);
-            }
-            if b.iter()
-                .any(|f| !f.worktree || (f.forceable && f.dirty == Some(true)))
-            {
-                v.push(RemoveItem::Force);
-            }
-            v.extend([RemoveItem::Remove, RemoveItem::Cancel]);
-            return v;
-        }
-        if !self.forks.is_empty() {
-            v.push(RemoveItem::Forks);
-        }
-        if self.branch.is_some() {
-            v.push(RemoveItem::DeleteBranch);
-        }
-        if self.worktree && self.forceable && self.locked {
-            v.push(RemoveItem::Unlock);
-        }
-        if !self.worktree || (self.forceable && self.dirty == Some(true)) {
-            v.push(RemoveItem::Force);
-        }
-        v.extend([RemoveItem::Remove, RemoveItem::Cancel]);
-        v
-    }
-
-    pub fn focused(&self) -> RemoveItem {
-        let items = self.items();
-        items[self.focus.min(items.len() - 1)]
-    }
-
-    pub fn focus_on(&mut self, item: RemoveItem) {
-        if let Some(i) = self.items().iter().position(|x| *x == item) {
-            self.focus = i;
-        }
-    }
-
-    /// Flips a checkbox; false for buttons.
-    pub fn toggle(&mut self, item: RemoveItem) -> bool {
-        match item {
-            RemoveItem::DeleteBranch => self.delete_branch = !self.delete_branch,
-            RemoveItem::Force => self.force = !self.force,
-            RemoveItem::Unlock => self.unlock = !self.unlock,
-            RemoveItem::Forks => self.remove_forks = !self.remove_forks,
-            _ => return false,
-        }
-        true
-    }
-}
-
-/// What has focus in the rename dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RenameItem {
-    #[default]
-    Name,
-    KeepBranch,
-    Force,
-    Rename,
-    Cancel,
-}
-
-/// Gives a clone a new name.
-#[derive(Debug, Clone)]
-pub struct RenameForm {
-    pub name: String,
-    pub path: PathBuf,
-    pub branch: Option<String>,
-    pub input: Input,
-    pub keep_branch: bool,
-    pub force: bool,
-    pub focus: RenameItem,
-}
-
-impl RenameForm {
-    pub const ITEMS: [RenameItem; 5] = [
-        RenameItem::Name,
-        RenameItem::KeepBranch,
-        RenameItem::Force,
-        RenameItem::Rename,
-        RenameItem::Cancel,
-    ];
-
-    pub fn move_focus(&mut self, d: isize) {
-        let n = Self::ITEMS.len() as isize;
-        let i = Self::ITEMS.iter().position(|x| *x == self.focus).unwrap_or(0) as isize;
-        self.focus = Self::ITEMS[((i + d).rem_euclid(n)) as usize];
-    }
-
-    /// Flips a checkbox; false for the field and buttons.
-    pub fn toggle(&mut self, item: RenameItem) -> bool {
-        match item {
-            RenameItem::KeepBranch => self.keep_branch = !self.keep_branch,
-            RenameItem::Force => self.force = !self.force,
-            _ => return false,
-        }
-        true
-    }
-}
-
-/// Confirms turning a plain worktree into a clone.
-#[derive(Debug, Clone)]
-pub struct AdoptForm {
-    pub name: String,
-    pub path: PathBuf,
-    pub branch: Option<String>,
-    /// Why it can't be adopted (locked, detached, ...), if it can't.
-    pub blocker: Option<String>,
-    /// Uncommitted changes that move to the clone (via a stash).
-    pub changes: usize,
-    /// Cancel has focus (else convert).
-    pub focus_cancel: bool,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct GcView {
-    pub result: Option<Cleanup>,
-    pub applied: bool,
-    pub running: bool,
-    pub error: Option<String>,
-    /// The close button has focus (else remove, when there is work).
-    pub focus_close: bool,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct DoctorView {
-    pub checks: Option<Vec<Check>>,
-    pub error: Option<String>,
-    pub scroll: Smooth,
-}
-
-/// What clove removed in this repo (`clove log`).
-#[derive(Debug, Clone, Default)]
-pub struct RemovalsView {
-    pub scroll: Smooth,
-}
-
-/// Asked when an update stops on conflicts: hand them to the resolver?
-#[derive(Debug, Clone)]
-pub struct ResolveOffer {
-    pub root: PathBuf,
-    pub name: String,
-    pub strategy: clove_core::update::Strategy,
-    pub files: Vec<String>,
-    /// "Claude" for `claude --model opus`.
-    pub who: String,
-    /// No has focus (else yes).
-    pub focus_no: bool,
-}
-
-/// Picks a checkpoint to rewind a clone to.
-#[derive(Debug, Clone)]
-pub struct RewindView {
-    pub name: String,
-    /// Newest first; None while loading.
-    pub list: Option<Result<Vec<clove_core::CheckpointInfo>, String>>,
-    pub cursor: usize,
-    /// The rewind was refused because these use the clone: (checkpoint, who).
-    pub busy: Option<(String, Vec<String>)>,
-    /// Cancel has focus in the in-use question (else force).
-    pub focus_cancel: bool,
-}
-
 /// Processes by clone name.
 pub type Procs = BTreeMap<String, Vec<clove_core::CloneProcess>>;
-
-/// The processes using a clone, to stop them.
-#[derive(Debug, Clone)]
-pub struct ProcsView {
-    pub name: String,
-    pub cursor: usize,
-    /// Asking before stopping: these pids (None: all it may stop).
-    pub confirm: Option<Option<Vec<i32>>>,
-    /// Cancel has focus in the question (else stop).
-    pub focus_cancel: bool,
-}
-
-/// The agent sessions linked to a clone, to join one.
-#[derive(Debug, Clone)]
-pub struct SessionsView {
-    pub name: String,
-    pub cursor: usize,
-}
-
-/// Names a fork of a clone.
-#[derive(Debug, Clone)]
-pub struct ForkForm {
-    pub from: String,
-    /// The source's branch: the fork's is `<branch>-<suffix>`.
-    pub branch: Option<String>,
-    pub name: Input,
-    /// The name it was prefilled with, while the user hasn't typed.
-    pub auto: Option<String>,
-}
 
 #[derive(Debug, Clone)]
 pub enum Modal {
@@ -948,48 +718,6 @@ pub enum Modal {
     Diff(Box<crate::diffview::DiffView>),
     Job(u64),
     AddRepo(Box<crate::add_repo::AddRepo>),
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct SettingsView {
-    pub scroll: Smooth,
-    /// Index into [`crate::app::App::settings_actions`].
-    pub cursor: usize,
-    /// Keep the cursor in view (arrow keys); off after wheel scrolling.
-    pub follow: bool,
-    /// The config file edits are written to (←/→).
-    pub target: Layer,
-    /// A setting being typed in.
-    pub editing: Option<FieldEdit>,
-}
-
-/// An open value editor on a settings row.
-#[derive(Debug, Clone)]
-pub struct FieldEdit {
-    /// Index into [`clove_core::settings::FIELDS`].
-    pub field: usize,
-    pub input: Input,
-}
-
-/// What a focusable settings row does on Enter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettingsAction {
-    /// Edit config layer `n` (0 all repos, 1 team, 2 you).
-    Edit(usize),
-    /// Setting `n` of [`clove_core::settings::FIELDS`]: toggle or type a value.
-    Field(usize),
-    Service,
-    Agents,
-    Shell,
-}
-
-/// One setting to write to (or, with no value, remove from) a config file.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ConfigWrite {
-    pub path: PathBuf,
-    pub layer: Layer,
-    pub key: &'static str,
-    pub value: Option<String>,
 }
 
 /// A clickable or scrollable region recorded while drawing.

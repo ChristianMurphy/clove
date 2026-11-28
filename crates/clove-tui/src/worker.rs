@@ -137,57 +137,6 @@ pub fn check_upgrade(tx: Sender<Msg>, force: bool) {
     });
 }
 
-/// Reads a clone's changes, parses them, and starts highlighting.
-pub fn load_diff(tx: Sender<Msg>, root: PathBuf, name: String) {
-    std::thread::spawn(move || {
-        let result = clove_core::Clove::open(&root)
-            .and_then(|c| c.diff(&name))
-            .map(|d| {
-                let data = std::sync::Arc::new(crate::diffview::DiffData::new(d));
-                let hl = crate::diffview::highlight(data.clone(), tx.clone());
-                (data, hl)
-            })
-            .map_err(|e| format!("{e:#}"));
-        let _ = tx.send(Msg::Diff { root, name, result });
-    });
-}
-
-/// A clone's checkpoints, newest first.
-pub fn load_checkpoints(tx: Sender<Msg>, root: PathBuf, name: String) {
-    std::thread::spawn(move || {
-        let result = guarded(|| {
-            let c = Clove::open(&root).map_err(|e| format!("{e:#}"))?;
-            let mut v = c.checkpoints(&name).map_err(|e| format!("{e:#}"))?;
-            v.reverse();
-            Ok(v)
-        });
-        let _ = tx.send(Msg::Checkpoints { root, name, result });
-    });
-}
-
-/// The processes using each mounted clone of the repo: one scan for all.
-pub fn load_procs(tx: Sender<Msg>, root: PathBuf) {
-    std::thread::spawn(move || {
-        let result = guarded(|| {
-            let c = Clove::open(&root).map_err(|e| format!("{e:#}"))?;
-            c.processes(&[]).map_err(|e| format!("{e:#}"))
-        });
-        let _ = tx.send(Msg::Procs { root, result });
-    });
-}
-
-/// Refreshes the agent-session index and links the repo's clones. A cold
-/// index (the first run) reads the last 30 days of logs: a second or so.
-pub fn load_sessions(tx: Sender<Msg>, root: PathBuf) {
-    std::thread::spawn(move || {
-        let result = guarded(|| {
-            let c = Clove::open(&root).map_err(|e| format!("{e:#}"))?;
-            c.sessions().map(|(l, _)| l).map_err(|e| format!("{e:#}"))
-        });
-        let _ = tx.send(Msg::Sessions { root, result });
-    });
-}
-
 pub fn load_refs(tx: Sender<Msg>, root: PathBuf) {
     std::thread::spawn(move || {
         let c = Clove::open(&root);
@@ -400,15 +349,4 @@ pub(crate) fn guarded<T, E: From<String>>(f: impl FnOnce() -> Result<T, E>) -> R
             Err(format!("internal error: {msg}").into())
         }
     }
-}
-
-/// Writes one setting (see [`ConfigWrite`]). Returns what to tell the user.
-pub fn write_config(w: &ConfigWrite) -> anyhow::Result<String> {
-    use clove_core::settings;
-    let label = w.layer.label();
-    Ok(match &w.value {
-        Some(v) => format!("{} = {} · {label}", w.key, settings::set(&w.path, w.key, v)?),
-        None if settings::unset(&w.path, w.key)? => format!("{} reset · {label}", w.key),
-        None => format!("{} isn't set in {label}", w.key),
-    })
 }

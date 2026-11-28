@@ -1,0 +1,19 @@
+//! One module per modal: its state, keys, hints, drawing and background
+//! work.
+
+pub mod adopt;
+pub mod doctor;
+pub mod fork;
+pub mod gc;
+pub mod help;
+pub mod job;
+pub mod log;
+pub mod new;
+pub mod procs;
+pub mod remove;
+pub mod rename;
+pub mod resolve;
+pub mod rewind;
+pub mod sessions;
+pub mod settings;
+pub mod stats;
