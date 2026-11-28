@@ -58,7 +58,6 @@ pub fn wordmark() -> Vec<String> {
 pub enum Ink {
     /// The terminal's default colour.
     None,
-    /// Default foreground.
     Fg,
     /// The clove, bottle green.
     Accent,

@@ -13,7 +13,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// A process using a clone.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
 pub struct CloneProcess {
     pub pid: i32,

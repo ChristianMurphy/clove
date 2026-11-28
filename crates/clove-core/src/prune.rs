@@ -110,9 +110,7 @@ pub struct Cleanup {
     pub worktrees: Vec<WorktreeCheck>,
     /// GitHub could not be asked; only local proofs counted.
     pub warning: Option<String>,
-    /// Clones removed.
     pub removed: Vec<String>,
-    /// Plain worktrees removed.
     pub removed_worktrees: Vec<PathBuf>,
     /// Merged ones that could not be removed, with why.
     pub kept: Vec<String>,

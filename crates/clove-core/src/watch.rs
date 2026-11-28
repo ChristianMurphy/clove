@@ -364,7 +364,6 @@ impl Watcher {
         *self.targets.lock().unwrap_or_else(|e| e.into_inner()) = targets;
     }
 
-    /// Directories watched right now.
     pub fn watched(&self) -> Vec<PathBuf> {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut v: Vec<PathBuf> = inner.watched.keys().cloned().collect();

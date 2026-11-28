@@ -170,9 +170,6 @@ fn remove_from_repo(
         None
     };
     if let Some(name) = name {
-        if !force {
-            c.require_clean_clone(&name)?;
-        }
         c.remove(
             &name,
             &RemoveOptions {

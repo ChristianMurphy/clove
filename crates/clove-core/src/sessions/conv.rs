@@ -275,7 +275,6 @@ const RESULT_CHARS: usize = 3000;
 /// Lines past a page read for the results of its last tool calls.
 const LOOKAHEAD: usize = 64;
 
-/// A page of a conversation.
 #[derive(Debug, Clone, Serialize)]
 pub struct Page {
     pub items: Vec<Item>,

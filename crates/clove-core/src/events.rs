@@ -7,22 +7,32 @@ use std::time::Duration;
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
-    /// A timed step started.
-    Start { step: String },
-    /// A timed step finished.
+    Start {
+        step: String,
+    },
     Done {
         step: String,
         #[serde(serialize_with = "ser_ms")]
         took: Duration,
     },
     /// A step was skipped, with the reason.
-    Skip { step: String, reason: String },
+    Skip {
+        step: String,
+        reason: String,
+    },
     /// One line of output from a user command run inside a step.
-    Output { step: String, line: String },
+    Output {
+        step: String,
+        line: String,
+    },
     /// Something the user should know about that does not stop the operation.
-    Warn { message: String },
+    Warn {
+        message: String,
+    },
     /// Worth showing, nothing to act on.
-    Info { message: String },
+    Info {
+        message: String,
+    },
 }
 
 fn ser_ms<S: serde::Serializer>(d: &Duration, s: S) -> Result<S::Ok, S::Error> {

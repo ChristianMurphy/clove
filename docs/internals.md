@@ -36,3 +36,14 @@ On the monorepo above: ~1.1s and ~6 MB of disk per clone. `clove init` took ~1m2
   - `.clove-golden/` is the golden worktree
   - `.clove-gens/gen-N` are its read-only snapshots
   - `<name>/<repo>` is each clone
+
+## Locks
+
+Every lock is an advisory `flock(2)` on a file under `~/.clove`, so a process that dies lets go of its locks.
+
+- **`lock`**: which clones exist and which golden generation is current. Held only for the change itself, never across a checkout or setup steps: by `new` and `fork` while they reserve the name and copy the image, `rm` while it deletes, `rename`, checkpoints and rewind, `gc`, the spare fill, and the refresh's generation swap.
+- **`refresh.lock`**: the golden image while `init`, `refresh` or `deinit` rebuilds or drops it, held for the whole run. Never waited for while holding `lock`. `gc` resets a stuck golden mount only if it can take this one.
+- **`clones/<name>/creating.lock`**: a clone being made. `new` and `fork` take it under `lock` when they reserve the name and hold it until `meta.json` is written. `gc` leaves a clone folder alone while it is held; a folder with no `meta.json` and this lock free is a leftover.
+- **`spare/fill.lock`**: one spare fill at a time.
+- **`remove-pending.lock`**: one waiter per repo for clones `rm` marked to go once free.
+- **`~/.clove/service-sync.lock`**: one `clove service sync` at a time.

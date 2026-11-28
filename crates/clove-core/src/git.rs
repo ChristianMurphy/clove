@@ -3,25 +3,6 @@ use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// `git -C <dir>` with locale and pager pinned so output is parseable.
-/// Set while a golden image is built: git's fsmonitor daemon would start in
-/// the image and keep it from unmounting.
-static GOLDEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Turns off fsmonitor for clove's git commands until dropped.
-pub struct GoldenGit(());
-
-pub fn golden_git() -> GoldenGit {
-    GOLDEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    GoldenGit(())
-}
-
-impl Drop for GoldenGit {
-    fn drop(&mut self) {
-        GOLDEN.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
 /// The git binary to run. On macOS, `/usr/bin/git` is a launcher that asks
 /// xcrun for the developer directory on every call: ~8 ms of a ~12 ms git
 /// call, and `clove new` makes dozens. Its exec path holds the real binary,
@@ -47,6 +28,7 @@ fn resolve_bin() -> Option<PathBuf> {
     real.is_file().then_some(real)
 }
 
+/// `git -C <dir>` with locale and pager pinned so output is parseable.
 pub fn cmd(dir: &Path) -> Command {
     let mut c = Command::new(bin());
     // Preloading stats the index from up to 20 threads; on APFS they contend

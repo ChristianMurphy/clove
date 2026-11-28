@@ -2,11 +2,9 @@
 //! read it: skills, global instruction blocks, and hooks or extensions.
 
 use std::ffi::{CString, OsStr};
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
@@ -751,38 +749,9 @@ fn with_hooks(mut v: serde_json::Value, on: bool) -> serde_json::Value {
 }
 
 fn write(path: &Path, body: &str) -> Result<()> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     let parent = path.parent().context("agent file has no parent")?;
     std::fs::create_dir_all(parent)?;
-    let (tmp, mut file) = loop {
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let tmp = parent.join(format!(".clove-{}-{n}.tmp", std::process::id()));
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)
-        {
-            Ok(file) => break (tmp, file),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e).with_context(|| format!("create {}", tmp.display())),
-        }
-    };
-    let result = (|| -> std::io::Result<()> {
-        file.write_all(body.as_bytes())?;
-        match std::fs::metadata(path) {
-            Ok(meta) => file.set_permissions(meta.permissions())?,
-            Err(e) if e.kind() == ErrorKind::NotFound => {} // Keep the temp file's umask-limited mode.
-            Err(e) => return Err(e),
-        }
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&tmp, path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result.with_context(|| format!("write {}", path.display()))
+    crate::util::write_atomic_mode(path, body.as_bytes(), 0o600)
 }
 
 /// Writes or takes out every target. Returns what changed.

@@ -33,7 +33,6 @@ pub struct StepSpec {
 /// Run in a clone before its setup steps, once per toolchain in use.
 #[derive(Debug, Clone, Copy)]
 pub struct Fixup {
-    /// Timing label.
     pub label: &'static str,
     /// Gets the clone's worktree and the toolchain's `files`.
     pub run: fn(wt: &Path, files: &[&str]),
@@ -559,7 +558,6 @@ pub fn used<'a>(steps: impl IntoIterator<Item = &'a Step>) -> Vec<&'static Toolc
     TOOLCHAINS.iter().filter(|t| ids.contains(&t.id)).collect()
 }
 
-/// Every file of the toolchains of `kind`.
 pub fn files(kind: Kind) -> Vec<&'static str> {
     TOOLCHAINS
         .iter()

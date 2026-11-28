@@ -30,7 +30,6 @@ use std::time::Instant;
 pub struct SessionSource {
     /// Stable id: in the index, `--json` and the UIs' icons.
     pub id: &'static str,
-    /// Its name for people.
     pub label: &'static str,
     /// One character the TUI shows beside its sessions.
     pub glyph: &'static str,
@@ -125,7 +124,6 @@ pub(crate) fn mtime_of(m: &std::fs::Metadata) -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// Subdirectories of `dir`.
 pub(crate) fn dirs_in(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir)
         .map(|rd| {
@@ -497,7 +495,6 @@ impl Env {
     }
 }
 
-/// What a refresh did.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Refreshed {
     pub files: usize,

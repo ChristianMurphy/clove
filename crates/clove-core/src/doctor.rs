@@ -20,7 +20,6 @@ pub struct Check {
     pub name: String,
     pub level: Level,
     pub detail: String,
-    /// A command that fixes it, when there is one.
     pub fix: Option<String>,
 }
 
