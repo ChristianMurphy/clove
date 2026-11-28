@@ -1,4 +1,4 @@
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
   Activity,
@@ -11,6 +11,7 @@ import {
   FolderOpen,
   FolderPlus,
   GitBranch,
+  GitPullRequest,
   HardDrive,
   History,
   Plus,
@@ -24,6 +25,7 @@ import {
   Unplug,
 } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import {
   CommandDialog,
   CommandEmpty,
@@ -38,6 +40,7 @@ import { startOp } from "@/lib/ops";
 import { FILE_MANAGER, MOD } from "@/lib/platform";
 import { APP_LABELS, EDITORS, setPrefs, TERMINALS, usePrefs } from "@/lib/prefs";
 import {
+  checkPrs,
   copyPath,
   keys,
   openIn,
@@ -126,6 +129,7 @@ function RootPage({ go, close }: { go: (p: Page) => void; close: () => void }) {
   const { data: repos = [] } = useRepos();
   const params = useParams({ strict: false }) as { repoId?: string };
   const current = repos.find((r) => r.id === params.repoId);
+  const qc = useQueryClient();
   const prefs = usePrefs();
   const { data: serviceOn } = useService();
   const service = useServiceToggle();
@@ -151,6 +155,19 @@ function RootPage({ go, close }: { go: (p: Page) => void; close: () => void }) {
         {current && (
           <CommandItem onSelect={run(() => void startOp({ kind: "refresh", root: current.root }))}>
             <RefreshCw /> Refresh golden image of {current.name}
+          </CommandItem>
+        )}
+        {current && (
+          <CommandItem
+            onSelect={run(
+              () =>
+                void checkPrs(qc, current.root, true).then(
+                  () => toast.success(`Checked ${current.name}'s PRs`),
+                  (e) => toast.error(`Couldn't check PRs: ${e}`),
+                ),
+            )}
+          >
+            <GitPullRequest /> Check PRs of {current.name} now<CommandShortcut>{MOD}R</CommandShortcut>
           </CommandItem>
         )}
         <CommandItem onSelect={run(() => setUi({ addRepo: true }))}>

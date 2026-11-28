@@ -145,8 +145,8 @@ enum Cmd {
         #[arg(long, hide = true)]
         prs: bool,
     },
-    /// The service's PR watcher: asks GitHub about the clones' PRs when the
-    /// base moved on the remote (or every few minutes), and auto-prunes.
+    /// The service's PR watcher: asks GitHub about the clones' PRs, and
+    /// auto-prunes the merged ones when `prune.auto` is on.
     #[command(hide = true)]
     WatchPrs {
         /// Every repo clove knows about.
@@ -659,8 +659,7 @@ fn run(cli: Cli) -> Result<()> {
             };
             for c in &targets {
                 match c.watch_prs(r) {
-                    Ok(Some(gone)) => after_prune(c, Some(gone), cli.json),
-                    Ok(None) => {}
+                    Ok(gone) => after_prune(c, Some(gone), cli.json),
                     Err(e) => eprintln!("{} {}: {e:#}", paint(RED, "error:"), c.name),
                 }
             }

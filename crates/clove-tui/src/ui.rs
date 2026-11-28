@@ -2593,7 +2593,7 @@ fn draw_help(f: &mut Frame, app: &mut App, area: Rect) {
                 ("L", "log: what clove removed, and why"),
                 ("D", "doctor"),
                 ("K", "check for a new clove / upgrade"),
-                ("ctrl-r", "reload now"),
+                ("ctrl-r", "reload now, recheck PRs"),
                 ("q esc", "quit"),
             ],
         ),

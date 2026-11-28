@@ -167,23 +167,25 @@ export function usePrs(root: string | undefined) {
 }
 
 /**
- * While a repo is on screen, asks GitHub about its clones' PRs every few
- * minutes, so merges made by other tools and agents show up here without the
- * background service.
+ * While a repo is on screen, keeps its clones' PR checks current: from the
+ * service's minute-by-minute checks, or by asking GitHub when it isn't running.
  */
+/** Fetches PR checks into the cache; `force` asks GitHub now (⌘R, the palette). */
+export async function checkPrs(qc: QueryClient, root: string, force = false) {
+  const checks = await api.checkPrs(root, force);
+  qc.setQueryData(keys.prs(root), checks);
+  void qc.invalidateQueries({ queryKey: keys.repos });
+  return checks.length;
+}
+
 export function usePrCheck(root: string | undefined) {
   const qc = useQueryClient();
   return useQuery({
     queryKey: ["prs-check", root ?? ""],
-    queryFn: async () => {
-      const checks = await api.checkPrs(root as string);
-      qc.setQueryData(keys.prs(root as string), checks);
-      void qc.invalidateQueries({ queryKey: keys.repos });
-      return checks.length;
-    },
+    queryFn: () => checkPrs(qc, root as string),
     enabled: !!root,
     // Cheap: the backend answers from the service's cache, and asks GitHub
-    // only when no check is under five minutes old.
+    // only when no check is under five minutes old (no service running).
     refetchInterval: 60_000,
     refetchOnWindowFocus: false,
     retry: false,

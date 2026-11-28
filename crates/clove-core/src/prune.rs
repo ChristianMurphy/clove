@@ -65,16 +65,14 @@ pub struct WorktreeCheck {
     pub reason: String,
 }
 
-/// How often the service's PR watcher runs.
+/// How often the service's PR watcher asks GitHub.
 pub const PR_TICK_SECS: u64 = 60;
-/// The watcher asks GitHub at least this often, base tip moved or not.
-pub const PR_QUIET_SECS: u64 = 300;
+/// Without a live watcher, how long an open app or TUI trusts the last check.
+pub const PR_UI_SECS: u64 = 300;
 
 /// The PR watcher's own state, next to the prune cache.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PrWatch {
-    /// The base's tip on the remote at the last tick.
-    pub base_tip: Option<String>,
     pub ticked_at: u64,
 }
 
@@ -83,35 +81,6 @@ impl PrWatch {
     pub fn live(&self) -> bool {
         now_unix().saturating_sub(self.ticked_at) < 3 * PR_TICK_SECS
     }
-}
-
-/// Whether a watcher tick asks GitHub: the base moved on the remote, or the
-/// last check is [`PR_QUIET_SECS`] old. An unreachable remote (`tip` None)
-/// moves nothing.
-fn pr_check_due(tip: Option<&str>, last_tip: Option<&str>, checked_at: u64, now: u64) -> bool {
-    let moved = tip.is_some() && tip != last_tip;
-    moved || now.saturating_sub(checked_at) >= PR_QUIET_SECS
-}
-
-/// The base's tip on its remote, without fetching. `None` for a local base
-/// or an unreachable remote.
-fn remote_tip(root: &Path, base: &str) -> Option<String> {
-    let (remote, branch) = git::split_remote_ref(root, base)?;
-    let out = git::out(
-        root,
-        &[
-            "-c",
-            "http.lowSpeedLimit=1000",
-            "-c",
-            "http.lowSpeedTime=15",
-            "ls-remote",
-            "--exit-code",
-            &remote,
-            &format!("refs/heads/{branch}"),
-        ],
-    )
-    .ok()?;
-    out.split_whitespace().next().map(str::to_string)
 }
 
 /// Last check, so `clove ls` can show PRs without asking GitHub.
@@ -263,45 +232,37 @@ impl Clove {
         read_json(&self.pr_watch_path()).ok().flatten()
     }
 
-    /// PR checks for an open app: the cache while the service's watcher is
-    /// live or the last check is under [`PR_QUIET_SECS`] old (another UI may
-    /// have made it), a fresh GitHub check otherwise.
-    pub fn pr_checks_for_ui(&self) -> Result<Vec<MergeCheck>> {
+    /// PR checks for an open app or TUI: the cache while the service's
+    /// watcher is live or the last check is under [`PR_UI_SECS`] old (another
+    /// UI may have made it), a fresh GitHub check otherwise or with `force`.
+    pub fn pr_checks_for_ui(&self, force: bool) -> Result<Vec<MergeCheck>> {
+        if force {
+            return Ok(self.merge_checks(false)?.0);
+        }
         let watched = crate::service::watches_prs() && self.pr_watch().is_some_and(|w| w.live());
-        let recent = |c: &PruneCache| now_unix().saturating_sub(c.checked_at) < PR_QUIET_SECS;
+        let recent = |c: &PruneCache| now_unix().saturating_sub(c.checked_at) < PR_UI_SECS;
         if let Some(c) = self.prune_cache().filter(|c| watched || recent(c)) {
             return Ok(c.checks);
         }
         Ok(self.merge_checks(false)?.0)
     }
 
-    /// One tick of the service's PR watcher. Every merge into the base moves
-    /// its tip, so GitHub is asked only when `git ls-remote` shows a new tip,
-    /// or [`PR_QUIET_SECS`] after the last check (PRs closed, or merged into
-    /// another branch). With `prune.auto` on, removes what the check proves
-    /// merged. `None` when it skipped GitHub.
-    pub fn watch_prs(&self, r: &dyn crate::events::Reporter) -> Result<Option<Vec<String>>> {
-        let now = now_unix();
-        let last = self.pr_watch().unwrap_or_default();
-        let tip = remote_tip(&self.root, &self.config.base);
-        let checked_at = self.prune_cache().map_or(0, |c| c.checked_at);
-        let due = pr_check_due(tip.as_deref(), last.base_tip.as_deref(), checked_at, now);
+    /// One tick of the service's PR watcher: one GitHub query for every
+    /// clone and worktree branch (none when there are none), so opened,
+    /// merged and closed PRs show up within [`PR_TICK_SECS`]. With
+    /// `prune.auto` on, removes what the check proves merged.
+    pub fn watch_prs(&self, r: &dyn crate::events::Reporter) -> Result<Vec<String>> {
         let _ = write_json(
             &self.pr_watch_path(),
             &PrWatch {
-                // Keep the last known tip when the remote can't be reached.
-                base_tip: tip.or(last.base_tip),
-                ticked_at: now,
+                ticked_at: now_unix(),
             },
         );
-        if !due {
-            return Ok(None);
-        }
         if self.config.prune.auto {
-            return self.auto_prune(r).map(Some);
+            return self.auto_prune(r);
         }
         self.merge_checks(false)?;
-        Ok(Some(vec![]))
+        Ok(vec![])
     }
 
     /// Classifies every clone. With `mount`, unmounted clones are mounted for a
@@ -688,95 +649,6 @@ fn parse_prs(v: &serde_json::Value, keys: &BTreeMap<String, String>) -> BTreeMap
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pr_check_due_on_a_moved_tip_or_a_quiet_spell() {
-        let t = 10_000;
-        assert!(pr_check_due(Some("b"), Some("a"), t, t), "base moved");
-        assert!(
-            !pr_check_due(Some("a"), Some("a"), t - 60, t),
-            "same tip, checked lately"
-        );
-        assert!(
-            pr_check_due(Some("a"), Some("a"), t - PR_QUIET_SECS, t),
-            "quiet too long"
-        );
-        assert!(!pr_check_due(None, Some("a"), t - 60, t), "remote unreachable");
-        assert!(pr_check_due(Some("a"), None, t - 60, t), "first tick");
-    }
-
-    #[test]
-    fn remote_tip_reads_the_remote_without_fetching() {
-        let t = tempfile::tempdir().unwrap();
-        let (bare, work) = (t.path().join("bare.git"), t.path().join("work"));
-        let g = |d: &Path, a: &[&str]| git::run_ok(d, a).unwrap();
-        g(
-            t.path(),
-            &[
-                "init",
-                "--quiet",
-                "--bare",
-                "--initial-branch=main",
-                bare.to_str().unwrap(),
-            ],
-        );
-        g(
-            t.path(),
-            &["clone", "--quiet", bare.to_str().unwrap(), work.to_str().unwrap()],
-        );
-        let commit = |msg: &str| {
-            g(
-                &work,
-                &[
-                    "-c",
-                    "user.name=t",
-                    "-c",
-                    "user.email=t@t",
-                    "commit",
-                    "--quiet",
-                    "--allow-empty",
-                    "-m",
-                    msg,
-                ],
-            );
-            g(&work, &["push", "--quiet", "origin", "HEAD:main"]);
-            git::head_commit(&work).unwrap()
-        };
-        let first = commit("one");
-        assert_eq!(remote_tip(&work, "origin/main"), Some(first.clone()));
-        // Pushed from elsewhere: the remote moves, the local origin/main doesn't.
-        let other = t.path().join("other");
-        g(
-            t.path(),
-            &[
-                "clone",
-                "--quiet",
-                bare.to_str().unwrap(),
-                other.to_str().unwrap(),
-            ],
-        );
-        g(
-            &other,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "--quiet",
-                "--allow-empty",
-                "-m",
-                "two",
-            ],
-        );
-        g(&other, &["push", "--quiet", "origin", "HEAD:main"]);
-        let second = git::head_commit(&other).unwrap();
-        assert_ne!(first, second);
-        assert_eq!(remote_tip(&work, "origin/main"), Some(second));
-        assert_eq!(git::commit_of(&work, "origin/main"), Some(first));
-        assert_eq!(remote_tip(&work, "main"), None, "a local base has no remote tip");
-        assert_eq!(remote_tip(&work, "origin/nope"), None);
-    }
 
     #[test]
     fn parses_both_query_shapes_and_skips_forks() {
