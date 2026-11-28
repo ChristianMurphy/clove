@@ -1,0 +1,13 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove ls
+exit: 0
+--- stdout
+   NAME  BRANCH  CHANGES  PR  AGE  OWN  PATH
+●  feat-d  feat-d  clean  -  [T]  [SIZE]  [TMP]/app/clones/feat-d/app
+   NAME  BRANCH  STATE  PR  PATH
+◇  plain  plain  clean  -  [TMP]/plain
+--- stderr
+
+other git worktrees (not clones: `clove adopt` makes one a clone, `clove rm` removes it)

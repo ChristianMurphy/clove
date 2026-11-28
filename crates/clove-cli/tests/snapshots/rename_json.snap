@@ -1,0 +1,49 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove rename feat-b feat-c --json
+exit: 0
+--- stdout
+{
+  "from": "feat-b",
+  "old_path": "[TMP]/app/clones/feat-b/app",
+  "old_branch": "feat/b",
+  "branch_renamed": true,
+  "branch_note": null,
+  "clone": {
+    "name": "feat-c",
+    "path": "[TMP]/app/clones/feat-c/app",
+    "mounted": true,
+    "branch": "feat-c",
+    "head": "[REV]",
+    "dirty": null,
+    "ahead": null,
+    "behind": null,
+    "image_bytes": [N],
+    "own_bytes": [N],
+    "created_at": [N],
+    "golden_generation": 1,
+    "timings": [
+      {
+        "step": "clone image",
+        "ms": [N]
+      },
+      {
+        "step": "mount",
+        "ms": [N]
+      },
+      {
+        "step": "checkout",
+        "ms": [N]
+      },
+      {
+        "step": "copy files",
+        "ms": [N]
+      }
+    ],
+    "total_ms": [N],
+    "failed_steps": [],
+    "checkpoints": 0
+  }
+}
+--- stderr

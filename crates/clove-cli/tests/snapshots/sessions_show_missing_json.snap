@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove sessions show zzz --json
+exit: 1
+--- stdout
+{"error":"no session `zzz` in the last 30 days of agent logs"}
+--- stderr

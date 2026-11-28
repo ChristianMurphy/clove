@@ -1,0 +1,61 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove log --json
+exit: 0
+--- stdout
+[
+  {
+    "at": [N],
+    "kind": "worktree",
+    "name": "plain",
+    "path": "[TMP]/plain",
+    "branch": "plain",
+    "head": "[REV]",
+    "by": "hand",
+    "reason": null,
+    "branch_deleted": true,
+    "repo": "app",
+    "restore": "git branch plain [REV]"
+  },
+  {
+    "at": [N],
+    "kind": "clone",
+    "name": "feat-a",
+    "path": "[TMP]/app/clones/feat-a/app",
+    "branch": "feat/a",
+    "head": "[SHA]",
+    "by": "hand",
+    "reason": null,
+    "branch_deleted": true,
+    "repo": "app",
+    "restore": "git branch feat/a [REV]"
+  },
+  {
+    "at": [N],
+    "kind": "clone",
+    "name": "feat-a-x",
+    "path": "[TMP]/app/clones/feat-a-x/app",
+    "branch": "feat/a-x",
+    "head": "[SHA]",
+    "by": "hand",
+    "reason": null,
+    "branch_deleted": true,
+    "repo": "app",
+    "restore": "git branch feat/a-x [REV]"
+  },
+  {
+    "at": [N],
+    "kind": "clone",
+    "name": "feat-a-y",
+    "path": "[TMP]/app/clones/feat-a-y/app",
+    "branch": "feat/a-y",
+    "head": "[SHA]",
+    "by": "hand",
+    "reason": null,
+    "branch_deleted": true,
+    "repo": "app",
+    "restore": "git branch feat/a-y [REV]"
+  }
+]
+--- stderr

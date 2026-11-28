@@ -1,0 +1,10 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove checkpoints feat-a
+exit: 0
+--- stdout
+NAME  AGE  HEAD  OWN  TOOK
+one  [T]  feat/a [REV]  [SIZE]  [T]
+two  [T]  feat/a [REV]  [SIZE]  [T]
+--- stderr

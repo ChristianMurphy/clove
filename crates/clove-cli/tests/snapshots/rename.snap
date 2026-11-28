@@ -1,0 +1,9 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove rename feat-c feat-d
+exit: 0
+--- stdout
+--- stderr
+● feat-c → feat-d [TMP]/app/clones/feat-d/app
+  branch feat-c → feat-d

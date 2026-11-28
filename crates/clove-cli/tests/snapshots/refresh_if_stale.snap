@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove refresh --if-stale
+exit: 0
+--- stdout
+--- stderr
+· app fresh

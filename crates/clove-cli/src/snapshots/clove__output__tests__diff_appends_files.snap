@@ -1,0 +1,41 @@
+---
+source: crates/clove-cli/src/output.rs
+expression: "same(&typed, old)"
+---
+{
+  "base": "origin/main",
+  "merge_base": "0123456789abcdef0123456789abcdef01234567",
+  "patch": "diff --git a/pkg/a.txt b/pkg/a.txt\nindex 1..2 100644\n--- a/pkg/a.txt\n+++ b/pkg/a.txt\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/Cargo.lock b/Cargo.lock\nindex 1..2 100644\n--- a/Cargo.lock\n+++ b/Cargo.lock\n@@ -1 +1 @@\n-x\n+y\n",
+  "truncated": false,
+  "skipped": [],
+  "attrs": [],
+  "packages": [
+    {
+      "dir": "pkg",
+      "name": "pkg",
+      "manifest": "package.json"
+    }
+  ],
+  "files": [
+    {
+      "path": "pkg/a.txt",
+      "old_path": null,
+      "change": "modified",
+      "added": 1,
+      "removed": 1,
+      "binary": false,
+      "fold": null,
+      "group": "pkg"
+    },
+    {
+      "path": "Cargo.lock",
+      "old_path": null,
+      "change": "modified",
+      "added": 1,
+      "removed": 1,
+      "binary": false,
+      "fold": "lockfile",
+      "group": ""
+    }
+  ]
+}

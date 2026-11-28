@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove config set update.strategy rebase
+exit: 0
+--- stdout
+--- stderr
+✓ update.strategy = rebase  [TMP]/repos/app.toml

@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove config unset update.strategy
+exit: 0
+--- stdout
+--- stderr
+update.strategy is not set in [TMP]/repos/app.toml

@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove path nope --json
+exit: 1
+--- stdout
+{"error":"no clone matches `nope` (see `clove ls`)"}
+--- stderr

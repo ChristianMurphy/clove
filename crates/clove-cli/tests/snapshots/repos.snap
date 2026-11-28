@@ -1,0 +1,9 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove repos
+exit: 0
+--- stdout
+   REPO  CLONES  GOLDEN  MERGED  PATH
+@  app  2 (2 mounted)  gen 1 · fresh  -  [TMP]/app
+--- stderr

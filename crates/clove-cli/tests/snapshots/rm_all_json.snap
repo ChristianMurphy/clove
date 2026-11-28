@@ -1,0 +1,14 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove rm --all --force --json
+exit: 0
+--- stdout
+{
+  "removed": [
+    "feat-d"
+  ],
+  "when_free": {},
+  "removed_worktrees": []
+}
+--- stderr

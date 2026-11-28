@@ -1,0 +1,89 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove status --json
+exit: 0
+--- stdout
+{
+  "name": "app",
+  "root": "[TMP]/app",
+  "id": "app-[REV]",
+  "state": "[TMP]/state/repos/app-[REV]",
+  "clone_root": "[TMP]/app/clones",
+  "base": "origin/main",
+  "backend": "[BACKEND]",
+  "golden": {
+    "generation": 1,
+    "commit": "[SHA]",
+    "base": "origin/main",
+    "created_at": [N],
+    "timings": [
+      {
+        "step": "create image",
+        "ms": [N]
+      },
+      {
+        "step": "mount",
+        "ms": [N]
+      },
+      {
+        "step": "fetch",
+        "ms": [N]
+      },
+      {
+        "step": "checkout",
+        "ms": [N]
+      },
+      {
+        "step": "copy files",
+        "ms": [N]
+      },
+      {
+        "step": "warm deps",
+        "ms": [N]
+      },
+      {
+        "step": "index",
+        "ms": [N]
+      }
+    ],
+    "steps": [
+      "deps"
+    ],
+    "dirty": false,
+    "step_hashes": {
+      "deps": "c1286bc695ee63d2"
+    },
+    "copied": [
+      ".env"
+    ],
+    "age_secs": [N],
+    "behind": 0,
+    "image_bytes": [N]
+  },
+  "clones": 2,
+  "mounted": 2,
+  "steps": [
+    {
+      "name": "deps",
+      "warm": "mkdir -p deps && cp lock.txt deps/installed",
+      "setup": "cp lock.txt deps/installed",
+      "watch": [
+        "lock.txt"
+      ]
+    }
+  ],
+  "steps_detected": false,
+  "freshness": {
+    "age_secs": [N],
+    "behind": 0,
+    "stale": false,
+    "changed_steps": [],
+    "reason": null,
+    "refreshing": null
+  },
+  "copy": [
+    ".env"
+  ]
+}
+--- stderr

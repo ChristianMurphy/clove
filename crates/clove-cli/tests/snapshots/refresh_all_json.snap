@@ -1,0 +1,58 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove refresh --all-repos --json
+exit: 0
+--- stdout
+[
+  {
+    "repo": "app",
+    "golden": {
+      "generation": 4,
+      "commit": "[SHA]",
+      "base": "origin/main",
+      "created_at": [N],
+      "timings": [
+        {
+          "step": "clone golden",
+          "ms": [N]
+        },
+        {
+          "step": "mount",
+          "ms": [N]
+        },
+        {
+          "step": "fetch",
+          "ms": [N]
+        },
+        {
+          "step": "checkout",
+          "ms": [N]
+        },
+        {
+          "step": "copy files",
+          "ms": [N]
+        },
+        {
+          "step": "index",
+          "ms": [N]
+        },
+        {
+          "step": "unmount",
+          "ms": [N]
+        }
+      ],
+      "steps": [
+        "deps"
+      ],
+      "dirty": false,
+      "step_hashes": {
+        "deps": "c1286bc695ee63d2"
+      },
+      "copied": [
+        ".env"
+      ]
+    }
+  }
+]
+--- stderr

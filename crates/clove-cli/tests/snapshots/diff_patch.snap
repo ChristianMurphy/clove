@@ -1,0 +1,21 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove diff feat-a
+exit: 0
+--- stdout
+diff --git a/app.txt b/app.txt
+index [REV]..[REV] 100644
+--- a/app.txt
++++ b/app.txt
+@@ -1 +1 @@
+-hello
++changed
+diff --git a/pkg/new.txt b/pkg/new.txt
+new file mode 100644
+index [REV]..[REV]
+--- /dev/null
++++ b/pkg/new.txt
+@@ -0,0 +1 @@
++new
+--- stderr

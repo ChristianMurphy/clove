@@ -1,0 +1,20 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove ps feat-a --stop --pid [PID] --yes --json
+exit: 0
+--- stdout
+{
+  "clones": {
+    "feat-a": {
+      "stopped": [
+        [PID]
+      ],
+      "running": [],
+      "refused": [],
+      "removed": []
+    }
+  },
+  "not_found": []
+}
+--- stderr

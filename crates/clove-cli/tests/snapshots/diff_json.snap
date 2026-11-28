@@ -1,0 +1,44 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove diff feat-a --json
+exit: 0
+--- stdout
+{
+  "base": "origin/main",
+  "merge_base": "[SHA]",
+  "patch": "diff --git a/app.txt b/app.txt\nindex [REV]..[REV] 100644\n--- a/app.txt\n+++ b/app.txt\n@@ -1 +1 @@\n-hello\n+changed\ndiff --git a/pkg/new.txt b/pkg/new.txt\nnew file mode 100644\nindex [REV]..[REV]\n--- /dev/null\n+++ b/pkg/new.txt\n@@ -0,0 +1 @@\n+new\n",
+  "truncated": false,
+  "skipped": [],
+  "attrs": [],
+  "packages": [
+    {
+      "dir": "pkg",
+      "name": "pkg",
+      "manifest": "package.json"
+    }
+  ],
+  "files": [
+    {
+      "path": "app.txt",
+      "old_path": null,
+      "change": "modified",
+      "added": 1,
+      "removed": 1,
+      "binary": false,
+      "fold": null,
+      "group": ""
+    },
+    {
+      "path": "pkg/new.txt",
+      "old_path": null,
+      "change": "added",
+      "added": 1,
+      "removed": 0,
+      "binary": false,
+      "fold": null,
+      "group": "pkg"
+    }
+  ]
+}
+--- stderr

@@ -1,0 +1,24 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove config get base --json
+exit: 0
+--- stdout
+{
+  "key": "base",
+  "label": "base",
+  "section": "clones",
+  "kind": {
+    "type": "text"
+  },
+  "help": "ref new clones branch from, e.g. origin/main",
+  "default": "resolved",
+  "layers": [
+    null,
+    null,
+    null
+  ],
+  "effective": "origin/main",
+  "source": null
+}
+--- stderr

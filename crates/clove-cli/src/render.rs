@@ -22,6 +22,11 @@ pub fn paint(style: Style, s: impl std::fmt::Display) -> String {
 
 pub use clove_core::util::{human_ms as secs, tilde};
 
+/// The "s" of a plural noun: `format!("{n} clone{}", plural(n))`.
+pub fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
+
 pub fn total_ms(t: &[Timing]) -> f64 {
     t.iter().map(|t| t.ms).sum()
 }

@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove ls
+exit: 0
+--- stdout
+--- stderr
+no clones yet. clove init

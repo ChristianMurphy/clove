@@ -1,0 +1,20 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove update feat-d --json
+exit: 0
+--- stdout
+[
+  {
+    "clone": "feat-d",
+    "update": {
+      "result": "updated",
+      "base": "origin/main",
+      "strategy": "rebase",
+      "commits": 1,
+      "hint": null,
+      "failed_steps": []
+    }
+  }
+]
+--- stderr

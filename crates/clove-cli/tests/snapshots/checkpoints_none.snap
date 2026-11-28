@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove checkpoints feat-b
+exit: 0
+--- stdout
+--- stderr
+feat-b has no checkpoints; `clove checkpoint feat-b` makes one

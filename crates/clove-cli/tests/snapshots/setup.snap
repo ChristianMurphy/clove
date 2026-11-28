@@ -1,0 +1,10 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove setup feat-d --all
+exit: 0
+--- stdout
+--- stderr
+setup feat-d
+  ✓ copy files  [T]
+  ✓ setup deps  [T]

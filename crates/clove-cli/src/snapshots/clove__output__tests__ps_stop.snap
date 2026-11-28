@@ -1,0 +1,23 @@
+---
+source: crates/clove-cli/src/output.rs
+expression: "same(&v, json!({ \"clones\": clones, \"not_found\": [99] }))"
+---
+{
+  "clones": {
+    "a": {
+      "stopped": [
+        10
+      ],
+      "running": [
+        11
+      ],
+      "refused": [],
+      "removed": [
+        "a"
+      ]
+    }
+  },
+  "not_found": [
+    99
+  ]
+}

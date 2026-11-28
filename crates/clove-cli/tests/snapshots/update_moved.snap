@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove update feat-a-y
+exit: 1
+--- stdout
+--- stderr
+✗ feat-a-y: `feat-a-y` has uncommitted changes; commit them, or `clove update --autostash feat-a-y` to set them aside and reapply them after

@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove repos
+exit: 0
+--- stdout
+--- stderr
+no repos yet. clove init in one

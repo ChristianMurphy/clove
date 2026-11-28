@@ -1,0 +1,13 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove rm feat-a --with-forks --force
+exit: 0
+--- stdout
+--- stderr
+− feat-a-x
+  ✓ unmount  [T]
+  ✓ delete image  [T]
+− feat-a
+  ✓ unmount  [T]
+  ✓ delete image  [T]

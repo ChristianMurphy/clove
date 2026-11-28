@@ -1,0 +1,332 @@
+---
+source: crates/clove-cli/tests/cli.rs
+assertion_line: 292
+---
+$ clove stats --json
+exit: 0
+--- stdout
+[
+  {
+    "repo": "app",
+    "root": "[TMP]/app",
+    "stats": {
+      "clones": 4,
+      "median_ms": [N],
+      "p90_ms": [N],
+      "fastest_ms": [N],
+      "slowest_ms": [N],
+      "fast": 4,
+      "reran": 0,
+      "clean_median_ms": [N],
+      "steps": [
+        {
+          "step": "clone image",
+          "runs": 2,
+          "median_ms": [N],
+          "p90_ms": [N],
+          "max_ms": [N]
+        },
+        {
+          "step": "mount",
+          "runs": 4,
+          "median_ms": [N],
+          "p90_ms": [N],
+          "max_ms": [N]
+        },
+        {
+          "step": "checkout",
+          "runs": 2,
+          "median_ms": [N],
+          "p90_ms": [N],
+          "max_ms": [N]
+        },
+        {
+          "step": "copy files",
+          "runs": 2,
+          "median_ms": [N],
+          "p90_ms": [N],
+          "max_ms": [N]
+        },
+        {
+          "step": "copy image",
+          "runs": 2,
+          "median_ms": [N],
+          "p90_ms": [N],
+          "max_ms": [N]
+        },
+        {
+          "step": "copy git state",
+          "runs": 2,
+          "median_ms": [N],
+          "p90_ms": [N],
+          "max_ms": [N]
+        },
+        {
+          "step": "register",
+          "runs": 2,
+          "median_ms": [N],
+          "p90_ms": [N],
+          "max_ms": [N]
+        },
+        {
+          "step": "untimed",
+          "runs": 4,
+          "median_ms": [N],
+          "p90_ms": [N],
+          "max_ms": [N]
+        }
+      ],
+      "golden_builds": 4,
+      "golden_median_ms": [N]
+    },
+    "created": [
+      {
+        "at": [N],
+        "name": "feat-a-y",
+        "branch": "feat/a-y",
+        "base": "origin/main",
+        "golden_generation": 1,
+        "total_ms": [N],
+        "timings": [
+          {
+            "step": "copy image",
+            "ms": [N]
+          },
+          {
+            "step": "copy git state",
+            "ms": [N]
+          },
+          {
+            "step": "mount",
+            "ms": [N]
+          },
+          {
+            "step": "register",
+            "ms": [N]
+          }
+        ],
+        "failed_steps": []
+      },
+      {
+        "at": [N],
+        "name": "feat-a-x",
+        "branch": "feat/a-x",
+        "base": "origin/main",
+        "golden_generation": 1,
+        "total_ms": [N],
+        "timings": [
+          {
+            "step": "copy image",
+            "ms": [N]
+          },
+          {
+            "step": "copy git state",
+            "ms": [N]
+          },
+          {
+            "step": "mount",
+            "ms": [N]
+          },
+          {
+            "step": "register",
+            "ms": [N]
+          }
+        ],
+        "failed_steps": []
+      },
+      {
+        "at": [N],
+        "name": "feat-a",
+        "branch": "feat/a",
+        "base": "origin/main",
+        "golden_generation": 1,
+        "total_ms": [N],
+        "timings": [
+          {
+            "step": "clone image",
+            "ms": [N]
+          },
+          {
+            "step": "mount",
+            "ms": [N]
+          },
+          {
+            "step": "checkout",
+            "ms": [N]
+          },
+          {
+            "step": "copy files",
+            "ms": [N]
+          }
+        ],
+        "failed_steps": []
+      },
+      {
+        "at": [N],
+        "name": "feat-d",
+        "branch": "feat/b",
+        "base": "origin/main",
+        "golden_generation": 1,
+        "total_ms": [N],
+        "timings": [
+          {
+            "step": "clone image",
+            "ms": [N]
+          },
+          {
+            "step": "mount",
+            "ms": [N]
+          },
+          {
+            "step": "checkout",
+            "ms": [N]
+          },
+          {
+            "step": "copy files",
+            "ms": [N]
+          }
+        ],
+        "failed_steps": []
+      }
+    ],
+    "golden_builds": [
+      {
+        "at": [N],
+        "generation": 4,
+        "commit": "[SHA]",
+        "base": "origin/main",
+        "total_ms": [N],
+        "timings": [
+          {
+            "step": "clone golden",
+            "ms": [N]
+          },
+          {
+            "step": "mount",
+            "ms": [N]
+          },
+          {
+            "step": "fetch",
+            "ms": [N]
+          },
+          {
+            "step": "checkout",
+            "ms": [N]
+          },
+          {
+            "step": "copy files",
+            "ms": [N]
+          },
+          {
+            "step": "index",
+            "ms": [N]
+          }
+        ]
+      },
+      {
+        "at": [N],
+        "generation": 3,
+        "commit": "[SHA]",
+        "base": "origin/main",
+        "total_ms": [N],
+        "timings": [
+          {
+            "step": "clone golden",
+            "ms": [N]
+          },
+          {
+            "step": "mount",
+            "ms": [N]
+          },
+          {
+            "step": "fetch",
+            "ms": [N]
+          },
+          {
+            "step": "checkout",
+            "ms": [N]
+          },
+          {
+            "step": "copy files",
+            "ms": [N]
+          },
+          {
+            "step": "index",
+            "ms": [N]
+          }
+        ]
+      },
+      {
+        "at": [N],
+        "generation": 2,
+        "commit": "[SHA]",
+        "base": "origin/main",
+        "total_ms": [N],
+        "timings": [
+          {
+            "step": "clone golden",
+            "ms": [N]
+          },
+          {
+            "step": "mount",
+            "ms": [N]
+          },
+          {
+            "step": "fetch",
+            "ms": [N]
+          },
+          {
+            "step": "checkout",
+            "ms": [N]
+          },
+          {
+            "step": "copy files",
+            "ms": [N]
+          },
+          {
+            "step": "index",
+            "ms": [N]
+          }
+        ]
+      },
+      {
+        "at": [N],
+        "generation": 1,
+        "commit": "[SHA]",
+        "base": "origin/main",
+        "total_ms": [N],
+        "timings": [
+          {
+            "step": "create image",
+            "ms": [N]
+          },
+          {
+            "step": "mount",
+            "ms": [N]
+          },
+          {
+            "step": "fetch",
+            "ms": [N]
+          },
+          {
+            "step": "checkout",
+            "ms": [N]
+          },
+          {
+            "step": "copy files",
+            "ms": [N]
+          },
+          {
+            "step": "warm deps",
+            "ms": [N]
+          },
+          {
+            "step": "index",
+            "ms": [N]
+          }
+        ]
+      }
+    ]
+  }
+]
+--- stderr

@@ -1,0 +1,12 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove mount feat-d --json
+exit: 0
+--- stdout
+{
+  "mounted": [
+    "[TMP]/app/clones/feat-d/app"
+  ]
+}
+--- stderr

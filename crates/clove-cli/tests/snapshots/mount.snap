@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove mount feat-a-y
+exit: 0
+--- stdout
+--- stderr
+  ● [TMP]/app/clones/feat-a-y/app

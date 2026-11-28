@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove checkpoint feat-a one --drop
+exit: 0
+--- stdout
+--- stderr
+  - feat-a: dropped one

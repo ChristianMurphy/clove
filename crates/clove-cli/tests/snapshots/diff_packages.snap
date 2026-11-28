@@ -1,0 +1,10 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove diff feat-a --packages
+exit: 0
+--- stdout
+    +1 −1  (repository root) 1 file
+    +1 −0  pkg 1 file
+    +2 −1  2 files vs origin/main (from [REV])
+--- stderr

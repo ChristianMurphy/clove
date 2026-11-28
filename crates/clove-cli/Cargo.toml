@@ -23,5 +23,9 @@ anstream = "0.6"
 anstyle = "1"
 libc.workspace = true
 
+[dev-dependencies]
+insta = { version = "1", features = ["filters"] }
+tempfile.workspace = true
+
 [lints]
 workspace = true

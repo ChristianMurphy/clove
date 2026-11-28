@@ -1,0 +1,15 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove rewind feat-a two
+exit: 0
+--- stdout
+--- stderr
+rewind feat-a
+  ✓ save git state  [T]
+  ✓ freeze image  [T]
+  ✓ restore image  [T]
+  ✓ restore git  [T]
+
+● feat-a@two restored in [T]
+  · undo with `clove rewind feat-a before-rewind`

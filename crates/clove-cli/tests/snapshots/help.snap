@@ -1,0 +1,1270 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove --help
+exit: 0
+--- stdout
+Copy-on-write git worktrees with dependencies already installed
+
+Usage: clove [OPTIONS] [COMMAND]
+
+Commands:
+  init         Build the golden image: checkout of the base branch, warmed. Shows what it will do
+               and asks first in a terminal
+  new          Create a clone on a branch (new, local, or from origin) [alias: add]
+  list         List clones, then the repo's other git worktrees (ones clove didn't make) [alias: ls]
+  adopt        Turn a plain git worktree into a clone on the same branch. The worktree must be
+               clean; it is removed (`git worktree remove`) once the clone exists
+  remove       Remove clones: unmount, delete the image and the git registration. A plain git
+               worktree (path or folder name) goes with `git worktree remove`; with uncommitted
+               changes only when --force (they're listed). Locked ones and commits on no branch
+               always stay. The branch goes too unless --keep-branch; one holding unpushed commits
+               the base lacks stays, with a warning [alias: rm]
+  rename       Rename a clone: its folder, mount point and git registration move to the new name.
+               The branch follows when it was named after the clone and never pushed. Refuses while
+               processes use the clone (they would lose their working directory), unless --force
+               [alias: mv]
+  cd           Change directory to a clone (needs shell integration). No argument: the main checkout
+  path         Print a clone's worktree path, mounting it if needed
+  diff         A clone's changes against its base: committed, staged, unstaged and untracked. Pages
+               the patch in a terminal; `--stat` counts per file
+  run          Run a command inside a clone, in its dev environment (direnv/mise) [alias: exec]
+  refresh      Update the golden image to the latest base. Existing clones are untouched
+  setup        Re-sync a clone after its branch moved: copy local files, rerun changed setup steps
+  update       Bring clones up to the latest base: fetch it, rebase onto it (or merge), then rerun
+               the setup steps whose inputs changed. Stops on conflicts with the files listed;
+               --continue or --abort after
+  checkpoint   Freeze a clone as it is now (files, ignored ones too, index, HEAD) in about a second.
+               `clove rewind` puts it back
+  checkpoints  List a clone's checkpoints: name, age, and the disk only each one holds
+  rewind       Put a clone back to a checkpoint: files, index, HEAD, and its branch. The state it
+               replaces is kept as `before-rewind`
+  fork         New clones copied from another clone as it is now, uncommitted work included, each on
+               its own branch (default <branch>-<suffix>: the name minus the source clone's name
+               prefix)
+  ps           Processes using clones: pid, program, the app they run under (a terminal, an editor,
+               an agent in between), ports, age. --stop ends them; never clove itself or the shell
+               running it
+  sessions     Coding-agent sessions (Claude Code and its subagents, Codex, pi, Antigravity) linked
+               to clones: the ones that made a clone, ran in it, ran on its branch, or named it in
+               tool calls. Read from the agents' own logs (the last 30 days, CLOVE_SESSIONS_DAYS);
+               nothing leaves the machine
+  status       Golden image and clone summary for this repo [alias: info]
+  mount        Mount clones (after a reboot). No argument: all of them
+  unmount      Unmount clones without deleting them. No argument: all of them
+  doctor       Check the machine and repo setup
+  prune        Remove clones whose pull request is merged (asks GitHub through `gh`), and plain git
+               worktrees whose PR is merged and that are clean and unlocked. Lists them unless
+               --apply, or you confirm the prompt
+  log          Clones and worktrees clove removed: when, by what (rm, prune, auto-prune, Claude
+               Code, OpenCode), why, and how to get the branch back. Codex and Pi use the regular
+               clove commands
+  stats        How fast clones come: median and p90, where the time goes, which clones reran setup,
+               golden image builds, and the recent creations
+  gc           Find leftovers from interrupted operations
+  config       Show the resolved config and where it comes from, or edit one layer
+  repos        Every repo clove manages: clones, golden image state, merged clones
+  deinit       Delete the golden image and clove's state for this repo
+  service      Background agents: remount clones at login, keep golden images fresh
+  agents       Teach Claude Code, Codex, OpenCode and Pi to use clove: skills, global instructions,
+               and hooks or extensions where supported
+  guide        How to use clove, written for coding agents (what `clove agents install` points them
+               to)
+  hook         Hooks for Claude Code, OpenCode and Pi. Codex uses instructions only
+  shell-init   Shell integration (cd into clones, completions). `--install` adds it to your rc file;
+               without it, prints the code for `eval "$(clove shell-init zsh)"`
+  tui          Terminal UI: repos, clones, live progress. Bare `clove` opens it too
+  upgrade      Upgrade clove (and the app) with Homebrew, then restart the service. Other installs
+               get the download link
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+  -V, --version  Print version
+
+Getting started:
+  clove init                 build the golden image for this repo (once, slow)
+  clove new feat/login       a ready worktree in ~1s, deps and env included
+  clove ls                   list clones
+  clove rm feat/login        unmount and delete it, and its branch unless unpushed
+  clove prune                remove clones (and plain git worktrees) whose PR is merged
+  clove adopt ../old-wt      turn a plain git worktree into a clone on its branch
+  clove repos                every repo clove manages
+  clove repos --candidates   repos you could add (then clove init -C <path>)
+  clove                      all of the above, interactively (also: clove tui)
+
+Shell integration (cd into new clones, completions):
+  eval "$(clove shell-init zsh)"     # or bash; fish: clove shell-init fish | source
+
+Agents: every command takes --json; `clove new --json` prints the path.
+--- stderr
+$ clove init --help
+exit: 0
+--- stdout
+Build the golden image: checkout of the base branch, warmed. Shows what it will do and asks first in
+a terminal
+
+Usage: clove init [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+  -y, --yes      Don't ask; start right away
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove new --help
+exit: 0
+--- stdout
+Create a clone on a branch (new, local, or from origin)
+
+Usage: clove new [OPTIONS] [BRANCH]
+
+Arguments:
+  [BRANCH]  Branch to check out. Created from --base if it does not exist. `pr:123` checks out a
+            pull request. Omit for a generated name
+
+Options:
+  -b, --base <BASE>    Start point for a new branch
+  -C <DIR>             Run as if started in <DIR>
+      --json           Machine-readable output on stdout
+  -n, --name <NAME>    Clone name (default: branch with / turned into -)
+      --detach         Detached HEAD at --base, no branch
+  -v, --verbose        Show every line of step output
+      --no-setup       Skip setup steps
+      --no-fetch       Do not fetch the base first
+      --fetch          Fetch the base even if the repo was fetched recently
+      --no-cd          Stay in the current directory (with shell integration, `new` cds by default)
+  -x, --exec <CMD>...  Run this command in the clone afterwards, e.g. `-x claude`
+  -h, --help           Print help
+--- stderr
+$ clove list --help
+exit: 0
+--- stdout
+List clones, then the repo's other git worktrees (ones clove didn't make)
+
+Usage: clove list [OPTIONS]
+
+Options:
+  -C <DIR>         Run as if started in <DIR>
+      --fast       Skip git status (faster with many clones)
+      --json       Machine-readable output on stdout
+      --worktrees  Only the plain git worktrees. With --json, their list (plain `ls --json` stays
+                   the clones' list)
+      --flat       One flat list: forks not drawn as a tree under their parent
+  -v, --verbose    Show every line of step output
+  -h, --help       Print help
+--- stderr
+$ clove adopt --help
+exit: 0
+--- stdout
+Turn a plain git worktree into a clone on the same branch. The worktree must be clean; it is removed
+(`git worktree remove`) once the clone exists
+
+Usage: clove adopt [OPTIONS] <WORKTREE>
+
+Arguments:
+  <WORKTREE>  Path, folder name or branch of the worktree
+
+Options:
+  -C <DIR>           Run as if started in <DIR>
+  -n, --name <NAME>  Clone name (default: the branch with / turned into -)
+      --json         Machine-readable output on stdout
+      --no-setup     Skip setup steps
+      --no-cd        Stay in the current directory (with shell integration, adopt cds by default)
+  -v, --verbose      Show every line of step output
+  -h, --help         Print help
+--- stderr
+$ clove remove --help
+exit: 0
+--- stdout
+Remove clones: unmount, delete the image and the git registration. A plain git worktree (path or
+folder name) goes with `git worktree remove`; with uncommitted changes only when --force (they're
+listed). Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch;
+one holding unpushed commits the base lacks stays, with a warning
+
+Usage: clove remove [OPTIONS] [CLONES]...
+
+Arguments:
+  [CLONES]...  
+
+Options:
+      --all          Every clone of this repo
+  -C <DIR>           Run as if started in <DIR>
+  -f, --force        Discard uncommitted changes and force-unmount busy volumes
+      --json         Machine-readable output on stdout
+      --keep-branch  Keep the branch. By default it goes, unless it holds commits that are neither
+                     in the base nor pushed: then it stays, with a warning
+  -v, --verbose      Show every line of step output
+      --unlock       Plain git worktrees: lift a `git worktree lock` to remove it (the lock goes
+                     back if removal fails)
+      --with-forks   A clone with forks: remove its forks too (deepest first). Without this or
+                     --keep-forks, a terminal asks; a script or --json is refused
+      --keep-forks   A clone with forks: remove only it; its forks stay, as clones of the image
+  -h, --help         Print help
+--- stderr
+$ clove rename --help
+exit: 0
+--- stdout
+Rename a clone: its folder, mount point and git registration move to the new name. The branch
+follows when it was named after the clone and never pushed. Refuses while processes use the clone
+(they would lose their working directory), unless --force
+
+Usage: clove rename [OPTIONS] <CLONE> <NEW_NAME>
+
+Arguments:
+  <CLONE>     
+  <NEW_NAME>  New name (`/` and other characters become `-`, as with `new --name`)
+
+Options:
+      --branch <BRANCH>  Rename the branch to this, even if it was pushed
+  -C <DIR>               Run as if started in <DIR>
+      --json             Machine-readable output on stdout
+      --keep-branch      Leave the branch alone
+  -f, --force            Rename even while processes use the clone
+  -v, --verbose          Show every line of step output
+  -h, --help             Print help
+--- stderr
+$ clove cd --help
+exit: 0
+--- stdout
+Change directory to a clone (needs shell integration). No argument: the main checkout
+
+Usage: clove cd [OPTIONS] [CLONE]
+
+Arguments:
+  [CLONE]  
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove path --help
+exit: 0
+--- stdout
+Print a clone's worktree path, mounting it if needed
+
+Usage: clove path [OPTIONS] <CLONE>
+
+Arguments:
+  <CLONE>  
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove diff --help
+exit: 0
+--- stdout
+A clone's changes against its base: committed, staged, unstaged and untracked. Pages the patch in a
+terminal; `--stat` counts per file
+
+Usage: clove diff [OPTIONS] [CLONE]
+
+Arguments:
+  [CLONE]  The clone (default: the one you are in)
+
+Options:
+  -C <DIR>        Run as if started in <DIR>
+      --stat      Changed lines per file instead of the patch
+      --json      Machine-readable output on stdout
+      --packages  Counts per package (the nearest package.json, Cargo.toml, go.mod…)
+  -v, --verbose   Show every line of step output
+  -h, --help      Print help
+--- stderr
+$ clove run --help
+exit: 0
+--- stdout
+Run a command inside a clone, in its dev environment (direnv/mise)
+
+Usage: clove run [OPTIONS] <CLONE> -- <COMMAND>...
+
+Arguments:
+  <CLONE>       
+  <COMMAND>...  Command and arguments
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove refresh --help
+exit: 0
+--- stdout
+Update the golden image to the latest base. Existing clones are untouched
+
+Usage: clove refresh [OPTIONS]
+
+Options:
+      --all-repos  Every repo clove knows about (used by the service)
+  -C <DIR>         Run as if started in <DIR>
+      --if-stale   Only if stale: a step's inputs changed on the base, or past [refresh] max_age /
+                   max_behind
+      --json       Machine-readable output on stdout
+      --full       Rerun every warm step, not only those whose inputs changed
+  -v, --verbose    Show every line of step output
+  -h, --help       Print help
+--- stderr
+$ clove setup --help
+exit: 0
+--- stdout
+Re-sync a clone after its branch moved: copy local files, rerun changed setup steps
+
+Usage: clove setup [OPTIONS] [CLONE]
+
+Arguments:
+  [CLONE]  Clone (default: the one you are in)
+
+Options:
+      --all      Rerun every setup step
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove update --help
+exit: 0
+--- stdout
+Bring clones up to the latest base: fetch it, rebase onto it (or merge), then rerun the setup steps
+whose inputs changed. Stops on conflicts with the files listed; --continue or --abort after
+
+Usage: clove update [OPTIONS] [CLONES]...
+
+Arguments:
+  [CLONES]...  Clones (default: the one you are in)
+
+Options:
+      --all        Every clone of this repo; one with a conflict doesn't stop the others
+  -C <DIR>         Run as if started in <DIR>
+      --json       Machine-readable output on stdout
+      --merge      Merge the base instead of rebasing (default: the `update.strategy` setting)
+      --rebase     Rebase onto the base (overrides `update.strategy = "merge"`)
+  -v, --verbose    Show every line of step output
+      --autostash  Set uncommitted changes aside and reapply them after
+      --continue   After fixing and `git add`-ing the conflicts: finish the update
+      --abort      Undo a stopped update: the branch goes back to where it was
+      --no-fetch   Use the base as last fetched
+      --resolve    On conflicts, start the resolver (`update.resolver`, claude by default) without
+                   asking; on a clone already stopped, start it now
+  -h, --help       Print help
+--- stderr
+$ clove checkpoint --help
+exit: 0
+--- stdout
+Freeze a clone as it is now (files, ignored ones too, index, HEAD) in about a second. `clove rewind`
+puts it back
+
+Usage: clove checkpoint [OPTIONS] <CLONE> [LABEL]
+
+Arguments:
+  <CLONE>  Clone (`.` for the one you are in)
+  [LABEL]  Name for it (default: cp-1, cp-2, ...)
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --drop     Delete checkpoint <LABEL> instead
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove checkpoints --help
+exit: 0
+--- stdout
+List a clone's checkpoints: name, age, and the disk only each one holds
+
+Usage: clove checkpoints [OPTIONS] [CLONE]
+
+Arguments:
+  [CLONE]  Clone (default: the one you are in)
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove rewind --help
+exit: 0
+--- stdout
+Put a clone back to a checkpoint: files, index, HEAD, and its branch. The state it replaces is kept
+as `before-rewind`
+
+Usage: clove rewind [OPTIONS] <CLONE> [LABEL]
+
+Arguments:
+  <CLONE>  Clone (`.` for the one you are in)
+  [LABEL]  Checkpoint (default: the newest you made)
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+  -f, --force    Unmount even if processes have files open in the clone
+      --json     Machine-readable output on stdout
+      --no-save  Don't keep the replaced state as `before-rewind`
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove fork --help
+exit: 0
+--- stdout
+New clones copied from another clone as it is now, uncommitted work included, each on its own branch
+(default <branch>-<suffix>: the name minus the source clone's name prefix)
+
+Usage: clove fork [OPTIONS] <CLONE> <NAMES>...
+
+Arguments:
+  <CLONE>     Clone to copy (`.` for the one you are in)
+  <NAMES>...  Names of the new clones
+
+Options:
+  -b, --branch <BRANCH>  Branch for the fork (one fork only)
+  -C <DIR>               Run as if started in <DIR>
+      --detach           Detached HEAD at the source's commit instead of a branch
+      --json             Machine-readable output on stdout
+  -v, --verbose          Show every line of step output
+  -h, --help             Print help
+--- stderr
+$ clove ps --help
+exit: 0
+--- stdout
+Processes using clones: pid, program, the app they run under (a terminal, an editor, an agent in
+between), ports, age. --stop ends them; never clove itself or the shell running it
+
+Usage: clove ps [OPTIONS] [CLONES]...
+
+Arguments:
+  [CLONES]...  Clones (default: the one you are in; outside one, every clone)
+
+Options:
+      --all        Every clone of this repo
+  -C <DIR>         Run as if started in <DIR>
+      --json       Machine-readable output on stdout
+      --stop       Stop them: SIGHUP for shells, SIGTERM for the rest. Asks first in a terminal
+      --pid <PID>  With --stop: only these pids
+  -v, --verbose    Show every line of step output
+      --kill       With --stop: SIGKILL what still runs after 3s
+  -y, --yes        With --stop: don't ask
+  -h, --help       Print help
+--- stderr
+$ clove sessions --help
+exit: 0
+--- stdout
+Coding-agent sessions (Claude Code and its subagents, Codex, pi, Antigravity) linked to clones: the
+ones that made a clone, ran in it, ran on its branch, or named it in tool calls. Read from the
+agents' own logs (the last 30 days, CLOVE_SESSIONS_DAYS); nothing leaves the machine
+
+Usage: clove sessions [OPTIONS] [CLONE]
+       clove sessions <COMMAND>
+
+Commands:
+  show    Print a session's conversation: prompts, answers, tool calls and their results (clipped).
+          Takes an id or a unique prefix of one
+  resume  Rejoin a session: its agent's resume command, in the folder it ran in (mounting the clone
+          if needed). Refuses while it still runs
+  help    Print this message or the help of the given subcommand(s)
+
+Arguments:
+  [CLONE]  Clone (default: the one you are in; outside one, every clone)
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+      --all      Every clone of this repo
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove sessions show --help
+exit: 0
+--- stdout
+Print a session's conversation: prompts, answers, tool calls and their results (clipped). Takes an
+id or a unique prefix of one
+
+Usage: clove sessions show [OPTIONS] <ID>
+
+Arguments:
+  <ID>  
+
+Options:
+  -C <DIR>        Run as if started in <DIR>
+      --last <N>  Only the last N lines of the log that show something
+      --full      Tool results and thinking in full (as far as clove keeps them)
+      --json      Machine-readable output on stdout
+  -v, --verbose   Show every line of step output
+  -h, --help      Print help
+--- stderr
+$ clove sessions resume --help
+exit: 0
+--- stdout
+Rejoin a session: its agent's resume command, in the folder it ran in (mounting the clone if
+needed). Refuses while it still runs
+
+Usage: clove sessions resume [OPTIONS] <ID>
+
+Arguments:
+  <ID>  
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --dry-run  Print the command instead of running it
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove status --help
+exit: 0
+--- stdout
+Golden image and clone summary for this repo
+
+Usage: clove status [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove mount --help
+exit: 0
+--- stdout
+Mount clones (after a reboot). No argument: all of them
+
+Usage: clove mount [OPTIONS] [CLONES]...
+
+Arguments:
+  [CLONES]...  
+
+Options:
+      --all-repos  Every repo clove knows about
+  -C <DIR>         Run as if started in <DIR>
+      --json       Machine-readable output on stdout
+  -v, --verbose    Show every line of step output
+  -h, --help       Print help
+--- stderr
+$ clove unmount --help
+exit: 0
+--- stdout
+Unmount clones without deleting them. No argument: all of them
+
+Usage: clove unmount [OPTIONS] [CLONES]...
+
+Arguments:
+  [CLONES]...  
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+  -f, --force    Unmount even if files are open
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove doctor --help
+exit: 0
+--- stdout
+Check the machine and repo setup
+
+Usage: clove doctor [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove prune --help
+exit: 0
+--- stdout
+Remove clones whose pull request is merged (asks GitHub through `gh`), and plain git worktrees whose
+PR is merged and that are clean and unlocked. Lists them unless --apply, or you confirm the prompt
+
+Usage: clove prune [OPTIONS]
+
+Options:
+      --apply    Remove them and their branches without asking
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove log --help
+exit: 0
+--- stdout
+Clones and worktrees clove removed: when, by what (rm, prune, auto-prune, Claude Code, OpenCode),
+why, and how to get the branch back. Codex and Pi use the regular clove commands
+
+Usage: clove log [OPTIONS]
+
+Options:
+  -C <DIR>             Run as if started in <DIR>
+  -n, --limit <LIMIT>  How many, newest first [default: 20]
+      --all-repos      Every repo clove manages, not just this one
+      --json           Machine-readable output on stdout
+  -v, --verbose        Show every line of step output
+  -h, --help           Print help
+--- stderr
+$ clove stats --help
+exit: 0
+--- stdout
+How fast clones come: median and p90, where the time goes, which clones reran setup, golden image
+builds, and the recent creations
+
+Usage: clove stats [OPTIONS]
+
+Options:
+  -C <DIR>             Run as if started in <DIR>
+  -n, --limit <LIMIT>  Recent creations listed, newest first [default: 10]
+      --all-repos      Every repo clove manages, not just this one
+      --json           Machine-readable output on stdout
+  -v, --verbose        Show every line of step output
+  -h, --help           Print help
+--- stderr
+$ clove gc --help
+exit: 0
+--- stdout
+Find leftovers from interrupted operations
+
+Usage: clove gc [OPTIONS]
+
+Options:
+      --apply    Remove them (default: only list)
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove config --help
+exit: 0
+--- stdout
+Show the resolved config and where it comes from, or edit one layer
+
+Usage: clove config [OPTIONS]
+       clove config <COMMAND>
+
+Commands:
+  get    Show each setting, its value and the file it comes from (or one value)
+  set    Set one setting in one config file, keeping the rest of the file as is
+  unset  Remove a setting from one config file so a lower layer or the default applies
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -C <DIR>
+          Run as if started in <DIR>
+
+      --json
+          Machine-readable output on stdout
+
+  -v, --verbose
+          Show every line of step output
+
+      --write
+          Write .clove.toml with the current steps so the team can share them
+
+      --edit [<EDIT>]
+          Open a config file in $EDITOR, creating it if missing: you (this repo, only you), team
+          (.clove.toml) or all (every repo, only you)
+
+          Possible values:
+          - all:  ~/.config/clove/config.toml: every repo, only you
+          - team: .clove.toml in the repo: shared with the team
+          - you:  ~/.config/clove/repos/<repo>.toml: this repo, only you
+
+  -h, --help
+          Print help (see a summary with '-h')
+--- stderr
+$ clove config get --help
+exit: 0
+--- stdout
+Show each setting, its value and the file it comes from (or one value)
+
+Usage: clove config get [OPTIONS] [KEY]
+
+Arguments:
+  [KEY]
+          Possible values:
+          - base:               ref new clones branch from, e.g. origin/main
+          - clone_root:         where clones mount; {repo}, {repo_parent} and ~ expand
+          - image_size:         maximum size of each image; sparse, only used blocks cost disk
+          - fetch:              fetch the base ref before creating a clone
+          - fetch_interval:     skip that fetch when the last one is this recent, e.g. 5m
+          - spare:              keep one clone mounted ahead of time so new skips the mount (macOS)
+          - exec:               wrap step commands in direnv or mise; auto picks from the repo
+          - env:                extra environment for every step and clove run: NAME=value, ...
+          - copy:               files only your checkout has, copied into clones; comma separated
+            pathspecs
+          - detect:             detect steps from repo files when none are configured
+          - nested_installs:    nested projects with their own lockfile whose installs are warmed,
+            per kind (js, python, go, ...); a kind above it gets none and doctor names them; 0 turns
+            them off
+          - refresh.auto:       refresh in the background when a new clone finds the image stale
+          - refresh.max_age:    stale after this long, e.g. 12h, 2d
+          - refresh.max_behind: stale when the base is this many commits past the golden commit
+          - prune.auto:         the service removes clones whose PR merged, once clean and idle for
+            an hour; clove log lists them
+          - update.strategy:    how clove update brings a clone's branch onto the latest base
+          - update.resolver:    offered when an update stops on conflicts: run in the clone with a
+            prompt; e.g. claude --model opus, codex; off turns it off
+
+Options:
+  -C <DIR>
+          Run as if started in <DIR>
+
+      --json
+          Machine-readable output on stdout
+
+  -v, --verbose
+          Show every line of step output
+
+  -h, --help
+          Print help (see a summary with '-h')
+--- stderr
+$ clove config set --help
+exit: 0
+--- stdout
+Set one setting in one config file, keeping the rest of the file as is
+
+Usage: clove config set [OPTIONS] <KEY> <VALUE>
+
+Arguments:
+  <KEY>
+          Possible values:
+          - base:               ref new clones branch from, e.g. origin/main
+          - clone_root:         where clones mount; {repo}, {repo_parent} and ~ expand
+          - image_size:         maximum size of each image; sparse, only used blocks cost disk
+          - fetch:              fetch the base ref before creating a clone
+          - fetch_interval:     skip that fetch when the last one is this recent, e.g. 5m
+          - spare:              keep one clone mounted ahead of time so new skips the mount (macOS)
+          - exec:               wrap step commands in direnv or mise; auto picks from the repo
+          - env:                extra environment for every step and clove run: NAME=value, ...
+          - copy:               files only your checkout has, copied into clones; comma separated
+            pathspecs
+          - detect:             detect steps from repo files when none are configured
+          - nested_installs:    nested projects with their own lockfile whose installs are warmed,
+            per kind (js, python, go, ...); a kind above it gets none and doctor names them; 0 turns
+            them off
+          - refresh.auto:       refresh in the background when a new clone finds the image stale
+          - refresh.max_age:    stale after this long, e.g. 12h, 2d
+          - refresh.max_behind: stale when the base is this many commits past the golden commit
+          - prune.auto:         the service removes clones whose PR merged, once clean and idle for
+            an hour; clove log lists them
+          - update.strategy:    how clove update brings a clone's branch onto the latest base
+          - update.resolver:    offered when an update stops on conflicts: run in the clone with a
+            prompt; e.g. claude --model opus, codex; off turns it off
+
+  <VALUE>
+          
+
+Options:
+  -C <DIR>
+          Run as if started in <DIR>
+
+      --layer <LAYER>
+          Which file: you (this repo, only you), team (.clove.toml) or all (every repo, only you)
+
+          Possible values:
+          - all:  ~/.config/clove/config.toml: every repo, only you
+          - team: .clove.toml in the repo: shared with the team
+          - you:  ~/.config/clove/repos/<repo>.toml: this repo, only you
+          
+          [default: you]
+
+      --json
+          Machine-readable output on stdout
+
+  -v, --verbose
+          Show every line of step output
+
+  -h, --help
+          Print help (see a summary with '-h')
+--- stderr
+$ clove config unset --help
+exit: 0
+--- stdout
+Remove a setting from one config file so a lower layer or the default applies
+
+Usage: clove config unset [OPTIONS] <KEY>
+
+Arguments:
+  <KEY>
+          Possible values:
+          - base:               ref new clones branch from, e.g. origin/main
+          - clone_root:         where clones mount; {repo}, {repo_parent} and ~ expand
+          - image_size:         maximum size of each image; sparse, only used blocks cost disk
+          - fetch:              fetch the base ref before creating a clone
+          - fetch_interval:     skip that fetch when the last one is this recent, e.g. 5m
+          - spare:              keep one clone mounted ahead of time so new skips the mount (macOS)
+          - exec:               wrap step commands in direnv or mise; auto picks from the repo
+          - env:                extra environment for every step and clove run: NAME=value, ...
+          - copy:               files only your checkout has, copied into clones; comma separated
+            pathspecs
+          - detect:             detect steps from repo files when none are configured
+          - nested_installs:    nested projects with their own lockfile whose installs are warmed,
+            per kind (js, python, go, ...); a kind above it gets none and doctor names them; 0 turns
+            them off
+          - refresh.auto:       refresh in the background when a new clone finds the image stale
+          - refresh.max_age:    stale after this long, e.g. 12h, 2d
+          - refresh.max_behind: stale when the base is this many commits past the golden commit
+          - prune.auto:         the service removes clones whose PR merged, once clean and idle for
+            an hour; clove log lists them
+          - update.strategy:    how clove update brings a clone's branch onto the latest base
+          - update.resolver:    offered when an update stops on conflicts: run in the clone with a
+            prompt; e.g. claude --model opus, codex; off turns it off
+
+Options:
+  -C <DIR>
+          Run as if started in <DIR>
+
+      --layer <LAYER>
+          Possible values:
+          - all:  ~/.config/clove/config.toml: every repo, only you
+          - team: .clove.toml in the repo: shared with the team
+          - you:  ~/.config/clove/repos/<repo>.toml: this repo, only you
+          
+          [default: you]
+
+      --json
+          Machine-readable output on stdout
+
+  -v, --verbose
+          Show every line of step output
+
+  -h, --help
+          Print help (see a summary with '-h')
+--- stderr
+$ clove repos --help
+exit: 0
+--- stdout
+Every repo clove manages: clones, golden image state, merged clones
+
+Usage: clove repos [OPTIONS]
+
+Options:
+  -C <DIR>          Run as if started in <DIR>
+      --candidates  Instead, git repos on this machine clove doesn't manage yet, most recently used
+                    first (looks in the usual code folders)
+      --json        Machine-readable output on stdout
+  -v, --verbose     Show every line of step output
+  -h, --help        Print help
+--- stderr
+$ clove deinit --help
+exit: 0
+--- stdout
+Delete the golden image and clove's state for this repo
+
+Usage: clove deinit [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove service --help
+exit: 0
+--- stdout
+Background agents: remount clones at login, keep golden images fresh
+
+Usage: clove service [OPTIONS] <COMMAND>
+
+Commands:
+  install    Install the launchd agents
+  uninstall  Remove the launchd agents
+  status     Show whether the agents are installed
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove service install --help
+exit: 0
+--- stdout
+Install the launchd agents
+
+Usage: clove service install [OPTIONS]
+
+Options:
+  -C <DIR>             Run as if started in <DIR>
+      --every <EVERY>  Fallback check for repos nobody fetches in, e.g. 1h, 4h. Fetches and pulls
+                       trigger a check right away [default: 4h]
+      --json           Machine-readable output on stdout
+  -v, --verbose        Show every line of step output
+  -h, --help           Print help
+--- stderr
+$ clove service uninstall --help
+exit: 0
+--- stdout
+Remove the launchd agents
+
+Usage: clove service uninstall [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove service status --help
+exit: 0
+--- stdout
+Show whether the agents are installed
+
+Usage: clove service status [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove agents --help
+exit: 0
+--- stdout
+Teach Claude Code, Codex, OpenCode and Pi to use clove: skills, global instructions, and hooks or
+extensions where supported
+
+Usage: clove agents [OPTIONS] <COMMAND>
+
+Commands:
+  install  Write the skill, instructions and hooks. Running it again updates them
+  remove   Take out everything `install` wrote, leaving the rest of each file as it was
+  status   What is installed where
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove agents install --help
+exit: 0
+--- stdout
+Write the skill, instructions and hooks. Running it again updates them
+
+Usage: clove agents install [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove agents remove --help
+exit: 0
+--- stdout
+Take out everything `install` wrote, leaving the rest of each file as it was
+
+Usage: clove agents remove [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove agents status --help
+exit: 0
+--- stdout
+What is installed where
+
+Usage: clove agents status [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove guide --help
+exit: 0
+--- stdout
+How to use clove, written for coding agents (what `clove agents install` points them to)
+
+Usage: clove guide [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove hook --help
+exit: 0
+--- stdout
+Hooks for Claude Code, OpenCode and Pi. Codex uses instructions only
+
+Usage: clove hook [OPTIONS] <COMMAND>
+
+Commands:
+  claude                    Print the settings.json block that makes Claude Code use clove for
+                            worktrees
+  opencode                  Print the OpenCode plugin (worktree strategy and context hint)
+  pi                        Print the Pi extension (managed-repo prompt hint)
+  worktree-create           Claude Code WorktreeCreate hook: JSON on stdin, prints the clone path
+  worktree-remove           Claude Code WorktreeRemove hook: JSON on stdin with worktree_path
+  opencode-worktree-create  OpenCode worktree create: JSON on stdin; prints the resulting directory
+                            as JSON
+  opencode-worktree-remove  OpenCode worktree remove: JSON on stdin with directory and force
+  opencode-worktree-list    OpenCode worktree list: JSON on stdin; prints clove's worktree inventory
+                            as JSON
+  help                      Print this message or the help of the given subcommand(s)
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove hook claude --help
+exit: 0
+--- stdout
+Print the settings.json block that makes Claude Code use clove for worktrees
+
+Usage: clove hook claude [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove hook opencode --help
+exit: 0
+--- stdout
+Print the OpenCode plugin (worktree strategy and context hint)
+
+Usage: clove hook opencode [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove hook pi --help
+exit: 0
+--- stdout
+Print the Pi extension (managed-repo prompt hint)
+
+Usage: clove hook pi [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove hook worktree-create --help
+exit: 0
+--- stdout
+Claude Code WorktreeCreate hook: JSON on stdin, prints the clone path
+
+Usage: clove hook worktree-create [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove hook worktree-remove --help
+exit: 0
+--- stdout
+Claude Code WorktreeRemove hook: JSON on stdin with worktree_path
+
+Usage: clove hook worktree-remove [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove hook opencode-worktree-create --help
+exit: 0
+--- stdout
+OpenCode worktree create: JSON on stdin; prints the resulting directory as JSON
+
+Usage: clove hook opencode-worktree-create [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove hook opencode-worktree-remove --help
+exit: 0
+--- stdout
+OpenCode worktree remove: JSON on stdin with directory and force
+
+Usage: clove hook opencode-worktree-remove [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove hook opencode-worktree-list --help
+exit: 0
+--- stdout
+OpenCode worktree list: JSON on stdin; prints clove's worktree inventory as JSON
+
+Usage: clove hook opencode-worktree-list [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove shell-init --help
+exit: 0
+--- stdout
+Shell integration (cd into clones, completions). `--install` adds it to your rc file; without it,
+prints the code for `eval "$(clove shell-init zsh)"`
+
+Usage: clove shell-init [OPTIONS] [SHELL]
+
+Arguments:
+  [SHELL]  Default: your $SHELL [possible values: zsh, bash, fish]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --install  Add the line to ~/.zshrc, ~/.bashrc or fish's config.fish
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove tui --help
+exit: 0
+--- stdout
+Terminal UI: repos, clones, live progress. Bare `clove` opens it too
+
+Usage: clove tui [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove upgrade --help
+exit: 0
+--- stdout
+Upgrade clove (and the app) with Homebrew, then restart the service. Other installs get the download
+link
+
+Usage: clove upgrade [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --check    Only ask GitHub for the latest release and say
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove watch-prs --help
+exit: 0
+--- stdout
+The service's PR watcher: asks GitHub about the clones' PRs, and auto-prunes the merged ones when
+`prune.auto` is on
+
+Usage: clove watch-prs [OPTIONS]
+
+Options:
+      --all-repos  Every repo clove knows about
+  -C <DIR>         Run as if started in <DIR>
+      --json       Machine-readable output on stdout
+  -v, --verbose    Show every line of step output
+  -h, --help       Print help
+--- stderr
+$ clove check-prs --help
+exit: 0
+--- stdout
+Refresh the PR cache `clove ls` shows (run in the background by ls)
+
+Usage: clove check-prs [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove remove-pending --help
+exit: 0
+--- stdout
+Wait for clones marked "remove when free" and remove them (run in the background by `clove rm`)
+
+Usage: clove remove-pending [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove spare --help
+exit: 0
+--- stdout
+Make the spare clone `new` claims, mounted ahead of time (run in the background after new, init,
+refresh and at login). macOS
+
+Usage: clove spare [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --discard  Detach and delete it instead
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove hook check --help
+exit: 0
+--- stdout
+Usage: clove hook check [OPTIONS]
+
+Options:
+      --dir <DIR>  
+      --json       Machine-readable output on stdout
+  -v, --verbose    Show every line of step output
+  -h, --help       Print help
+--- stderr
+$ clove hook opencode-worktree-abort --help
+exit: 0
+--- stdout
+Roll back only the clone reserved by an interrupted OpenCode create
+
+Usage: clove hook opencode-worktree-abort [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove service sync --help
+exit: 0
+--- stdout
+Rewrite installed agents for this CLI (agents start it when they run an older copy). Waits for
+process `after` to exit first
+
+Usage: clove service sync [OPTIONS]
+
+Options:
+      --after <AFTER>  
+  -C <DIR>             Run as if started in <DIR>
+      --json           Machine-readable output on stdout
+  -v, --verbose        Show every line of step output
+  -h, --help           Print help
+--- stderr

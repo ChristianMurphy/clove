@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove deinit --json
+exit: 1
+--- stdout
+{"error":"remove the clones first (`clove ls`), or `clove rm --all`"}
+--- stderr

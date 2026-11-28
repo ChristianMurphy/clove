@@ -1,0 +1,12 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove checkpoint feat-a two
+exit: 0
+--- stdout
+--- stderr
+checkpoint feat-a
+  ✓ save git state  [T]
+  ✓ freeze image  [T]
+
+● feat-a@two saved in [T]

@@ -1,0 +1,9 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove ls --worktrees
+exit: 0
+--- stdout
+   NAME  BRANCH  STATE  PR  PATH
+◇  plain  plain  clean  -  [TMP]/plain
+--- stderr

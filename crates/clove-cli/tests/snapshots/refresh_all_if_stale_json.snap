@@ -1,0 +1,13 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove refresh --all-repos --if-stale --json
+exit: 0
+--- stdout
+[
+  {
+    "repo": "app",
+    "skipped": "fresh"
+  }
+]
+--- stderr

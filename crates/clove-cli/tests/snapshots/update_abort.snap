@@ -1,0 +1,8 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove update feat-d --abort
+exit: 1
+--- stdout
+--- stderr
+✗ feat-d: `feat-d` has no update in progress

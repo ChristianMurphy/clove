@@ -1,0 +1,32 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove rewind feat-a one --json
+exit: 0
+--- stdout
+{
+  "clone": "feat-a",
+  "to": "one",
+  "saved": "before-rewind",
+  "branch_moved": null,
+  "timings": [
+    {
+      "step": "save git state",
+      "ms": [N]
+    },
+    {
+      "step": "freeze image",
+      "ms": [N]
+    },
+    {
+      "step": "restore image",
+      "ms": [N]
+    },
+    {
+      "step": "restore git",
+      "ms": [N]
+    }
+  ],
+  "total_ms": [N]
+}
+--- stderr

@@ -1,0 +1,12 @@
+---
+source: crates/clove-cli/tests/cli.rs
+---
+$ clove config unset update.strategy --json
+exit: 0
+--- stdout
+{
+  "key": "update.strategy",
+  "removed": true,
+  "path": "[TMP]/repos/app.toml"
+}
+--- stderr
