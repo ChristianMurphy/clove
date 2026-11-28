@@ -51,6 +51,6 @@ pub use ops::{
     RepoSummary,
 };
 pub use preview::{InitPreview, PreviewStep};
-pub use prune::{Checks, Cleanup, MergeCheck, Pr, PrState, PruneCache, Verdict, WorktreeCheck};
+pub use prune::{Checks, Cleanup, MergeCheck, Pr, PrState, PrWatch, PruneCache, Verdict, WorktreeCheck};
 pub use repo::{CloneInfo, CloneMeta, Clove, GoldenMeta, RepoRecord, known_repos, state_home};
 pub use worktrees::{AdoptOptions, OtherWorktree};

@@ -1,8 +1,10 @@
 //! Linux: systemd user units.
 //!   clove-mount.service    `clove mount --all-repos` at login (default.target)
-//!   clove-refresh.service  `clove refresh --all-repos --if-stale --prs`, run by:
+//!   clove-refresh.service  `clove refresh --all-repos --if-stale`, run by:
 //!   clove-refresh.timer    every `every` seconds
 //!   clove-refresh.path     PathChanged= on each known repo's FETCH_HEAD
+//!   clove-prs.service      `clove watch-prs --all-repos`, run by:
+//!   clove-prs.timer        every minute
 
 use super::{DEFAULT_EVERY, watch_paths};
 use crate::util::home;
@@ -14,6 +16,8 @@ const MOUNT: &str = "clove-mount.service";
 const REFRESH: &str = "clove-refresh.service";
 const TIMER: &str = "clove-refresh.timer";
 const PATH: &str = "clove-refresh.path";
+const PRS: &str = "clove-prs.service";
+const PRS_TIMER: &str = "clove-prs.timer";
 
 fn unit_dir() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
@@ -100,9 +104,27 @@ fn mount_unit(ctx: &Ctx) -> String {
 fn refresh_unit(ctx: &Ctx) -> String {
     ctx.service(
         "clove: refresh stale golden images",
-        &["refresh", "--all-repos", "--if-stale", "--prs"],
+        &["refresh", "--all-repos", "--if-stale"],
         "dev.clove.refresh.log",
         "Nice=10\nIOSchedulingClass=idle\n",
+    )
+}
+
+fn prs_unit(ctx: &Ctx) -> String {
+    ctx.service(
+        "clove: check whether the clones' PRs are merged",
+        &["watch-prs", "--all-repos"],
+        "dev.clove.prs.log",
+        "Nice=10\n",
+    )
+}
+
+fn prs_timer_unit() -> String {
+    let every = crate::prune::PR_TICK_SECS;
+    format!(
+        "[Unit]\nDescription=clove: check PRs every minute\n\n\
+         [Timer]\nOnActiveSec=10s\nOnUnitActiveSec={every}s\nUnit={PRS}\n\n\
+         [Install]\nWantedBy=timers.target\n"
     )
 }
 
@@ -149,6 +171,8 @@ pub fn install(every: u64) -> Result<Vec<PathBuf>> {
         (MOUNT, mount_unit(&ctx)),
         (REFRESH, refresh_unit(&ctx)),
         (TIMER, timer_unit(every)),
+        (PRS, prs_unit(&ctx)),
+        (PRS_TIMER, prs_timer_unit()),
     ];
     // A path unit with no paths is invalid; drop it until a repo exists.
     if watch.is_empty() {
@@ -164,7 +188,7 @@ pub fn install(every: u64) -> Result<Vec<PathBuf>> {
         written.push(p);
     }
     systemctl(&["daemon-reload"]);
-    let mut enable = vec!["enable", "--now", "--no-block", MOUNT, TIMER];
+    let mut enable = vec!["enable", "--now", "--no-block", MOUNT, TIMER, PRS_TIMER];
     if !watch.is_empty() {
         enable.push(PATH);
     }
@@ -190,9 +214,9 @@ pub fn sync() -> Result<bool> {
 }
 
 pub fn uninstall() -> Result<Vec<PathBuf>> {
-    systemctl(&["disable", "--now", MOUNT, TIMER, PATH, REFRESH]);
+    systemctl(&["disable", "--now", MOUNT, TIMER, PATH, REFRESH, PRS_TIMER, PRS]);
     let mut removed = vec![];
-    for name in [MOUNT, REFRESH, TIMER, PATH] {
+    for name in [MOUNT, REFRESH, TIMER, PATH, PRS, PRS_TIMER] {
         let p = unit_path(name);
         if p.exists() {
             std::fs::remove_file(&p)?;
@@ -202,6 +226,12 @@ pub fn uninstall() -> Result<Vec<PathBuf>> {
     systemctl(&["daemon-reload"]);
     Ok(removed)
 }
+
+pub fn watches_prs() -> bool {
+    unit_path(PRS_TIMER).exists()
+}
+
+pub const PRS_LABEL: &str = PRS_TIMER;
 
 pub fn installed() -> Vec<(String, bool)> {
     [MOUNT, TIMER]
@@ -237,9 +267,20 @@ mod tests {
     #[test]
     fn refresh_runs_low_priority_without_install_section() {
         let u = refresh_unit(&ctx());
-        assert!(u.contains("\"refresh\" \"--all-repos\" \"--if-stale\" \"--prs\""));
+        assert!(u.contains("\"refresh\" \"--all-repos\" \"--if-stale\"\n"));
         assert!(u.contains("IOSchedulingClass=idle"));
         assert!(!u.contains("[Install]"));
+    }
+
+    #[test]
+    fn prs_timer_ticks_every_minute() {
+        let u = prs_unit(&ctx());
+        assert!(u.contains("\"watch-prs\" \"--all-repos\"\n"));
+        let t = prs_timer_unit();
+        assert!(t.contains("OnUnitActiveSec=60s"));
+        assert!(t.contains("Unit=clove-prs.service"));
+        // The refresh timer's interval is read from its own unit, not this one.
+        assert_eq!(parse_every(&timer_unit(7200)), Some(7200));
     }
 
     #[test]

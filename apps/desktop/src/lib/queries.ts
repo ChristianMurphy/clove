@@ -182,7 +182,9 @@ export function usePrCheck(root: string | undefined) {
       return checks.length;
     },
     enabled: !!root,
-    refetchInterval: 5 * 60_000,
+    // Cheap: the backend answers from the service's cache, and asks GitHub
+    // only when no check is under five minutes old.
+    refetchInterval: 60_000,
     refetchOnWindowFocus: false,
     retry: false,
   });

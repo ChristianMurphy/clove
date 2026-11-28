@@ -598,11 +598,12 @@ pub async fn branch_candidates(root: PathBuf) -> CmdResult<Vec<clove_core::Branc
     block(move || Ok(Clove::open(&root)?.branch_candidates())).await
 }
 
-/// Asks GitHub about the clones' PRs (without mounting any) and returns the
-/// fresh checks; they also land in the cache `prs` reads.
+/// The clones' PR checks: the service's (or another UI's) recent ones from
+/// the cache, else a fresh GitHub check (without mounting any) that lands
+/// in the cache `prs` reads.
 #[tauri::command]
 pub async fn check_prs(root: PathBuf) -> CmdResult<Vec<MergeCheck>> {
-    block(move || Ok(Clove::open(&root)?.merge_checks(false)?.0)).await
+    block(move || Clove::open(&root)?.pr_checks_for_ui()).await
 }
 
 /// Leftovers plus clones and plain worktrees whose PR is merged. `apply`

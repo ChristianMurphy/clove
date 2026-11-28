@@ -1,4 +1,4 @@
-//! macOS: two launchd agents.
+//! macOS: three launchd agents.
 
 use super::{DEFAULT_EVERY, watch_paths};
 use crate::util::home;
@@ -8,6 +8,7 @@ use std::process::Command;
 
 const MOUNT: &str = "dev.clove.mount";
 const REFRESH: &str = "dev.clove.refresh";
+const PRS: &str = "dev.clove.prs";
 
 fn plist_path(label: &str) -> PathBuf {
     home().join("Library/LaunchAgents").join(format!("{label}.plist"))
@@ -68,9 +69,10 @@ fn uid() -> String {
     unsafe { libc::getuid() }.to_string()
 }
 
-/// Installs both agents. The refresh agent runs `refresh --all-repos --if-stale`
+/// Installs the agents. The refresh agent runs `refresh --all-repos --if-stale`
 /// when any repo's FETCH_HEAD changes and every `every` seconds; fresh repos
 /// cost one fetch at most (none within `fetch_interval` of the last one).
+/// The PR agent runs `watch-prs --all-repos` every minute.
 pub fn install(every: u64) -> Result<Vec<PathBuf>> {
     let mount = plist(MOUNT, &["mount", "--all-repos"], "  <key>RunAtLoad</key><true/>")?;
     let watch: String = watch_paths()
@@ -79,15 +81,24 @@ pub fn install(every: u64) -> Result<Vec<PathBuf>> {
         .collect();
     let refresh = plist(
         REFRESH,
-        &["refresh", "--all-repos", "--if-stale", "--prs"],
+        &["refresh", "--all-repos", "--if-stale"],
         &format!(
             "  <key>StartInterval</key><integer>{every}</integer>\n  \
              <key>ThrottleInterval</key><integer>30</integer>\n  \
              <key>WatchPaths</key>\n  <array>\n{watch}  </array>"
         ),
     )?;
+    let prs = plist(
+        PRS,
+        &["watch-prs", "--all-repos"],
+        &format!(
+            "  <key>RunAtLoad</key><true/>\n  \
+             <key>StartInterval</key><integer>{}</integer>",
+            crate::prune::PR_TICK_SECS
+        ),
+    )?;
     let mut written = vec![];
-    for (label, body) in [(MOUNT, mount), (REFRESH, refresh)] {
+    for (label, body) in [(MOUNT, mount), (REFRESH, refresh), (PRS, prs)] {
         let p = plist_path(label);
         std::fs::create_dir_all(p.parent().context("LaunchAgents")?)?;
         launchctl(&["bootout", &format!("gui/{}/{label}", uid())]);
@@ -117,7 +128,7 @@ pub fn sync() -> Result<bool> {
 
 pub fn uninstall() -> Result<Vec<PathBuf>> {
     let mut removed = vec![];
-    for label in [MOUNT, REFRESH] {
+    for label in [MOUNT, REFRESH, PRS] {
         launchctl(&["bootout", &format!("gui/{}/{label}", uid())]);
         let p = plist_path(label);
         if p.exists() {
@@ -127,6 +138,12 @@ pub fn uninstall() -> Result<Vec<PathBuf>> {
     }
     Ok(removed)
 }
+
+pub fn watches_prs() -> bool {
+    plist_path(PRS).exists()
+}
+
+pub const PRS_LABEL: &str = PRS;
 
 pub fn installed() -> Vec<(String, bool)> {
     [MOUNT, REFRESH]

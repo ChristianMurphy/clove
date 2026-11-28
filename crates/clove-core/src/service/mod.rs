@@ -1,6 +1,7 @@
 //! The background service: remount clones at login; refresh stale golden
 //! images when a repo's base is fetched (FETCH_HEAD changes) and on a slow
-//! timer otherwise. launchd agents on macOS, systemd user units on Linux.
+//! timer otherwise; check the clones' PRs every minute. launchd agents on
+//! macOS, systemd user units on Linux.
 
 #[cfg(target_os = "macos")]
 mod launchd;
@@ -10,6 +11,19 @@ mod systemd;
 #[cfg(target_os = "macos")]
 use launchd as platform;
 pub use platform::installed;
+
+/// The service's PR watcher is installed (it came after the first two
+/// agents, so a service from an older clove lacks it until synced).
+pub fn watches_prs() -> bool {
+    !disabled() && platform::watches_prs()
+}
+
+/// Every agent or unit with whether it is installed, for `service status`.
+pub fn status() -> Vec<(String, bool)> {
+    let mut v = installed();
+    v.push((platform::PRS_LABEL.to_string(), platform::watches_prs()));
+    v
+}
 #[cfg(target_os = "linux")]
 use systemd as platform;
 
@@ -58,7 +72,7 @@ pub const DEFAULT_EVERY: u64 = 4 * 3600;
 
 /// What `install` sets up, for prompts.
 pub const AGENTS: &str = if cfg!(target_os = "macos") {
-    "two launchd agents"
+    "three launchd agents"
 } else {
     "systemd user units"
 };
