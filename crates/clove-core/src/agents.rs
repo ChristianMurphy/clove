@@ -1229,6 +1229,13 @@ mod tests {
         for (p, body) in &plugins {
             assert!(body.as_bytes().starts_with(MANAGED_FILE_PREFIX));
             assert_eq!(read(p), *body);
+            for tool in ["clove_new", "clove_list", "clove_remove"] {
+                assert!(
+                    read(p).contains(&format!("name: \"{tool}\"")),
+                    "{tool} in {}",
+                    p.display()
+                );
+            }
             std::fs::write(p, [MANAGED_FILE_PREFIX, b"old version\n"].concat()).unwrap();
         }
         let outdated = status_with(&env)

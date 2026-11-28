@@ -55,13 +55,66 @@ function runClove(args, { cwd, stdin, signal, timeoutMs } = {}) {
         reject(stopReason);
       } else if (spawnError) reject(spawnError);
       else if (code === 0) resolve(stdout);
-      else reject(Object.assign(new Error(stderr.trim() || `clove exited (${code ?? killedBy})`), { code, stderr }));
+      else reject(Object.assign(new Error(stderr.trim() || `clove exited (${code ?? killedBy})`), { code, stderr, stdout }));
     });
     signal?.addEventListener("abort", onAbort, { once: true });
     if (timeoutMs != null) timer = setTimeout(() => stop(new Error("clove timed out")), timeoutMs);
     child.stdin.end(stdin);
   });
 }
+
+// With --json, clove reports failures on stdout as {"error": "..."}.
+async function cloveJson(args, cwd, signal) {
+  let stdout;
+  try {
+    stdout = await runClove(args, { cwd, signal });
+  } catch (error) {
+    let reported;
+    try {
+      reported = JSON.parse(error?.stdout ?? "")?.error;
+    } catch {}
+    throw reported ? new Error(reported) : error;
+  }
+  return JSON.parse(stdout);
+}
+
+const TOOLS = [
+  {
+    name: "clove_new",
+    description: "Create a clove clone: a git worktree with dependencies installed, ready in about a second. Use it instead of `git worktree add`. Returns the clone's path, name and branch.",
+    input: {
+      type: "object",
+      properties: {
+        branch: { type: "string", description: "Branch to check out, created from base if it does not exist. `pr:123` checks out pull request 123. Omit for a generated name." },
+        base: { type: "string", description: "Start point for a new branch." },
+      },
+      additionalProperties: false,
+    },
+    args: ({ branch, base }) => ["new", "--json", ...(base ? ["--base", base] : []), ...(branch ? ["--", branch] : [])],
+    result: ({ path, name, branch }) => ({ path, name, branch }),
+  },
+  {
+    name: "clove_list",
+    description: "List this repo's clove clones: name, branch, path and git state.",
+    input: { type: "object", properties: {}, additionalProperties: false },
+    args: () => ["ls", "--json"],
+    result: (clones) => clones.map(({ name, branch, path, dirty, ahead, behind }) => ({ name, branch, path, dirty, ahead, behind })),
+  },
+  {
+    name: "clove_remove",
+    description: "Remove a clove clone by name, with its branch unless that holds unpushed work. Remove only clones you made. Refuses a clone with uncommitted changes.",
+    input: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Clone name, as clove_list shows it." },
+        force: { type: "boolean", description: "Discard uncommitted changes. Only when the user explicitly asked for that." },
+      },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    args: ({ name, force }) => ["rm", "--json", ...(force ? ["--force"] : []), "--", name],
+  },
+];
 
 async function isManaged(cwd) {
   try {
@@ -123,6 +176,17 @@ export default Plugin.define({
           return JSON.parse(stdout);
         },
       });
+    });
+    await ctx.tool.transform((editor) => {
+      for (const { args, result = (json) => json, ...tool } of TOOLS) {
+        editor.add({
+          ...tool,
+          async execute(input, { signal }) {
+            const output = result(await cloveJson(args(input ?? {}), projectDir, signal));
+            return { content: JSON.stringify(output) };
+          },
+        });
+      }
     });
     await ctx.session.hook("context", (event) => {
       event.system.push({ type: "text", text: MANAGED_HINT });

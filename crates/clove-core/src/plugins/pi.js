@@ -1,16 +1,89 @@
 // Managed by clove (`clove agents install`; `clove agents remove` removes this file).
 const MANAGED_HINT = "This repository is managed by clove. Use `clove new <branch> --json` instead of `git worktree add`, and run `clove guide` for commands.";
 
+const TOOLS = [
+  {
+    name: "clove_new",
+    label: "clove new",
+    description: "Create a clove clone: a git worktree with dependencies installed, ready in about a second. Use it instead of `git worktree add`. Returns the clone's path, name and branch.",
+    parameters: {
+      type: "object",
+      properties: {
+        branch: { type: "string", description: "Branch to check out, created from base if it does not exist. `pr:123` checks out pull request 123. Omit for a generated name." },
+        base: { type: "string", description: "Start point for a new branch." },
+      },
+      additionalProperties: false,
+    },
+    args: ({ branch, base }) => ["new", "--json", ...(base ? ["--base", base] : []), ...(branch ? ["--", branch] : [])],
+    result: ({ path, name, branch }) => ({ path, name, branch }),
+  },
+  {
+    name: "clove_list",
+    label: "clove ls",
+    description: "List this repo's clove clones: name, branch, path and git state.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    args: () => ["ls", "--json"],
+    result: (clones) => clones.map(({ name, branch, path, dirty, ahead, behind }) => ({ name, branch, path, dirty, ahead, behind })),
+  },
+  {
+    name: "clove_remove",
+    label: "clove rm",
+    description: "Remove a clove clone by name, with its branch unless that holds unpushed work. Remove only clones you made. Refuses a clone with uncommitted changes.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Clone name, as clove_list shows it." },
+        force: { type: "boolean", description: "Discard uncommitted changes. Only when the user explicitly asked for that." },
+      },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    args: ({ name, force }) => ["rm", "--json", ...(force ? ["--force"] : []), "--", name],
+  },
+];
+
+async function isManaged(pi, cwd) {
+  try {
+    const res = await pi.exec("clove", ["hook", "check"], { cwd, timeout: 3000 });
+    return res.code === 0 && JSON.parse(res.stdout)?.managed === true;
+  } catch {
+    return false;
+  }
+}
+
+// With --json, clove reports failures on stdout as {"error": "..."}.
+async function cloveJson(pi, args, cwd, signal) {
+  const res = await pi.exec("clove", args, { cwd, signal });
+  let json;
+  try {
+    json = JSON.parse(res.stdout);
+  } catch {}
+  if (res.code !== 0) throw new Error(json?.error ?? (res.stderr.trim() || `clove exited (${res.code})`));
+  return json;
+}
+
+function registerTools(pi) {
+  for (const { args, result = (json) => json, ...tool } of TOOLS) {
+    pi.registerTool({
+      ...tool,
+      async execute(_id, params, signal, _onUpdate, ctx) {
+        const details = result(await cloveJson(pi, args(params ?? {}), ctx.cwd, signal));
+        return { content: [{ type: "text", text: JSON.stringify(details) }], details };
+      },
+    });
+  }
+}
+
 export default function (pi) {
+  let registered = false;
+  pi.on("session_start", async (_event, ctx) => {
+    if (registered || !await isManaged(pi, ctx.cwd)) return;
+    registered = true;
+    registerTools(pi);
+  });
+
   pi.on("before_agent_start", async (event, ctx) => {
-    let managed;
-    try {
-      const res = await pi.exec("clove", ["hook", "check"], { cwd: ctx.cwd, timeout: 3000 });
-      managed = res.code === 0 && JSON.parse(res.stdout)?.managed === true;
-    } catch {
-      return;
-    }
-    if (!managed) return;
+    if (!await isManaged(pi, ctx.cwd)) return;
     const opts = event.systemPromptOptions;
     if (opts && opts.forceSystemPrompt === undefined && !opts.customPrompt && Array.isArray(opts.promptGuidelines)) {
       if (!opts.promptGuidelines.includes(MANAGED_HINT)) opts.promptGuidelines.push(MANAGED_HINT);
