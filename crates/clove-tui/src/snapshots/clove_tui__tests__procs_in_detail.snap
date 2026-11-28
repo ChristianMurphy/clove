@@ -9,10 +9,10 @@ expression: s
 ╭ repos ─────────────╮╭ clones 5 ──────────────────────────────────────────────────────────────────────────────╮╭ feat-login ──────────────────────────────────╮
 │ ▌ app          5 ● ││   NAME                    BRANCH                     CHANGES       AGE    SIZE         ││                                              │
 │   mono         2 ● ││ ◉ feat-login              feat/login                 dirty ↑2       5m     14M         ││  branch  feat/login  ↑2                      │
-│   web       set up ││ ◉ fix-race                fix/race                   ↑1 ↓3          3h    230M         ││  head    9f8e7d6c5b                          │
+│   web       set up ││ ● fix-race                fix/race                   ↑1 ↓3          3h    230M         ││  head    9f8e7d6c5b                          │
 │ + add repo         ││ ○ spike-cache             spike/cache                unmounted      3h     14M         ││  status  ● mounted · dirty · 14M             │
 │                    ││ ● pierre-onboarding-flow  pierre/onboarding-flow-v2  clean          4d     14M         ││  from    gen 3 · 5m old                      │
-│                    ││ ● detached                detached @9f8e7d6          clean          3h     14M         ││  in use  zsh, node in Ghostty · p lists      │
+│                    ││ ● detached                detached @9f8e7d6          clean          3h     14M         ││  procs   zsh, node in Ghostty · p lists      │
 │                    ││                                                                                        ││  path    /work/app.clove/feat-login/app      │
 │                    ││                                                                                        ││                                              │
 │                    ││                                                                                        ││  TIMINGS                               3.2s  │

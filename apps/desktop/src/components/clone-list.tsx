@@ -65,7 +65,7 @@ import { setBulbs, setUi, useUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { Empty } from "./empty";
 import { PointerMenu } from "./pointer-menu";
-import { holders, InUse } from "./processes";
+import { holders, InUse, busy as inUseBy } from "./processes";
 import { Shortcut } from "./shortcut";
 import { StatusDot } from "./status-dot";
 
@@ -589,7 +589,11 @@ function CloneRow({
             {c.removing_when_free ? (
               <button
                 type="button"
-                title={procs?.length ? `Waits for ${holders(procs)} to exit: show them` : "Goes once nothing uses it"}
+                title={
+                  inUseBy(procs).length
+                    ? `Waits for ${holders(inUseBy(procs))} to exit: show them`
+                    : "Goes once nothing uses it"
+                }
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -597,7 +601,7 @@ function CloneRow({
                 }}
                 className="min-w-0 truncate rounded-full bg-foreground/[0.06] px-1.5 text-[11px] leading-[18px] text-muted-foreground hover:bg-foreground/[0.1] hover:text-foreground"
               >
-                removing when free{procs?.length ? ` · waits on ${holders(procs)}` : ""}
+                removing when free{inUseBy(procs).length ? ` · waits on ${holders(inUseBy(procs))}` : ""}
               </button>
             ) : (
               c.mounted && <InUse root={root} name={c.name} procs={procs} />

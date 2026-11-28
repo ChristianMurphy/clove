@@ -108,6 +108,7 @@ const mockProc = (
   ports,
   age_secs: age,
   keep,
+  helper: args.includes("fsmonitor--daemon"),
 });
 const procs = new Map<string, CloneProcess[]>([
   [

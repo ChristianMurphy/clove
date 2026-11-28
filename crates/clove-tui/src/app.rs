@@ -457,6 +457,11 @@ impl App {
         self.procs.get(&self.repo()?.root)?.get(name)
     }
 
+    /// The ones that make a clone "in use": not helpers clove stops itself.
+    pub fn busy_procs(&self, name: &str) -> Option<Vec<&clove_core::CloneProcess>> {
+        Some(self.procs_of(name)?.iter().filter(|p| !p.helper).collect())
+    }
+
     // ---- branch completion ------------------------------------------------
 
     /// Candidates for the focused field of the new-clone form, best first.

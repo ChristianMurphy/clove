@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, GitBranch, Lock } from "lucide-react";
 import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { CLOVE_PATH } from "@/components/glyph";
-import type { CloneInfo, OtherWorktree, Pr } from "@/lib/types";
+import type { CloneInfo, CloneProcess, OtherWorktree, Pr } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ageOf, cloneState, labelSize, type StatePart, worktreeState } from "./geometry";
 import type { Pull } from "./pull";
@@ -18,8 +18,10 @@ export type MapCtx = {
   newest: number;
   current: number | undefined;
   prOf: (clone: string) => Pr | null | undefined;
-  /** How many processes use a clone, from the last scan. */
-  inUse: (clone: string) => number;
+  /** The processes using a clone, from the last scan. */
+  inUse: (clone: string) => CloneProcess[];
+  /** Opens the processes dialog of a clone. */
+  showProcesses: (clone: string) => void;
   /** The picked clone's name. */
   picked: string | undefined;
   pickedWorktree: string | undefined;

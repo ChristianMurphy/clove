@@ -3317,8 +3317,9 @@ fn cmd_ps(
             }
             t.row(vec![
                 cell(format!("  {}", p.pid)),
-                if p.label == p.command {
-                    styled(BOLD, p.command.clone())
+                // A helper clove stops itself: dim, and said so.
+                if p.helper {
+                    styled(DIM, format!("{} (helper)", p.label))
                 } else {
                     styled(BOLD, p.label.clone())
                 },

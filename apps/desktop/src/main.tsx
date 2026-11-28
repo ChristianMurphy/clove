@@ -30,7 +30,7 @@ if (root) {
   createRoot(root).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <TooltipProvider delayDuration={500} skipDelayDuration={200}>
+        <TooltipProvider delayDuration={150} skipDelayDuration={400}>
           <RouterProvider router={router} />
         </TooltipProvider>
       </QueryClientProvider>

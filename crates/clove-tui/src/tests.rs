@@ -3333,12 +3333,14 @@ fn proc(
         ports: ports.to_vec(),
         age_secs: Some(age),
         keep: None,
+        helper: false,
     }
 }
 
 fn scanned(app: &mut App) {
     let mut fsm = proc(700, "git fsmonitor", None, None, &[], 86_400);
     fsm.args = "git fsmonitor--daemon run --detach".into();
+    fsm.helper = true;
     let mut me = proc(4100, "zsh", Some("Ghostty"), None, &[], 7200);
     me.keep = Some("it runs clove".into());
     let procs: Procs = [
@@ -3370,6 +3372,14 @@ fn in_use_clones_show_their_processes() {
     insta::assert_snapshot!("procs_in_detail", s);
     assert!(s.contains("◉ feat-login"), "in-use marker:\n{s}");
     assert!(s.contains("● pierre-onboarding-flow"), "idle clone keeps its dot");
+    assert!(
+        s.contains("● fix-race"),
+        "only a helper (fsmonitor): not in use:\n{s}"
+    );
+    // "p lists" in the detail is a button.
+    let (x, y) = find(&s, "p lists");
+    click(&mut app, x, y);
+    assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.name == "feat-login"));
 }
 
 #[test]
@@ -3390,6 +3400,16 @@ fn p_lists_processes_and_stops_one_after_asking() {
     key(&mut app, KeyCode::Down);
     let (s, _) = render(&mut app, 120, 28);
     insta::assert_snapshot!("procs_list", s);
+    // Its keys are in the dialog, and clickable: X asks to stop them all.
+    let (x, y) = find(&s, "X stop all");
+    click(&mut app, x, y);
+    assert!(
+        matches!(&app.modal, Some(Modal::Procs(v)) if v.confirm == Some(None)),
+        "{:?}",
+        app.modal
+    );
+    key(&mut app, KeyCode::Esc);
+    assert!(matches!(&app.modal, Some(Modal::Procs(v)) if v.confirm.is_none()));
     key(&mut app, KeyCode::Char('x'));
     let (s, _) = render(&mut app, 120, 28);
     insta::assert_snapshot!("procs_confirm", s);

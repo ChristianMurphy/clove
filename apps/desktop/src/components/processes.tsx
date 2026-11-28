@@ -18,11 +18,35 @@ export function runsIn(p: CloneProcess) {
 }
 
 /** "zsh, node in Ghostty": who holds a clone, in a few words. */
+/** The processes that make a clone "in use": not helpers clove stops itself. */
+export const busy = (procs: CloneProcess[] | undefined) => (procs ?? []).filter((p) => !p.helper);
+
 export function holders(procs: CloneProcess[]) {
   const names = [...new Set(procs.map((p) => p.label))];
   const app = procs.find((p) => p.app)?.app;
   const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");
   return app ? `${shown} in ${app}` : shown;
+}
+
+/** A few lines for a tooltip: what runs, its ports, and where. */
+export function ProcessesBrief({ procs, max = 5 }: { procs: CloneProcess[]; max?: number }) {
+  const where = (p: CloneProcess) => [p.app, p.via].filter(Boolean).join(" › ");
+  return (
+    <div className="flex min-w-[180px] flex-col gap-1">
+      <div className="text-[11px] text-muted-foreground">In use by {plural(procs.length)}</div>
+      {procs.slice(0, max).map((p) => (
+        <div key={p.pid} className="flex items-baseline gap-2 text-[12px]">
+          <span className="font-medium">{p.label}</span>
+          {p.ports.length > 0 && (
+            <span className="font-mono text-[11px] text-muted-foreground">{p.ports.map((x) => `:${x}`).join(" ")}</span>
+          )}
+          {where(p) && <span className="ml-auto pl-3 text-[11px] text-muted-foreground">{where(p)}</span>}
+        </div>
+      ))}
+      {procs.length > max && <div className="text-[11px] text-muted-foreground">+{procs.length - max} more</div>}
+      <div className="text-[11px] text-faint">Click to see them all</div>
+    </div>
+  );
 }
 
 const plural = (n: number) => `${n} process${n === 1 ? "" : "es"}`;
@@ -56,16 +80,20 @@ function StopButton({ label, onStop, all }: { label: string; onStop: () => void;
       <CircleStop className="size-3" /> Stop all
     </Button>
   ) : (
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-      aria-label={label}
-      title={label}
-      onClick={() => setArmed(true)}
-    >
-      <CircleStop />
-    </Button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          aria-label={label}
+          onClick={() => setArmed(true)}
+        >
+          <CircleStop />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -94,7 +122,19 @@ export function ProcessRows({
         >
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-baseline gap-2 text-[12.5px]">
-              <span className={cn("shrink-0 font-medium", p.keep && "text-muted-foreground")}>{p.label}</span>
+              <span className={cn("shrink-0 font-medium", (p.keep || p.helper) && "text-muted-foreground")}>
+                {p.label}
+              </span>
+              {p.helper && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="shrink-0 rounded-full bg-foreground/[0.05] px-1.5 text-[10.5px] leading-[16px] text-muted-foreground">
+                      helper
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>clove stops it itself before unmount, remove or rename</TooltipContent>
+                </Tooltip>
+              )}
               <span className="shrink-0 font-mono text-[11px] text-faint tabular-nums">{p.pid}</span>
               <span className="truncate text-muted-foreground">{runsIn(p)}</span>
               {p.ports.map((port) => (
@@ -110,9 +150,12 @@ export function ProcessRows({
               )}
             </div>
             {p.args && (
-              <div className="truncate font-mono text-[11px] text-faint" title={p.args}>
-                {p.args}
-              </div>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="truncate font-mono text-[11px] text-faint">{p.args}</div>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-[480px] break-all font-mono">{p.args}</TooltipContent>
+              </Tooltip>
             )}
           </div>
           {p.keep ? (
@@ -150,7 +193,7 @@ export function ProcessesSection({ root, name, removing }: { root: string; name:
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex items-center gap-2">
         <h3 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Processes</h3>
-        {removing && procs.length > 0 && (
+        {removing && busy(procs).length > 0 && (
           <span className="text-[11.5px] text-amber">Removal waits for these to exit</span>
         )}
         <div className="ml-auto">
@@ -169,22 +212,29 @@ export function ProcessesSection({ root, name, removing }: { root: string; name:
 }
 
 /** A small "in use" pill for a clone's row: opens its processes. */
-export function InUse({ root, name, procs }: { root: string; name: string; procs: CloneProcess[] | undefined }) {
-  if (!procs?.length) return null;
+export function InUse({ root, name, procs: all }: { root: string; name: string; procs: CloneProcess[] | undefined }) {
+  const procs = busy(all);
+  if (!procs.length) return null;
   return (
-    <button
-      type="button"
-      title={`In use by ${holders(procs)}`}
-      onMouseDown={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        e.stopPropagation();
-        setUi({ processes: { root, clone: name } });
-      }}
-      className="flex shrink-0 items-center gap-1 rounded-full bg-foreground/[0.05] px-1.5 text-[11px] leading-[18px] text-muted-foreground hover:bg-foreground/[0.09] hover:text-foreground"
-    >
-      <Activity className="size-3" />
-      {procs.length}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            setUi({ processes: { root, clone: name } });
+          }}
+          className="flex shrink-0 items-center gap-1 rounded-full bg-foreground/[0.05] px-1.5 text-[11px] leading-[18px] text-muted-foreground hover:bg-foreground/[0.09] hover:text-foreground"
+        >
+          <Activity className="size-3" />
+          {procs.length}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="p-2">
+        <ProcessesBrief procs={procs} />
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

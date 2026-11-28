@@ -36,6 +36,10 @@ pub struct CloneProcess {
     pub age_secs: Option<u64>,
     /// Why clove won't stop it (clove itself, another user's); None: it may.
     pub keep: Option<String>,
+    /// A helper clove stops by itself before it unmounts, removes or renames
+    /// the clone (git's fsmonitor, a daemon started from it): not "in use".
+    #[serde(default)]
+    pub helper: bool,
 }
 
 /// What [`Clove::stop_processes`] did.
@@ -89,8 +93,8 @@ impl Clove {
         };
         let mut tree = Tree::default();
         let now = crate::util::now_unix();
-        for ((name, _), users) in mounts.iter().zip(found) {
-            let mut list: Vec<CloneProcess> = users.iter().map(|u| tree.describe(u, now)).collect();
+        for ((name, mount), users) in mounts.iter().zip(found) {
+            let mut list: Vec<CloneProcess> = users.iter().map(|u| tree.describe(u, now, mount)).collect();
             list.sort_by_key(|p| (std::cmp::Reverse(p.age_secs), p.pid));
             out.insert(name.clone(), list);
         }
@@ -229,7 +233,7 @@ impl Tree {
         v
     }
 
-    fn describe(&mut self, u: &VolumeUser, now: u64) -> CloneProcess {
+    fn describe(&mut self, u: &VolumeUser, now: u64, mount: &Path) -> CloneProcess {
         let mine = self.mine();
         let info = self.info(u.pid).cloned();
         let command = info.as_ref().map_or_else(|| u.command.clone(), program);
@@ -250,6 +254,19 @@ impl Tree {
         } else {
             None
         };
+        // What `stop_daemons` stops: fsmonitor, and orphans run from the clone.
+        let orphan = info.as_ref().is_some_and(|i| {
+            i.ppid == 1
+                && i.exe.as_ref().is_some_and(|e| {
+                    e.starts_with(mount) || mount.canonicalize().is_ok_and(|m| e.starts_with(m))
+                })
+        });
+        let helper = keep.is_none()
+            && (orphan
+                || info
+                    .as_ref()
+                    .and_then(|i| i.args.as_ref())
+                    .is_some_and(|a| a.iter().any(|x| x == "fsmonitor--daemon")));
         CloneProcess {
             pid: u.pid,
             ppid: info.as_ref().map_or(0, |i| i.ppid),
@@ -261,6 +278,7 @@ impl Tree {
             ports: u.ports.clone(),
             age_secs: info.and_then(|i| i.started).map(|s| now.saturating_sub(s)),
             keep,
+            helper,
         }
     }
 
@@ -480,7 +498,7 @@ mod tests {
             command: "node".into(),
             ports: vec![3000],
         };
-        let p = t.describe(&u, 160);
+        let p = t.describe(&u, 160, Path::new("/mnt/c"));
         assert_eq!(p.app.as_deref(), Some("Ghostty"));
         assert_eq!(p.via.as_deref(), Some("claude"));
         assert_eq!((p.command.as_str(), p.args.as_str()), ("node", "node server.js"));
@@ -503,8 +521,36 @@ mod tests {
                 ..Default::default()
             },
             0,
+            Path::new("/mnt/c"),
         );
         assert_eq!((p.app, p.via, p.label.as_str()), (None, None, "git fsmonitor"));
+        assert!(p.helper, "clove stops fsmonitor itself");
+        // An orphan run from the clone is a helper; one from elsewhere isn't.
+        let mut t = tree(vec![
+            (
+                8,
+                info(
+                    1,
+                    "turbo",
+                    "/mnt/c/node_modules/.bin/turbo",
+                    Some(&["turbo", "daemon"]),
+                ),
+            ),
+            (9, info(1, "zsh", "/bin/zsh", Some(&["-zsh"]))),
+        ]);
+        let at = |t: &mut Tree, pid| {
+            t.describe(
+                &VolumeUser {
+                    pid,
+                    ..Default::default()
+                },
+                0,
+                Path::new("/mnt/c"),
+            )
+            .helper
+        };
+        assert!(at(&mut t, 8));
+        assert!(!at(&mut t, 9));
     }
 
     #[test]
@@ -533,6 +579,7 @@ mod tests {
                     ..Default::default()
                 },
                 0,
+                Path::new("/mnt/c"),
             )
             .keep
         };

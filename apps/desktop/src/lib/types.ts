@@ -111,6 +111,8 @@ export type CloneProcess = {
   age_secs: number | null;
   /** Why clove won't stop it (clove itself, another user's); null: it may. */
   keep: string | null;
+  /** A helper clove stops itself before unmount, remove or rename (git fsmonitor, an orphan daemon): not "in use". */
+  helper: boolean;
 };
 
 /** Processes by clone name; an unmounted clone has none. */

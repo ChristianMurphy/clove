@@ -1285,7 +1285,7 @@ fn clone_row<'a>(app: &App, c: &CloneInfo, cols: &Cols, tree: Option<&TreeMark>)
 
 /// A mounted clone's dot: ◉ while processes use it.
 fn in_use_dot(app: &App, c: &CloneInfo) -> &'static str {
-    if app.procs_of(&c.name).is_some_and(|p| !p.is_empty()) {
+    if app.busy_procs(&c.name).is_some_and(|p| !p.is_empty()) {
         "◉ "
     } else {
         "● "
@@ -1324,7 +1324,7 @@ fn row_tips(app: &mut App, c: &CloneInfo, cols: &Cols, r: Rect, tree: Option<&Tr
         (None, true) if !c.failed_steps.is_empty() => {
             Tip::new(format!("Mounted; setup {} failed.", c.failed_steps.join(", ")))
         }
-        (None, true) => match app.procs_of(&c.name).map(Vec::len).unwrap_or(0) {
+        (None, true) => match app.busy_procs(&c.name).map_or(0, |p| p.len()) {
             0 => Tip::new("Mounted."),
             n => Tip::new(format!(
                 "Mounted, in use by {n} process{}.",
@@ -1911,15 +1911,27 @@ fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
             ],
         ));
     }
+    let mut procs_key: Option<(usize, usize)> = None;
     if c.mounted
-        && let Some(procs) = app.procs_of(&c.name)
+        && let Some(procs) = app.busy_procs(&c.name)
     {
-        let used = if procs.is_empty() {
-            vec![Span::styled("nothing", muted())]
+        let helpers = app.procs_of(&c.name).map_or(0, |p| p.len()) - procs.len();
+        let mut used = if procs.is_empty() {
+            let mut v = vec![Span::styled("none", muted())];
+            if helpers > 0 {
+                v.extend([
+                    sep(),
+                    Span::styled(
+                        format!("{helpers} helper{}", if helpers == 1 { "" } else { "s" }),
+                        muted(),
+                    ),
+                ]);
+            }
+            v
         } else {
             // Program names, the first app, and the key that lists them.
             let mut names: Vec<&str> = vec![];
-            for p in procs {
+            for p in &procs {
                 if !names.contains(&p.label.as_str()) {
                     names.push(&p.label);
                 }
@@ -1936,18 +1948,25 @@ fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
             } else {
                 Style::new()
             };
-            vec![
-                Span::styled(shown, style),
-                sep(),
-                Span::styled("p", key()),
-                Span::styled(if c.removing_when_free { " stops" } else { " lists" }, muted()),
-            ]
+            vec![Span::styled(shown, style)]
         };
+        // "p lists" (or stops), clickable, whenever there is anything to list.
+        if procs.len() + helpers > 0 {
+            used.push(sep());
+            procs_key = Some((lines.len(), used.len() + 1));
+            used.push(Span::styled("p", key()));
+            let verb = if c.removing_when_free && !procs.is_empty() {
+                " stops"
+            } else {
+                " lists"
+            };
+            used.push(Span::styled(verb, muted()));
+        }
         // A removal waiting for them to exit says so in the label.
         let label = if c.removing_when_free && !procs.is_empty() {
             "held by"
         } else {
-            "in use"
+            "procs"
         };
         lines.push(kv(label, used));
     }
@@ -1975,6 +1994,19 @@ fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
         }
     }
     tips.place(&lines, inner, 0, &mut app.tips);
+    // "p lists" is a button: its key and verb spans.
+    if let Some((li, si)) = procs_key
+        && let Some(line) = lines.get(li)
+        && si + 1 < line.spans.len()
+        && li < inner.height as usize
+    {
+        let x: usize = line.spans[..si].iter().map(|s| width(&s.content)).sum();
+        let w = width(&line.spans[si].content) + width(&line.spans[si + 1].content);
+        let r = Rect::new(inner.x + x as u16, inner.y + li as u16, w as u16, 1).intersection(inner);
+        if !r.is_empty() {
+            app.hits.push((r, key_hit('p')));
+        }
+    }
     f.render_widget(Paragraph::new(lines), inner);
 }
 
@@ -3607,6 +3639,7 @@ fn draw_procs(f: &mut Frame, app: &mut App, area: Rect, v: &ProcsView) {
     let list = app.procs_of(&v.name).cloned();
     let mut lines = vec![];
     let mut buttons = None;
+    let mut keys: Vec<(u16, u16, u16, KeyCode)> = vec![];
     if removing {
         lines.push(Line::from(Span::styled(
             "removing when free: it goes once these exit",
@@ -3646,7 +3679,7 @@ fn draw_procs(f: &mut Frame, app: &mut App, area: Rect, v: &ProcsView) {
                     Span::raw("  "),
                     Span::styled(
                         pad(&trunc(&p.label, lw), lw),
-                        if p.keep.is_some() {
+                        if p.keep.is_some() || p.helper {
                             muted()
                         } else if on {
                             bold()
@@ -3673,6 +3706,11 @@ fn draw_procs(f: &mut Frame, app: &mut App, area: Rect, v: &ProcsView) {
             if let Some(why) = &p.keep {
                 lines.push(Line::from(Span::styled(
                     format!("clove won't stop it: {why}"),
+                    muted(),
+                )));
+            } else if p.helper {
+                lines.push(Line::from(Span::styled(
+                    "a helper: clove stops it itself before unmount, remove or rename",
                     muted(),
                 )));
             }
@@ -3721,6 +3759,26 @@ fn draw_procs(f: &mut Frame, app: &mut App, area: Rect, v: &ProcsView) {
                     Span::raw("  "),
                     b2,
                 ]));
+            } else {
+                // Its keys, here where they act, each one clickable.
+                lines.push(Line::from(""));
+                let mut spans = vec![];
+                let mut x = 0u16;
+                for (k, label, code) in [
+                    ("x", " stop it", KeyCode::Char('x')),
+                    ("X", " stop all", KeyCode::Char('X')),
+                    ("esc", " close", KeyCode::Esc),
+                ] {
+                    let kw = (width(k) + width(label)) as u16;
+                    keys.push((lines.len() as u16, x, kw, code));
+                    spans.extend([
+                        Span::styled(k, key()),
+                        Span::styled(label, muted()),
+                        Span::raw("   "),
+                    ]);
+                    x += kw + 3;
+                }
+                lines.push(Line::from(spans));
             }
         }
     }
@@ -3733,6 +3791,12 @@ fn draw_procs(f: &mut Frame, app: &mut App, area: Rect, v: &ProcsView) {
     ]);
     let inner = block.inner(rect);
     f.render_widget(Paragraph::new(lines).block(block), rect);
+    for (line, x, kw, code) in keys {
+        let r = Rect::new(inner.x + x, inner.y + line, kw, 1).intersection(inner);
+        if !r.is_empty() {
+            app.hits.push((r, Hit::Key(code, KeyModifiers::NONE)));
+        }
+    }
     if let Some((line, b1w, b2w, bw)) = buttons {
         let bx = inner.x + (iw.saturating_sub(bw)) as u16;
         let by = inner.y + line;

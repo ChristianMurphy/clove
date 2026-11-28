@@ -6,8 +6,11 @@
 // the scene's frame loop (scene.ts) straight into attributes, so stems,
 // cloves, labels and badges always move together.
 
+import { Activity } from "lucide-react";
 import { type CSSProperties, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CLOVE_PATH } from "@/components/glyph";
+import { ProcessesBrief } from "@/components/processes";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MOD } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { BULB_R, BulbArt, type BulbShape, bulbShape, contourPath, contourRadius, rimPath } from "./bulb";
@@ -634,11 +637,27 @@ function Clove({ m, leaving, ctx, parts }: { m: SceneNode; leaving: boolean; ctx
         </g>
       )}
       <circle r={SYMBOL} className="map-clone-halo" style={pull ? pullTint(pull.strain) : undefined} />
-      {c.mounted && ctx.inUse(c.name) > 0 && (
+      {c.mounted && ctx.inUse(c.name).length > 0 && (
         // Something runs in it: a small live dot at its shoulder.
-        <circle className="map-in-use" cx={-13} cy={-13} r={3.5}>
-          <title>{`In use by ${ctx.inUse(c.name)} process${ctx.inUse(c.name) === 1 ? "" : "es"}`}</title>
-        </circle>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <g
+              className="map-in-use"
+              transform="translate(-15 -15)"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                ctx.showProcesses(c.name);
+              }}
+            >
+              <circle r={6.5} />
+              <Activity x={-4} y={-4} width={8} height={8} strokeWidth={2.75} />
+            </g>
+          </TooltipTrigger>
+          <TooltipContent className="p-2">
+            <ProcessesBrief procs={ctx.inUse(c.name)} />
+          </TooltipContent>
+        </Tooltip>
       )}
       {count > 3 && (
         <g className="map-skin-count" transform="translate(21 21)">

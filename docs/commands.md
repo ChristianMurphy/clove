@@ -63,7 +63,7 @@ Every feature is in three places:
 
 ## Processes using a clone
 
-A clone can't be removed, rewound or unmounted cleanly while something has files open in it. `clove ps` says what: each process, the app it runs under (found by walking its parents to a terminal or editor, with an agent like `claude` or a `tmux` in between), its listening ports and age. A daemon with no app over it says `no app`. A removal asked while the clone is in use waits for these; stopping them lets it go right away.
+A clone can't be removed, rewound or unmounted cleanly while something has files open in it. `clove ps` says what: each process, the app it runs under (found by walking its parents to a terminal or editor, with an agent like `claude` or a `tmux` in between), its listening ports and age. A daemon with no app over it says `no app`. Helpers clove stops by itself before an unmount, removal or rename (git's fsmonitor daemon, which `core.fsmonitor` leaves in every worktree you run git in, and daemons started from the clone whose parent exited) are marked `(helper)` and don't count as in use. A removal asked while the clone is in use waits for these; stopping them lets it go right away.
 
 Stopping sends SIGHUP to shells (an interactive shell ignores SIGTERM; closing its window sends the same) and SIGTERM to the rest. clove re-checks that each process still uses the clone first, and never stops itself, its UIs, the shell running the command, or another user's process.
 

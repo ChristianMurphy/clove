@@ -9,18 +9,18 @@ expression: s
 ╭ repos ─────────────╮╭ clones 5 ──────────────────────────────────────────────────────────────────────────────────────╮
 │ ▌ app          5 ● ││   NAME                    BRANCH                     CHANGES       AGE    SIZE  PATH           │
 │   mono         2 ● ││ ◉ feat-login              feat/login                 dirty ↑2       5m     14M  …eat-login/app │
-│   web       set up ││ ◉ fix-race                fix/race                   ↑1 ↓3          3h    230M  …/fix-race/app │
-│ + add repo         ││ ○ spike-cache             spike/cache                unmounted      3h     14M  …ike-cache/app │
-│                   ╭ processes in feat-login ─────────────────────────────────────────────────────╮4M  …ding-flow/app │
-│                   │                                                                              │4M  …/detached/app │
-│                   │    4100  zsh   Ghostty                                                   2h  │                   │
+│   web       set up ││ ● fix-race                fix/race                   ↑1 ↓3          3h    230M  …/fix-race/app │
+│ + add repo        ╭ processes in feat-login ─────────────────────────────────────────────────────╮4M  …ike-cache/app │
+│                   │                                                                              │4M  …ding-flow/app │
+│                   │    4100  zsh   Ghostty                                                   2h  │4M  …/detached/app │
 │                   │    4120  zsh   Ghostty › claude                                          1h  │                   │
 │                   │  › 4188  node  Ghostty › claude                           :3000 :9229   10m  │                   │
 │                   │                                                                              │                   │
 │                   │  node --flag                                                                 │                   │
 │                   │                                                                              │                   │
+│                   │  x stop it   X stop all   esc close                                          │                   │
+│                   │                                                                              │                   │
 │                   ╰──────────────────────────────────────────────────────────────────────────────╯                   │
-│                    ││                                                                                                │
 │                    ││                                                                                                │
 │                    ││                                                                                                │
 │ ────────────────── ││                                                                                                │
