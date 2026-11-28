@@ -3532,7 +3532,7 @@ fn link(
     clove_core::sessions::Link {
         session: clove_core::sessions::Session {
             source: source.into(),
-            source_label: src.label.into(),
+            source_label: src.label().into(),
             id: id.into(),
             kind: None,
             parent: None,

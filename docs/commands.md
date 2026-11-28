@@ -91,7 +91,7 @@ A renamed clone keeps its sessions: clove records its past names and folders. A 
 | pi | `~/.pi/agent/sessions` | yes | `pi --session <log>` |
 | Antigravity (`agy`) | `~/.gemini/antigravity-cli` | yes (its transcript copy) | `agy --conversation <id>` |
 
-Each agent is one entry in `SESSION_SOURCES` (`crates/clove-core/src/sessions`); the index, the links, the CLI and both UIs read that table. Resuming refuses while the session still runs (Claude says which sessions run in `~/.claude/sessions`; for the others clove looks for the id in their processes' command lines) and mounts the clone first when needed.
+Each agent is one entry in `AGENTS` (`crates/clove-core/src/agents.rs`), with its session reader in `crates/clove-core/src/sessions`; the index, the links, the CLI and both UIs read that table. Resuming refuses while the session still runs (Claude says which sessions run in `~/.claude/sessions`; for the others clove looks for the id in their processes' command lines) and mounts the clone first when needed.
 
 Everything stays on the machine and clove only reads the agents' folders. Its index (`~/.clove/sessions/index.json`) records, per log file, its size and how far it was read, so a refresh reads only appended bytes: the first scan of 30 days (`CLOVE_SESSIONS_DAYS`) of logs took 1.3s for 5.6 GB here, a warm one 20ms. A conversation is read a page at a time from an index of line offsets. Nothing scans in the background: only `clove sessions`, the TUI (every minute while in front) and the app (the same) do. An open conversation watches its log file and reads only what was appended, so a live session follows without polling.
 

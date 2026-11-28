@@ -14,8 +14,6 @@ use std::path::{Path, PathBuf};
 
 pub const SOURCE: SessionSource = SessionSource {
     id: "agy",
-    label: "Antigravity",
-    glyph: "▲",
     bin: "agy",
     root,
     logs,

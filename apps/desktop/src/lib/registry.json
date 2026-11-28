@@ -1,0 +1,81 @@
+{
+  "agents": [
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "icon": "claude"
+    },
+    {
+      "id": "codex",
+      "label": "Codex",
+      "icon": "codex"
+    },
+    {
+      "id": "opencode",
+      "label": "OpenCode",
+      "icon": null
+    },
+    {
+      "id": "pi",
+      "label": "pi",
+      "icon": "pi"
+    },
+    {
+      "id": "agy",
+      "label": "Antigravity",
+      "icon": "agy"
+    }
+  ],
+  "apps": [
+    {
+      "id": "terminal",
+      "label": "Terminal",
+      "kind": "terminal"
+    },
+    {
+      "id": "ghostty",
+      "label": "Ghostty",
+      "kind": "terminal"
+    },
+    {
+      "id": "iterm",
+      "label": "iTerm",
+      "kind": "terminal"
+    },
+    {
+      "id": "warp",
+      "label": "Warp",
+      "kind": "terminal"
+    },
+    {
+      "id": "kitty",
+      "label": "kitty",
+      "kind": "terminal"
+    },
+    {
+      "id": "alacritty",
+      "label": "Alacritty",
+      "kind": "terminal"
+    },
+    {
+      "id": "wezterm",
+      "label": "WezTerm",
+      "kind": "terminal"
+    },
+    {
+      "id": "vscode",
+      "label": "VS Code",
+      "kind": "editor"
+    },
+    {
+      "id": "cursor",
+      "label": "Cursor",
+      "kind": "editor"
+    },
+    {
+      "id": "zed",
+      "label": "Zed",
+      "kind": "editor"
+    }
+  ]
+}

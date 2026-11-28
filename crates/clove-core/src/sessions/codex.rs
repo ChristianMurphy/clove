@@ -13,8 +13,6 @@ use std::path::{Path, PathBuf};
 
 pub const SOURCE: SessionSource = SessionSource {
     id: "codex",
-    label: "Codex",
-    glyph: "◎",
     bin: "codex",
     root,
     logs,

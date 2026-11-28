@@ -1963,7 +1963,7 @@ fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
         let n = list.len();
         let mut v = vec![];
         if let Some(best) = clove_core::sessions::best_title(list) {
-            let glyph = clove_core::sessions::source(&best.session.source).map_or("·", |s| s.glyph);
+            let glyph = clove_core::sessions::source(&best.session.source).map_or("·", |s| s.glyph());
             // Room left after the glyph, " · ● N · J lists".
             let live = if list.iter().any(|l| l.session.live.is_some()) {
                 2
@@ -3865,7 +3865,7 @@ fn draw_sessions(f: &mut Frame, app: &mut App, area: Rect, v: &SessionsView) {
             for (i, x) in l.iter().enumerate() {
                 let s = &x.session;
                 let on = i == cursor;
-                let glyph = clove_core::sessions::source(&s.source).map_or("·", |x| x.glyph);
+                let glyph = clove_core::sessions::source(&s.source).map_or("·", |x| x.glyph());
                 let strength = match x.strength {
                     Strength::Made | Strength::Strong => fg(SAGE),
                     Strength::Medium => fg(PLUM),

@@ -2,21 +2,22 @@
 //! agents' own logs: which session ran in a clone, made it, or touched it;
 //! its conversation; and the command that rejoins it.
 //!
-//! Every agent is one entry in [`SESSION_SOURCES`]: where its logs live, a
-//! scanner that turns appended log bytes into [`Facts`], a conversation
-//! reader and a resume command. Everything else (the index, linking, the CLI
-//! and both UIs) reads that table.
+//! Every agent with sessions has a [`SessionSource`] in its entry in
+//! [`crate::agents::AGENTS`]: where its logs live, a scanner that turns
+//! appended log bytes into [`Facts`], a conversation reader and a resume
+//! command. Everything else (the index, linking, the CLI and both UIs)
+//! reads that table.
 //!
 //! Read only: clove never writes under an agent's folders. The index lives in
 //! clove's state dir (`sessions/index.json`) and only grows by the bytes
 //! appended since the last look. Nothing scans in the background: only a UI
 //! or `clove sessions` does.
 
-mod agy;
-mod claude;
-mod codex;
+pub(crate) mod agy;
+pub(crate) mod claude;
+pub(crate) mod codex;
 pub mod conv;
-mod pi;
+pub(crate) mod pi;
 
 use crate::repo::{Clove, state_home};
 use anyhow::{Context, Result, bail};
@@ -28,11 +29,8 @@ use std::time::Instant;
 
 /// One coding agent whose sessions clove reads.
 pub struct SessionSource {
-    /// Stable id: in the index, `--json` and the UIs' icons.
+    /// Its agent's id in [`crate::agents::AGENTS`].
     pub id: &'static str,
-    pub label: &'static str,
-    /// One character the TUI shows beside its sessions.
-    pub glyph: &'static str,
     /// Its command, for "installed" when it has no logs yet.
     pub bin: &'static str,
     /// Where its logs live, from $HOME (its own env override wins).
@@ -73,17 +71,31 @@ pub enum Scan {
 }
 
 impl SessionSource {
+    pub fn agent(&self) -> &'static crate::agents::Agent {
+        crate::agents::agent(self.id).expect("every session source is in AGENTS")
+    }
+
+    pub fn label(&self) -> &'static str {
+        self.agent().label
+    }
+
+    pub fn glyph(&self) -> &'static str {
+        self.agent().glyph.unwrap_or("·")
+    }
+
     /// It has logs here, or its command is on PATH.
     pub fn installed(&self, home: &Path) -> bool {
         (self.root)(home).exists() || crate::util::which(self.bin).is_some()
     }
 }
 
-/// Every agent clove reads sessions from. Add one here.
-pub const SESSION_SOURCES: &[SessionSource] = &[claude::SOURCE, codex::SOURCE, pi::SOURCE, agy::SOURCE];
+/// Every agent clove reads sessions from, in `AGENTS` order.
+pub fn sources() -> impl Iterator<Item = &'static SessionSource> {
+    crate::agents::AGENTS.iter().filter_map(|a| a.sessions)
+}
 
 pub fn source(id: &str) -> Option<&'static SessionSource> {
-    SESSION_SOURCES.iter().find(|s| s.id == id)
+    sources().find(|s| s.id == id)
 }
 
 /// A log file and what `stat` says.
@@ -486,7 +498,7 @@ impl Env {
                 .and_then(|d| d.parse().ok())
                 .unwrap_or(30),
             roots,
-            sources: SESSION_SOURCES.iter().collect(),
+            sources: sources().collect(),
         }
     }
 
@@ -756,7 +768,7 @@ fn session_of(idx: &Index, s: &'static SessionSource, log: &Path, f: &Facts, tit
         .unwrap_or_else(|| "untitled".into());
     Session {
         source: s.id.into(),
-        source_label: s.label.into(),
+        source_label: s.label().into(),
         id: f.id.clone(),
         kind: f.kind.clone(),
         parent: f.parent.clone(),
@@ -1062,7 +1074,7 @@ pub fn resume_plan(idx: &Index, session: &Session, facts: &Facts) -> Result<Resu
     let s = source(&session.source).context("unknown session source")?;
     let build = s
         .resume
-        .with_context(|| format!("{} sessions can't be resumed from clove", s.label))?;
+        .with_context(|| format!("{} sessions can't be resumed from clove", s.label()))?;
     let parent = facts.parent.as_ref().and_then(|p| {
         idx.sessions()
             .find(|(ps, _, pf)| ps.id == s.id && &pf.id == p)

@@ -299,7 +299,7 @@ impl Transcript {
         let src = source(&s.source).context("unknown session source")?;
         let reader = src
             .conversation
-            .with_context(|| format!("clove can't read {} conversations yet", src.label))?;
+            .with_context(|| format!("clove can't read {} conversations yet", src.label()))?;
         Self::with(&super::conversation_log(src, &s.log, &s.id), reader)
     }
 

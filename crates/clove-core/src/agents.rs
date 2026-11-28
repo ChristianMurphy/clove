@@ -11,6 +11,8 @@ use std::time::UNIX_EPOCH;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::sessions::SessionSource;
+
 /// `clove guide`: everything an agent needs, for this version of clove.
 pub const GUIDE: &str = r#"# clove: copy-on-write git worktrees
 
@@ -172,6 +174,277 @@ pub const OPENCODE_PLUGIN: &str = include_str!("plugins/opencode.js");
 pub const PI_EXTENSION: &str = include_str!("plugins/pi.js");
 pub const OPENCODE_SKIPPED_NOTICE: &str = "OpenCode skipped: the clove plugin requires OpenCode V2 (stable 2.x) on PATH. Update OpenCode and rerun `clove agents install`.";
 
+/// One coding agent clove knows: how the UIs show it, what `clove agents
+/// install` manages for it, and where its sessions come from.
+pub struct Agent {
+    /// Stable id: in the session index, `--json`, and the app's icons.
+    pub id: &'static str,
+    pub label: &'static str,
+    /// One character the TUI shows beside its sessions.
+    pub glyph: Option<&'static str>,
+    /// Its mark in the app: `apps/desktop/src/assets/agents/<icon>.svg`.
+    pub icon: Option<&'static str>,
+    pub integration: Option<Integration>,
+    pub sessions: Option<&'static SessionSource>,
+}
+
+/// What `clove agents install` writes for one agent, all under one folder.
+pub struct Integration {
+    pub dir: fn(&Env) -> PathBuf,
+    /// Whether the agent is here. `removing`: also when it went away, so a
+    /// removal still finds clove's files.
+    pub present: fn(env: &Env, dir: &Path, removing: bool) -> bool,
+    /// In the order `clove agents status` lists them.
+    pub files: &'static [Managed],
+    /// What `clove hook <id>` prints.
+    pub snippet: Option<Snippet>,
+}
+
+/// One thing clove writes for an agent, relative to its folder.
+pub enum Managed {
+    /// clove's skill, `skills/clove/SKILL.md`.
+    Skill { what: &'static str },
+    /// The instructions block, in `file`.
+    Instructions {
+        what: &'static str,
+        file: &'static str,
+        lookup: Option<Lookup>,
+        /// Skips the block when false for the chosen path.
+        when: Option<fn(&Env, &Path) -> bool>,
+    },
+    /// Command hooks in a JSON settings file (Claude Code's format).
+    Hooks {
+        what: &'static str,
+        file: &'static str,
+        hooks: &'static [Hook],
+    },
+    /// A whole file clove owns. `path` is `<folder>/<file>`: removal also
+    /// takes out the folder when empty.
+    File {
+        what: &'static str,
+        path: &'static str,
+        body: &'static str,
+    },
+}
+
+/// Agents that read the first context file found: the block goes in that
+/// one (`file` when none exists), and blocks left in the others are listed
+/// as `inactive` and taken out.
+#[derive(Clone, Copy)]
+pub struct Lookup {
+    pub names: &'static [&'static str],
+    pub inactive: &'static str,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Hook {
+    pub event: &'static str,
+    pub command: &'static str,
+}
+
+pub struct Snippet {
+    pub body: fn() -> String,
+    /// Where it goes, for the person reading it.
+    pub hint: &'static str,
+}
+
+const WORKTREE_HOOKS: &[Hook] = &[
+    Hook {
+        event: "WorktreeCreate",
+        command: HOOK_CREATE,
+    },
+    Hook {
+        event: "WorktreeRemove",
+        command: HOOK_REMOVE,
+    },
+];
+
+/// Every coding agent clove knows. Add one here; CONTRIBUTING.md lists the
+/// other files a new agent touches.
+pub static AGENTS: &[Agent] = &[
+    Agent {
+        id: "claude",
+        label: "Claude Code",
+        glyph: Some("✻"),
+        icon: Some("claude"),
+        integration: Some(Integration {
+            dir: |env| env.home.join(".claude"),
+            present: |_, dir, _| dir.is_dir(),
+            files: &[
+                Managed::Skill {
+                    what: "Claude Code skill",
+                },
+                Managed::Instructions {
+                    what: "Claude Code instructions",
+                    file: "CLAUDE.md",
+                    lookup: None,
+                    when: None,
+                },
+                Managed::Hooks {
+                    what: "Claude Code worktree hooks",
+                    file: "settings.json",
+                    hooks: WORKTREE_HOOKS,
+                },
+            ],
+            snippet: Some(Snippet {
+                body: || hooks_snippet(WORKTREE_HOOKS),
+                hint: "merge into ~/.claude/settings.json (or .claude/settings.json in a repo); \
+                       `claude --worktree <name>` and subagent worktrees then become clove clones",
+            }),
+        }),
+        sessions: Some(&crate::sessions::claude::SOURCE),
+    },
+    Agent {
+        id: "codex",
+        label: "Codex",
+        glyph: Some("◎"),
+        icon: Some("codex"),
+        integration: Some(Integration {
+            dir: |env| env.home.join(".codex"),
+            present: |_, dir, _| dir.is_dir(),
+            files: &[Managed::Instructions {
+                what: "Codex instructions",
+                file: "AGENTS.md",
+                lookup: None,
+                when: None,
+            }],
+            snippet: None,
+        }),
+        sessions: Some(&crate::sessions::codex::SOURCE),
+    },
+    Agent {
+        id: "opencode",
+        label: "OpenCode",
+        glyph: None,
+        icon: None,
+        integration: Some(Integration {
+            dir: |env| {
+                env.opencode_config_dir.clone().unwrap_or_else(|| {
+                    env.xdg_config_home
+                        .clone()
+                        .unwrap_or_else(|| env.home.join(".config"))
+                        .join("opencode")
+                })
+            },
+            // Only install for V2. Removal still works if OpenCode was removed or downgraded.
+            present: |env, dir, removing| env.has_opencode_v2 || (removing && dir.is_dir()),
+            files: &[
+                Managed::Skill {
+                    what: "OpenCode skill",
+                },
+                Managed::Instructions {
+                    what: "OpenCode instructions",
+                    file: "AGENTS.md",
+                    lookup: None,
+                    // OpenCode falls back to Claude's instructions when it has none.
+                    when: Some(|env, path| {
+                        let claude = env.home.join(".claude");
+                        path.exists()
+                            || env.opencode_disable_claude_prompt
+                            || (!claude.is_dir() && !claude.join("CLAUDE.md").exists())
+                    }),
+                },
+                Managed::File {
+                    what: "OpenCode plugin",
+                    path: "plugins/clove.js",
+                    body: OPENCODE_PLUGIN,
+                },
+            ],
+            snippet: Some(Snippet {
+                body: || OPENCODE_PLUGIN.to_string(),
+                hint: "save to ~/.config/opencode/plugins/clove.js (or .opencode/plugins/clove.js in a repo), \
+                       or run `clove agents install`",
+            }),
+        }),
+        sessions: None,
+    },
+    Agent {
+        id: "pi",
+        label: "pi",
+        glyph: Some("π"),
+        icon: Some("pi"),
+        integration: Some(Integration {
+            dir: |env| {
+                env.pi_agent_dir
+                    .clone()
+                    .unwrap_or_else(|| env.home.join(".pi/agent"))
+            },
+            present: |env, dir, _| dir.is_dir() || env.home.join(".pi").is_dir(),
+            files: &[
+                Managed::Skill { what: "Pi skill" },
+                Managed::Instructions {
+                    what: "Pi instructions",
+                    file: "AGENTS.md",
+                    lookup: Some(Lookup {
+                        names: &[
+                            "AGENTS.override.md",
+                            "AGENTS.md",
+                            "AGENTS.MD",
+                            "CLAUDE.md",
+                            "CLAUDE.MD",
+                        ],
+                        inactive: "Pi inactive instructions",
+                    }),
+                    when: None,
+                },
+                Managed::File {
+                    what: "Pi extension",
+                    path: "extensions/clove.js",
+                    body: PI_EXTENSION,
+                },
+            ],
+            snippet: Some(Snippet {
+                body: || PI_EXTENSION.to_string(),
+                hint: "save to ~/.pi/agent/extensions/clove.js (or .pi/extensions/clove.js in a repo), \
+                       or run `clove agents install`",
+            }),
+        }),
+        sessions: Some(&crate::sessions::pi::SOURCE),
+    },
+    Agent {
+        id: "agy",
+        label: "Antigravity",
+        glyph: Some("▲"),
+        icon: Some("agy"),
+        integration: None,
+        sessions: Some(&crate::sessions::agy::SOURCE),
+    },
+];
+
+pub fn agent(id: &str) -> Option<&'static Agent> {
+    AGENTS.iter().find(|a| a.id == id)
+}
+
+/// What `clove hook <id>` prints, and where it goes.
+pub fn snippet(id: &str) -> Option<(String, &'static str)> {
+    let s = agent(id)?.integration.as_ref()?.snippet.as_ref()?;
+    Some(((s.body)(), s.hint))
+}
+
+/// Hooks as a settings block to merge by hand, one line per hook.
+fn hooks_snippet(hooks: &[Hook]) -> String {
+    let mut events: Vec<(&str, Vec<&str>)> = vec![];
+    for h in hooks {
+        match events.iter_mut().find(|(e, _)| *e == h.event) {
+            Some((_, cmds)) => cmds.push(h.command),
+            None => events.push((h.event, vec![h.command])),
+        }
+    }
+    let events: Vec<String> = events
+        .iter()
+        .map(|(event, cmds)| {
+            let groups: Vec<String> = cmds
+                .iter()
+                .map(|c| {
+                    format!("      {{ \"hooks\": [{{ \"type\": \"command\", \"command\": \"{c}\" }}] }}")
+                })
+                .collect();
+            format!("    \"{event}\": [\n{}\n    ]", groups.join(",\n"))
+        })
+        .collect();
+    format!("{{\n  \"hooks\": {{\n{}\n  }}\n}}\n", events.join(",\n"))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -194,12 +467,13 @@ enum Kind {
     Skill,
     Block,
     StaleBlock,
-    Hooks,
+    Hooks(&'static [Hook]),
     File(&'static str),
 }
 
+/// Where agents keep their files, from the environment.
 #[derive(Debug, Clone)]
-struct Env {
+pub struct Env {
     pub home: PathBuf,
     pub xdg_config_home: Option<PathBuf>,
     pub opencode_config_dir: Option<PathBuf>,
@@ -210,7 +484,7 @@ struct Env {
 }
 
 impl Env {
-    pub fn from_env(mode: OpencodeProbeMode) -> Result<Self> {
+    fn from_env(mode: OpencodeProbeMode) -> Result<Self> {
         let var = |name| {
             std::env::var_os(name)
                 .filter(|v| !v.is_empty())
@@ -248,7 +522,7 @@ impl Env {
         self
     }
 
-    pub fn for_home(home: &Path) -> Self {
+    fn for_home(home: &Path) -> Self {
         Self {
             home: home.to_path_buf(),
             xdg_config_home: None,
@@ -437,83 +711,49 @@ fn opencode_version(bin: &Path, path: &OsStr) -> Option<String> {
 
 fn targets(env: &Env, removing: bool) -> Vec<(&'static str, PathBuf, Kind)> {
     let mut v = vec![];
-    let claude = env.home.join(".claude");
-    if claude.is_dir() {
-        v.push((
-            "Claude Code skill",
-            claude.join("skills/clove/SKILL.md"),
-            Kind::Skill,
-        ));
-        v.push(("Claude Code instructions", claude.join("CLAUDE.md"), Kind::Block));
-        v.push((
-            "Claude Code worktree hooks",
-            claude.join("settings.json"),
-            Kind::Hooks,
-        ));
-    }
-    let codex = env.home.join(".codex");
-    if codex.is_dir() {
-        v.push(("Codex instructions", codex.join("AGENTS.md"), Kind::Block));
-    }
-    let opencode = env.opencode_config_dir.clone().unwrap_or_else(|| {
-        env.xdg_config_home
-            .clone()
-            .unwrap_or_else(|| env.home.join(".config"))
-            .join("opencode")
-    });
-    // Only install for V2. Removal still works if OpenCode was removed or downgraded.
-    if env.has_opencode_v2 || (removing && opencode.is_dir()) {
-        v.push((
-            "OpenCode skill",
-            opencode.join("skills/clove/SKILL.md"),
-            Kind::Skill,
-        ));
-        let instructions = opencode.join("AGENTS.md");
-        // OpenCode falls back to Claude's instructions when it has none.
-        if instructions.exists()
-            || env.opencode_disable_claude_prompt
-            || (!claude.is_dir() && !claude.join("CLAUDE.md").exists())
-        {
-            v.push(("OpenCode instructions", instructions, Kind::Block));
+    for i in AGENTS.iter().filter_map(|a| a.integration.as_ref()) {
+        let dir = (i.dir)(env);
+        if !(i.present)(env, &dir, removing) {
+            continue;
         }
-        v.push((
-            "OpenCode plugin",
-            opencode.join("plugins/clove.js"),
-            Kind::File(OPENCODE_PLUGIN),
-        ));
-    }
-    let pi_home = env.home.join(".pi");
-    let pi = env.pi_agent_dir.clone().unwrap_or_else(|| pi_home.join("agent"));
-    if pi.is_dir() || pi_home.is_dir() {
-        let candidates = [
-            "AGENTS.override.md",
-            "AGENTS.md",
-            "AGENTS.MD",
-            "CLAUDE.md",
-            "CLAUDE.MD",
-        ]
-        .map(|name| pi.join(name));
-        let instructions = candidates
-            .iter()
-            .find(|p| p.is_file())
-            .cloned()
-            .unwrap_or_else(|| pi.join("AGENTS.md"));
-        v.push(("Pi skill", pi.join("skills/clove/SKILL.md"), Kind::Skill));
-        let mut seen: std::collections::HashSet<_> = instructions.canonicalize().into_iter().collect();
-        v.push(("Pi instructions", instructions, Kind::Block));
-        for path in candidates {
-            if path.is_file()
-                && block_of(&read(&path)).is_some()
-                && path.canonicalize().is_ok_and(|p| seen.insert(p))
-            {
-                v.push(("Pi inactive instructions", path, Kind::StaleBlock));
+        for m in i.files {
+            match *m {
+                Managed::Skill { what } => v.push((what, dir.join("skills/clove/SKILL.md"), Kind::Skill)),
+                Managed::Instructions {
+                    what,
+                    file,
+                    lookup,
+                    when,
+                } => {
+                    let candidates: Vec<PathBuf> = lookup
+                        .map_or(&[][..], |l| l.names)
+                        .iter()
+                        .map(|n| dir.join(n))
+                        .collect();
+                    let path = candidates
+                        .iter()
+                        .find(|p| p.is_file())
+                        .cloned()
+                        .unwrap_or_else(|| dir.join(file));
+                    if when.is_some_and(|when| !when(env, &path)) {
+                        continue;
+                    }
+                    let mut seen: std::collections::HashSet<_> = path.canonicalize().into_iter().collect();
+                    v.push((what, path, Kind::Block));
+                    let Some(lookup) = lookup else { continue };
+                    for path in candidates {
+                        if path.is_file()
+                            && block_of(&read(&path)).is_some()
+                            && path.canonicalize().is_ok_and(|p| seen.insert(p))
+                        {
+                            v.push((lookup.inactive, path, Kind::StaleBlock));
+                        }
+                    }
+                }
+                Managed::Hooks { what, file, hooks } => v.push((what, dir.join(file), Kind::Hooks(hooks))),
+                Managed::File { what, path, body } => v.push((what, dir.join(path), Kind::File(body))),
             }
         }
-        v.push((
-            "Pi extension",
-            pi.join("extensions/clove.js"),
-            Kind::File(PI_EXTENSION),
-        ));
     }
     v
 }
@@ -639,13 +879,11 @@ fn block_state(text: &str, kind: Kind) -> State {
     }
 }
 
-fn hooks_state(v: &serde_json::Value) -> State {
-    match (
-        has_hook(v, "WorktreeCreate", HOOK_CREATE),
-        has_hook(v, "WorktreeRemove", HOOK_REMOVE),
-    ) {
-        (true, true) => State::Installed,
-        (false, false) => State::Missing,
+fn hooks_state(v: &serde_json::Value, hooks: &[Hook]) -> State {
+    let found = hooks.iter().filter(|h| has_hook(v, h.event, h.command)).count();
+    match found {
+        0 => State::Missing,
+        n if n == hooks.len() => State::Installed,
         _ => State::Outdated,
     }
 }
@@ -657,9 +895,9 @@ fn state(path: &Path, kind: Kind) -> State {
     match kind {
         Kind::Skill | Kind::File(_) => whole_file(path, kind).map_or(State::Outdated, WholeFile::state),
         Kind::Block | Kind::StaleBlock => block_state(&read(path), kind),
-        Kind::Hooks => {
+        Kind::Hooks(hooks) => {
             let v: serde_json::Value = serde_json::from_str(&read(path)).unwrap_or_default();
-            hooks_state(&v)
+            hooks_state(&v, hooks)
         }
     }
 }
@@ -708,11 +946,11 @@ fn has_hook(v: &serde_json::Value, event: &str, cmd: &str) -> bool {
 
 /// Settings with clove's worktree hooks added (or taken out), other hooks
 /// and keys untouched.
-fn with_hooks(mut v: serde_json::Value, on: bool) -> serde_json::Value {
+fn with_hooks(mut v: serde_json::Value, hooks: &[Hook], on: bool) -> serde_json::Value {
     if !v.is_object() {
         v = serde_json::json!({});
     }
-    for (event, cmd) in [("WorktreeCreate", HOOK_CREATE), ("WorktreeRemove", HOOK_REMOVE)] {
+    for &Hook { event, command: cmd } in hooks {
         if on {
             if has_hook(&v, event, cmd) {
                 continue;
@@ -812,7 +1050,7 @@ fn apply_with(env: &Env, on: bool) -> Result<ApplyOutcome> {
                     write(&path, &s)?;
                 }
             }
-            Kind::Hooks => {
+            Kind::Hooks(hooks) => {
                 let text = read_existing(&path)?.unwrap_or_default();
                 let v: serde_json::Value = if text.trim().is_empty() {
                     serde_json::json!({})
@@ -820,7 +1058,7 @@ fn apply_with(env: &Env, on: bool) -> Result<ApplyOutcome> {
                     serde_json::from_str(&text)
                         .with_context(|| format!("{} is not valid JSON; fix it first", path.display()))?
                 };
-                if unchanged(on, hooks_state(&v)) {
+                if unchanged(on, hooks_state(&v, hooks)) {
                     continue;
                 }
                 if !text.is_empty() {
@@ -830,7 +1068,7 @@ fn apply_with(env: &Env, on: bool) -> Result<ApplyOutcome> {
                         std::fs::copy(&path, &backup)?;
                     }
                 }
-                let out = serde_json::to_string_pretty(&with_hooks(v, on))? + "\n";
+                let out = serde_json::to_string_pretty(&with_hooks(v, hooks, on))? + "\n";
                 write(&path, &out)?;
             }
         }
@@ -1487,6 +1725,138 @@ mod tests {
         let s = read(&p);
         assert!(s.starts_with("top\n\n") && s.ends_with("\n\nbottom\n"), "{s}");
         assert_eq!(block_of(&s), Some(BLOCK));
+    }
+
+    /// Files under `root` with their contents; clove's own bodies by name.
+    fn tree(root: &Path) -> String {
+        let mut out = vec![];
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let p = entry.unwrap().path();
+                let rel = p.strip_prefix(root).unwrap().display().to_string();
+                if p.is_dir() {
+                    out.push(format!("{rel}/"));
+                    stack.push(p);
+                    continue;
+                }
+                let body = read(&p);
+                let body = match body.as_str() {
+                    b if b == SKILL => "<SKILL>\n".to_string(),
+                    b if b == OPENCODE_PLUGIN => "<OPENCODE_PLUGIN>\n".to_string(),
+                    b if b == PI_EXTENSION => "<PI_EXTENSION>\n".to_string(),
+                    b => b.to_string(),
+                };
+                out.push(format!("{rel}:\n{body}"));
+            }
+        }
+        out.sort();
+        out.join("\n")
+    }
+
+    fn listed(root: &Path, ts: &[Target]) -> String {
+        ts.iter()
+            .map(|t| {
+                let p = t.path.strip_prefix(root).unwrap().display();
+                format!("{} | {p} | {:?}\n", t.what, t.state)
+            })
+            .collect()
+    }
+
+    /// Every agent's installed files and statuses, pinned: a refactor of the
+    /// integrations must leave this file unchanged. `CLOVE_BLESS=1` rewrites it.
+    #[test]
+    fn install_status_and_remove_are_pinned() {
+        let snap = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/agents-install.txt");
+        let mut out = String::new();
+        type Scenario<'a> = (&'a str, &'a [&'a str], &'a [(&'a str, &'a str)]);
+        let scenarios: &[Scenario] = &[
+            (
+                "fresh",
+                &[".claude", ".codex", ".config/opencode", ".pi/agent"],
+                &[],
+            ),
+            (
+                "existing files",
+                &[".claude", ".codex", ".config/opencode", ".pi/agent"],
+                &[
+                    (".claude/CLAUDE.md", "# mine\n"),
+                    (
+                        ".claude/settings.json",
+                        "{\"model\":\"opus\",\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"say\"}]}]}}",
+                    ),
+                    (
+                        ".codex/AGENTS.md",
+                        "top\n\n<!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->\nold\n<!-- clove:end -->\n\nbottom\n",
+                    ),
+                    (".config/opencode/AGENTS.md", "# opencode\n"),
+                    (".pi/agent/CLAUDE.md", "# pi claude\n"),
+                    (".pi/agent/AGENTS.override.md", "# override\n"),
+                    (
+                        ".pi/agent/AGENTS.md",
+                        "x\n\n<!-- clove:begin (written by `clove agents install`; `clove agents remove` takes it out) -->\nold\n<!-- clove:end -->\n",
+                    ),
+                ],
+            ),
+            ("pi via ~/.pi only, no claude", &[".pi", ".config/opencode"], &[]),
+        ];
+        for (name, dirs, files) in scenarios {
+            let h = home_with(dirs);
+            let root = h.path();
+            for (rel, body) in *files {
+                std::fs::write(root.join(rel), body).unwrap();
+            }
+            let mut env = Env::for_home(root);
+            env.has_opencode_v2 = true;
+            out += &format!(
+                "## {name}\n### status before\n{}",
+                listed(root, &status_with(&env))
+            );
+            let report = install_report_with(&env).unwrap();
+            out += &format!("### install\n{}", listed(root, &report.changed));
+            out += &format!("### skipped\n{}", listed(root, &report.skipped));
+            out += &format!("### status\n{}", listed(root, &status_with(&env)));
+            out += &format!("### files\n{}\n", tree(root));
+            out += &format!(
+                "### remove\n{}",
+                listed(root, &apply_with(&env, false).unwrap().changed)
+            );
+            out += &format!("### status\n{}", listed(root, &status_with(&env)));
+            out += &format!("### files\n{}\n\n", tree(root));
+        }
+        if crate::util::env_flag("CLOVE_BLESS") {
+            write(&snap, &out).unwrap();
+        }
+        assert_eq!(read(&snap), out, "CLOVE_BLESS=1 rewrites {}", snap.display());
+    }
+
+    #[test]
+    fn hook_snippets_are_pinned() {
+        let claude = r#"{
+  "hooks": {
+    "WorktreeCreate": [
+      { "hooks": [{ "type": "command", "command": "clove hook worktree-create" }] }
+    ],
+    "WorktreeRemove": [
+      { "hooks": [{ "type": "command", "command": "clove hook worktree-remove" }] }
+    ]
+  }
+}
+"#;
+        assert_eq!(snippet("claude").unwrap().0, claude);
+        let v: serde_json::Value = serde_json::from_str(claude).unwrap();
+        assert_eq!(hooks_state(&v, WORKTREE_HOOKS), State::Installed);
+        assert_eq!(snippet("opencode").unwrap().0, OPENCODE_PLUGIN);
+        assert_eq!(snippet("pi").unwrap().0, PI_EXTENSION);
+        assert!(snippet("codex").is_none() && snippet("agy").is_none());
+    }
+
+    #[test]
+    fn agent_ids_are_unique() {
+        let mut ids: Vec<&str> = AGENTS.iter().map(|a| a.id).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), AGENTS.len());
     }
 
     #[test]

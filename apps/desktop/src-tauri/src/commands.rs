@@ -298,7 +298,7 @@ pub async fn init_preview(dir: PathBuf) -> CmdResult<clove_core::InitPreview> {
 
 #[tauri::command]
 pub async fn installed_apps() -> CmdResult<Vec<String>> {
-    block(|| Ok(crate::apps::installed())).await
+    block(|| Ok(clove_core::open_with::installed())).await
 }
 
 /// Opens a web link in the default browser. Only http(s): links come from
@@ -324,7 +324,7 @@ pub async fn open_url(url: String) -> CmdResult<()> {
 /// Opens a folder in an editor, a terminal, or the file manager (`finder`).
 #[tauri::command]
 pub async fn open_in(path: PathBuf, app: String) -> CmdResult<()> {
-    block(move || crate::apps::open(&path, &app)).await
+    block(move || clove_core::open_with::open(&path, &app)).await
 }
 
 /// Opens the user's terminal in a clone stopped on conflicts, with the
@@ -364,7 +364,7 @@ pub async fn resolve_in_terminal(root: PathBuf, name: String, terminal: String) 
         )?;
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
-        crate::apps::run_in_terminal(&terminal, &wt, &script)
+        clove_core::open_with::run_in_terminal(&terminal, &wt, &script)
     })
     .await
 }
@@ -476,7 +476,7 @@ pub async fn edit_config(path: PathBuf) -> CmdResult<()> {
             clove_core::util::output(Command::new("open").arg("-t").arg(&path))?;
             Ok(())
         } else {
-            crate::apps::open_default(&path)
+            clove_core::open_with::open_default(&path)
         }
     })
     .await
@@ -742,8 +742,8 @@ pub async fn stop_processes(
     block(move || Clove::open(&root)?.stop_processes(&name, pids.as_deref(), kill)).await
 }
 
-/// The agents clove reads sessions from (`SESSION_SOURCES`): id, label and
-/// glyph for the UI's icons, and whether each is installed here.
+/// The agents clove reads sessions from (`clove_core::sessions::sources`):
+/// id, label and glyph for the UI's icons, and whether each is installed here.
 #[derive(Serialize)]
 pub struct SessionSourceInfo {
     pub id: &'static str,
@@ -758,12 +758,11 @@ pub struct SessionSourceInfo {
 pub async fn session_sources() -> CmdResult<Vec<SessionSourceInfo>> {
     block(|| {
         let home = clove_core::util::home();
-        Ok(clove_core::sessions::SESSION_SOURCES
-            .iter()
+        Ok(clove_core::sessions::sources()
             .map(|s| SessionSourceInfo {
                 id: s.id,
-                label: s.label,
-                glyph: s.glyph,
+                label: s.label(),
+                glyph: s.glyph(),
                 installed: s.installed(&home),
                 can_read: s.conversation.is_some(),
                 can_resume: s.resume.is_some(),
@@ -956,7 +955,7 @@ pub async fn resume_session(id: String, terminal: String) -> CmdResult<String> {
         std::fs::write(&script, resume_script(&plan))?;
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
-        crate::apps::run_in_terminal(&terminal, &plan.cwd, &script)?;
+        clove_core::open_with::run_in_terminal(&terminal, &plan.cwd, &script)?;
         Ok(plan.shell())
     })
     .await

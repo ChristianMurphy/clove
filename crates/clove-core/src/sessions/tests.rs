@@ -588,13 +588,13 @@ fn codex_exec_code_shows_its_command() {
 }
 
 #[test]
-fn every_source_is_described() {
-    let mut ids: Vec<&str> = SESSION_SOURCES.iter().map(|s| s.id).collect();
-    ids.sort();
-    ids.dedup();
-    assert_eq!(ids.len(), SESSION_SOURCES.len());
-    for s in SESSION_SOURCES {
-        assert!(!s.label.is_empty() && s.glyph.chars().count() == 1, "{}", s.id);
+fn every_source_is_its_agents() {
+    for a in crate::agents::AGENTS {
+        if let Some(s) = a.sessions {
+            assert_eq!(s.id, a.id);
+            assert!(a.glyph.is_some_and(|g| g.chars().count() == 1), "{}", a.id);
+            assert!(a.icon.is_some(), "{}", a.id);
+        }
     }
 }
 
