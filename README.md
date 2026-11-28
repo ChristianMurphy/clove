@@ -193,7 +193,10 @@ What clove adds is the combination. The golden image is one disk image (macOS) o
 ```
 cargo test --workspace           # unit tests + an end-to-end run on real disk images (macOS)
 scripts/smoke.zsh                # the CLI through the zsh integration, on a throwaway repo
+cargo run --release -p clove-core --example bench_new   # time clove new + rm, step by step
 ```
+
+Benchmarks and today's numbers: [docs/benchmarks.md](docs/benchmarks.md).
 
 Releasing and signing: [RELEASING.md](RELEASING.md).
 
