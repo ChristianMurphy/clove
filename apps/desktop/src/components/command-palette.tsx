@@ -14,6 +14,7 @@ import {
   GitPullRequest,
   HardDrive,
   History,
+  PencilLine,
   Plus,
   Power,
   RefreshCw,
@@ -280,6 +281,9 @@ function ClonePage({ repo, clone: c, close }: { repo: RepoSummary; clone: CloneI
       </CommandItem>
       <CommandItem onSelect={run(() => mount.mutate({ name: c.name, mounted: c.mounted }))}>
         {c.mounted ? <Unplug /> : <HardDrive />} {c.mounted ? "Unmount" : "Mount"}
+      </CommandItem>
+      <CommandItem onSelect={run(() => setUi({ rename: { root: repo.root, clone: c } }))}>
+        <PencilLine /> Rename…
       </CommandItem>
       <CommandItem
         onSelect={run(() => setUi({ remove: { root: repo.root, clones: [c] } }))}

@@ -139,6 +139,26 @@ impl Clove {
         append(&self.created_path(), &Created::from_meta(m));
     }
 
+    /// A renamed clone keeps its line in the log, under the new name.
+    pub(crate) fn rename_created(&self, from: &str, to: &str, at: u64) {
+        let path = self.created_path();
+        let mut v: Vec<Created> = read(&path);
+        let mut changed = false;
+        for c in v.iter_mut().filter(|c| c.name == from && c.at == at) {
+            c.name = to.to_string();
+            changed = true;
+        }
+        if !changed {
+            return;
+        }
+        let body: String = v
+            .iter()
+            .filter_map(|c| serde_json::to_string(c).ok())
+            .map(|l| l + "\n")
+            .collect();
+        let _ = crate::util::write_atomic(&path, body.as_bytes());
+    }
+
     /// Logs a golden image build. Never fails the build it records.
     pub fn record_golden(&self, m: &GoldenMeta) {
         append(&self.golden_log_path(), &GoldenBuild::from_meta(m));

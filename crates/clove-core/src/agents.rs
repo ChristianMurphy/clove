@@ -46,9 +46,16 @@ are named after the branch, with `/` turned into `-`.
     clove ls --json                # clones with branch, changes, PR state
     clove stats --json             # how long clones take, and which step took it
     clove diff <clone> --stat      # what it changed against the base (--json: per file and package)
+    clove rename <clone> <name>    # rename it; the branch follows if named after it and unpushed
 
 `clove cd <clone>` only works in an interactive shell with clove's shell
 integration; use `clove path` from scripts and agents.
+
+Renaming moves the clone's folder, so its path changes: use the `path` that
+`clove rename --json` prints. It refuses while a process (a shell, editor,
+dev server or another agent) works in the clone; only rename a clone you
+made, and don't pass `--force` unless the user asked. `--keep-branch` leaves
+the branch alone; `--branch <b>` renames it even if it was pushed.
 
 A clone has the dependencies of the projects clove warms. If a nested
 project (its own lockfile, outside the root workspace) has no

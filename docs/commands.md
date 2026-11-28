@@ -17,6 +17,7 @@ clove cd feat-login              # jump to a clone; `clove cd` alone goes back t
 clove run feat-login -- pnpm test   # run inside the clone's dev environment
 clove diff                       # in a clone: its changes against the base, committed or not
 clove diff feat-login --packages # changed lines per package (--stat: per file)
+clove rename swift-basil login   # rename a clone; its branch follows if named after it and unpushed
 clove update                     # in a clone: rebase onto the latest base, rerun changed setup steps
 clove setup                      # in a clone, after a pull: rerun the setup steps that changed
 
@@ -71,6 +72,16 @@ Every feature is in three places:
 - **With `--all`,** a conflict in one clone doesn't stop the others.
 - **It never pushes.** After rebasing a branch that was already pushed, it reminds you to push with `--force-with-lease`.
 - In the terminal UI, `U` updates the selected clone (or continues once the conflicts are fixed) and `X` aborts; the desktop app has the same in the clone's menu. All three show a clone stopped on conflicts.
+
+## Renaming a clone
+
+`clove rename <clone> <new-name>` (alias `mv`) gives a clone a better name than the generated one, or one that matches its work:
+
+- **Everything named after the clone moves:** its folder (`<repo>.clove/<new-name>/<repo>`), its disk image or subvolume, its git registration (`.git/worktrees/clove-<new-name>`), its record and logs.
+- **The branch follows** when it was named after the clone (`feat/login` for `feat-login`, or the generated name) and has no upstream. A pushed branch keeps its name, since renaming it would leave the remote branch and any PR behind; `--branch <name>` renames it anyway, `--keep-branch` never touches it.
+- **It refuses while something works in the clone** (a shell, an editor, a dev server, an agent), naming them: they'd lose their working directory. Close them, or pass `--force`. A shell with clove's shell integration that runs the rename from inside the clone follows it to the new path.
+- **If it fails partway, everything goes back.** A rename that was killed is put back by the next rename or `clove gc --apply` (`clove doctor` points at it).
+- In the terminal UI, `N` renames the selected clone; in the desktop app, "Rename…" is in the clone's menu (on the list and on the map) and the command palette, and `r` renames the selected clone on the list.
 
 ## Shell integration
 

@@ -19,6 +19,7 @@ import type {
   Layer,
   OpRequest,
   Refs,
+  Renamed,
   RepoCandidate,
   RepoConfig,
   RepoRef,
@@ -211,6 +212,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const SLOW_MS = Number(new URLSearchParams(globalThis.location?.search).get("slow")) || 0;
 const SLOW = new Set(SLOW_MS ? ["repos", "repo_status", "clones", "worktrees"] : []);
 const now = () => Math.floor(Date.now() / 1000);
+
+/** Mirrors clove_core::repo::sanitize_name. */
+function sanitizeName(s: string): string {
+  return s.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+}
 
 function get(root: string): MockRepo {
   const r = repos.get(root);
@@ -720,6 +726,42 @@ const commands: Record<string, (a: Args) => unknown> = {
     if (!c) throw new Error(`no clone named \`${a.name}\``);
     c.mounted = false;
     return null;
+  },
+  rename_clone: (a): Renamed => {
+    const r = get(a.root as string);
+    const c = r.clones.find((x) => x.name === a.name);
+    if (!c) throw new Error(`no clone named \`${a.name}\``);
+    const raw = a.newName as string;
+    const to = sanitizeName(raw);
+    if (!to) throw new Error(`\`${raw}\` can't be a clone name: use letters, digits, \`.\`, \`_\` and \`-\``);
+    if (to === c.name) throw new Error(`\`${c.name}\` already has that name`);
+    if (r.clones.some((x) => x.name === to)) throw new Error(`clone \`${to}\` already exists; pick another name`);
+    // The clone someone is working in: a shell and the dev server.
+    if (c.name === "feat-onboarding-checklist" && c.mounted && !a.force)
+      throw new Error(
+        `\`${c.name}\` is in use by node (vite), zsh: renaming moves its folder, so they would lose their working directory; close them, or pass --force`,
+      );
+    const from = c.name;
+    const old_path = c.path;
+    const old_branch = c.branch;
+    let branch_note: string | null = null;
+    let branch_renamed = false;
+    if (!a.keepBranch && c.branch && sanitizeName(c.branch) === from) {
+      const target = /^[A-Za-z0-9._/-]+$/.test(raw) && sanitizeName(raw) === to ? raw : to;
+      const pushed = r.prs.some((p) => p.clone === from && p.pr);
+      if (pushed)
+        branch_note = `kept branch ${c.branch}: it was pushed (origin/${c.branch}), and a rename would leave that behind`;
+      else if (r.clones.some((x) => x.branch === target))
+        branch_note = `kept branch ${c.branch}: a branch ${target} already exists`;
+      else {
+        c.branch = target;
+        branch_renamed = true;
+      }
+    }
+    c.name = to;
+    c.path = `${old_path.slice(0, old_path.lastIndexOf(`/${from}/`))}/${to}/${repoName(r.status.root)}`;
+    for (const p of r.prs) if (p.clone === from) p.clone = to;
+    return { from, old_path, old_branch, branch_renamed, branch_note, clone: c };
   },
   discover: (a): Discovered => {
     const root = (a.dir as string).replace(/\/$/, "");

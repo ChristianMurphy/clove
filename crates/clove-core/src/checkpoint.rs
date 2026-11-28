@@ -619,6 +619,23 @@ impl Clove {
         }
     }
 
+    /// After clone `from` was renamed `to`: its checkpoints (whose state dirs
+    /// moved with it) name it, their storage and refs follow. Best effort.
+    pub(crate) fn checkpoints_follow(&self, from: &str, to: &str) {
+        if let Ok(s) = self.store() {
+            let _ = s.checkpoints_follow(self, from, to);
+        }
+        for mut m in self.checkpoint_metas(to) {
+            let id = m.id.clone();
+            m.clone = to.to_string();
+            let _ = write_json(&self.checkpoint_dir(to, &id).join("meta.json"), &m);
+            if let Some(commit) = git::commit_of(&self.root, &Self::checkpoint_ref(from, &id)) {
+                self.write_checkpoint_ref(to, &id, &commit);
+                self.delete_checkpoint_ref(from, &id);
+            }
+        }
+    }
+
     fn checkpoint_ref(name: &str, id: &str) -> String {
         format!("refs/clove/checkpoints/{name}/{id}")
     }

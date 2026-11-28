@@ -98,6 +98,26 @@ enum Cmd {
     /// lacks stays, with a warning.
     #[command(visible_alias = "rm")]
     Remove(RemoveArgs),
+    /// Rename a clone: its folder, mount point and git registration move to
+    /// the new name. The branch follows when it was named after the clone
+    /// and never pushed. Refuses while processes use the clone (they would
+    /// lose their working directory), unless --force.
+    #[command(visible_alias = "mv")]
+    Rename {
+        #[arg(add = ArgValueCompleter::new(complete::clones))]
+        clone: String,
+        /// New name (`/` and other characters become `-`, as with `new --name`).
+        new_name: String,
+        /// Rename the branch to this, even if it was pushed.
+        #[arg(long, value_name = "BRANCH", conflicts_with = "keep_branch")]
+        branch: Option<String>,
+        /// Leave the branch alone.
+        #[arg(long)]
+        keep_branch: bool,
+        /// Rename even while processes use the clone.
+        #[arg(short, long)]
+        force: bool,
+    },
     /// Change directory to a clone (needs shell integration). No argument: the main checkout.
     Cd {
         #[arg(add = ArgValueCompleter::new(complete::clones))]
@@ -957,6 +977,13 @@ fn run(cli: Cli) -> Result<()> {
                 }));
             }
         }
+        Cmd::Rename {
+            clone,
+            new_name,
+            branch,
+            keep_branch,
+            force,
+        } => cmd_rename(&cli, clone, new_name, branch.clone(), *keep_branch, *force, r)?,
         Cmd::Cd { clone } => {
             let c = repo(&cli)?;
             let path = match clone {
@@ -2275,6 +2302,74 @@ fn print_worktrees(others: &[clove_core::OtherWorktree], status: bool, heading: 
         ]);
     }
     t.print();
+}
+
+fn cmd_rename(
+    cli: &Cli,
+    query: &str,
+    new_name: &str,
+    branch: Option<String>,
+    keep_branch: bool,
+    force: bool,
+    r: &dyn clove_core::Reporter,
+) -> Result<()> {
+    let c = repo(cli)?;
+    let name = c.resolve(query)?;
+    let meta = c.clone_meta(&name)?.context("clone record missing")?;
+    // A shell standing in the clone follows it to the new path, so it
+    // doesn't count as a user; without shell integration it does.
+    let cwd = std::env::current_dir()
+        .ok()
+        .filter(|d| d.starts_with(&meta.mount));
+    let follow = cwd.is_some() && std::env::var_os("CLOVE_CD_FILE").is_some();
+    let opts = clove_core::RenameOptions {
+        branch: match (branch, keep_branch) {
+            (Some(b), _) => clove_core::BranchChoice::To(b),
+            (None, true) => clove_core::BranchChoice::Keep,
+            (None, false) => clove_core::BranchChoice::Auto,
+        },
+        force,
+        ignore_pids: if follow {
+            vec![std::os::unix::process::parent_id() as i32]
+        } else {
+            vec![]
+        },
+    };
+    let done = c.rename(&name, new_name, &opts, r)?;
+    if !cli.json
+        && done
+            .branch_note
+            .as_deref()
+            .is_some_and(|n| n.contains("was pushed"))
+        && let Some(b) = &done.old_branch
+    {
+        eprintln!(
+            "  {}",
+            paint(DIM, format!("`--branch <name>` renames {b} anyway"))
+        );
+    }
+    if let Some(d) = cwd {
+        let rel = d.strip_prefix(&meta.mount).unwrap_or(Path::new(""));
+        let to = done.clone.path.parent().unwrap_or(&done.clone.path).join(rel);
+        shell::request_cd(if to.is_dir() { &to } else { &done.clone.path });
+    }
+    if cli.json {
+        return emit(&done);
+    }
+    let mut line = format!(
+        "{} {} → {} {}",
+        paint(GREEN, "●"),
+        done.from,
+        paint(BOLD, &done.clone.name),
+        tilde(&done.clone.path)
+    );
+    if done.branch_renamed
+        && let (Some(old), Some(new)) = (&done.old_branch, &done.clone.branch)
+    {
+        line.push_str(&format!("\n  branch {old} → {}", paint(BOLD, new)));
+    }
+    eprintln!("{line}");
+    Ok(())
 }
 
 fn cmd_adopt(

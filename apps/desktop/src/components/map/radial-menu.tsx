@@ -10,6 +10,7 @@ import {
   HardDrive,
   History,
   type LucideIcon,
+  PencilLine,
   RefreshCw,
   Settings,
   SquareTerminal,
@@ -101,6 +102,7 @@ export function useCloneActions(
           },
         ]
       : []),
+    { label: "Rename…", icon: PencilLine, tone: TONE.neutral, run: () => setUi({ rename: { root, clone: c } }) },
     {
       label: "Remove clone…",
       icon: Trash2,

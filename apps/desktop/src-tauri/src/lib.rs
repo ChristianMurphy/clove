@@ -215,6 +215,7 @@ pub fn run() {
             commands::gc,
             commands::mount_clone,
             commands::unmount_clone,
+            commands::rename_clone,
             commands::discover,
             commands::repo_candidates,
             commands::init_preview,

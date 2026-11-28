@@ -16,6 +16,7 @@ import type {
   OtherWorktree,
   Refs,
   Removed,
+  Renamed,
   RepoCandidate,
   RepoConfig,
   RepoRef,
@@ -51,6 +52,8 @@ export const api = {
   gc: (root: string, apply: boolean) => invoke<string[]>("gc", { root, apply }),
   mount: (root: string, name: string) => invoke<string>("mount_clone", { root, name }),
   unmount: (root: string, name: string, force = false) => invoke<void>("unmount_clone", { root, name, force }),
+  rename: (root: string, name: string, newName: string, keepBranch: boolean, force: boolean) =>
+    invoke<Renamed>("rename_clone", { root, name, newName, keepBranch, force }),
   discover: (dir: string) => invoke<Discovered>("discover", { dir }),
   repoCandidates: () => invoke<RepoCandidate[]>("repo_candidates"),
   initPreview: (dir: string) => invoke<InitPreview>("init_preview", { dir }),

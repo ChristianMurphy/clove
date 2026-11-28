@@ -13,6 +13,8 @@ export type UiState = {
    * forks (deepest first), offered as "Also remove N forks".
    */
   remove: { root: string; clones: CloneInfo[]; forks?: CloneInfo[] } | null;
+  /** Rename one clone. */
+  rename: { root: string; clone: CloneInfo } | null;
   /** Remove plain git worktrees (one, or several picked). */
   removeWorktree: { root: string; worktrees: OtherWorktree[] } | null;
   /** Turn a plain git worktree into a clone. */
@@ -55,6 +57,7 @@ let state: UiState = {
   newClone: null,
   addRepo: false,
   remove: null,
+  rename: null,
   removeWorktree: null,
   adopt: null,
   openBulbs: {},

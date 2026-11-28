@@ -26,6 +26,7 @@ pub mod ops;
 pub mod patch;
 pub mod preview;
 pub mod prune;
+pub mod rename;
 pub mod repo;
 pub mod service;
 pub mod settings;
@@ -52,5 +53,6 @@ pub use ops::{
 };
 pub use preview::{InitPreview, PreviewStep};
 pub use prune::{Checks, Cleanup, MergeCheck, Pr, PrState, PrWatch, PruneCache, Verdict, WorktreeCheck};
+pub use rename::{BranchChoice, RenameOptions, RenamePlan, Renamed};
 pub use repo::{CloneInfo, CloneMeta, Clove, GoldenMeta, RepoRecord, known_repos, state_home};
 pub use worktrees::{AdoptOptions, OtherWorktree};

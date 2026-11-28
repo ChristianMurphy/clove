@@ -179,6 +179,11 @@ pub(crate) trait Store: Sync {
     fn checkpoint_restore(&self, c: &Clove, name: &str, mount: &Path, id: &str, force: bool) -> Result<()>;
     /// Moves checkpoint storage from `from` to `to` (state dirs move separately).
     fn checkpoint_rename(&self, c: &Clove, name: &str, from: &str, to: &str) -> Result<()>;
+    /// After clone `from` was renamed `to`: moves its checkpoints' storage
+    /// that lives outside its state dir (which moved with it).
+    fn checkpoints_follow(&self, _c: &Clove, _from: &str, _to: &str) -> Result<()> {
+        Ok(())
+    }
     /// Deletes the checkpoint's storage outside its state dir (if any).
     fn checkpoint_delete(&self, c: &Clove, name: &str, id: &str) -> Result<()>;
     /// Bytes only this checkpoint holds: what dropping it frees.

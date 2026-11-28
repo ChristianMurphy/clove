@@ -247,6 +247,31 @@ pub async fn unmount_clone(root: PathBuf, name: String, force: bool) -> CmdResul
     block(move || Clove::open(&root)?.unmount(&name, force)).await
 }
 
+/// Renames a clone (`clove rename`). The branch follows unless `keep_branch`;
+/// refuses while processes use the clone unless `force`.
+#[tauri::command]
+pub async fn rename_clone(
+    root: PathBuf,
+    name: String,
+    new_name: String,
+    keep_branch: bool,
+    force: bool,
+) -> CmdResult<clove_core::Renamed> {
+    block(move || {
+        let opts = clove_core::RenameOptions {
+            branch: if keep_branch {
+                clove_core::BranchChoice::Keep
+            } else {
+                clove_core::BranchChoice::Auto
+            },
+            force,
+            ignore_pids: vec![],
+        };
+        Clove::open(&root)?.rename(&name, &new_name, &opts, &clove_core::Silent)
+    })
+    .await
+}
+
 #[derive(Serialize)]
 pub struct Discovered {
     pub root: PathBuf,
