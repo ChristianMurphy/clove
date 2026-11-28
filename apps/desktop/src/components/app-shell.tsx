@@ -16,6 +16,7 @@ import { ProcessesDialog } from "./processes";
 import { RemoveCloneDialog } from "./remove-clone-dialog";
 import { RenameCloneDialog } from "./rename-clone-dialog";
 import { RewindDialog } from "./rewind-dialog";
+import { ConversationDialog, SessionsDialog } from "./sessions";
 import { RAIL, SIDEBAR, Sidebar } from "./sidebar";
 import { TitleBar } from "./title-bar";
 import { UpgradeDialog } from "./upgrade-dialog";
@@ -98,6 +99,8 @@ export function AppShell() {
       <RewindDialog />
       <RenameCloneDialog />
       <ProcessesDialog />
+      <SessionsDialog />
+      <ConversationDialog />
       <RemoveWorktreeDialog />
       <AdoptDialog />
       <UpgradeDialog />

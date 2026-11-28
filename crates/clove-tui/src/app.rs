@@ -68,6 +68,14 @@ pub enum Effect {
     LoadProcs {
         root: PathBuf,
     },
+    /// Refresh the agent-session index and link the repo's clones.
+    LoadSessions {
+        root: PathBuf,
+    },
+    /// Hand the terminal to an agent rejoining session `id`; back when it exits.
+    Resume {
+        id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -95,6 +103,11 @@ pub const PR_CHECK_MS: u64 = 60 * 1000;
 pub const PROCS_MS: u64 = 10_000;
 /// The same while the processes list is open.
 pub const PROCS_OPEN_MS: u64 = 3000;
+/// How often agent sessions are relinked (a warm index refresh: ~20ms)
+/// while the main view shows and the terminal has focus.
+pub const SESSIONS_MS: u64 = 60_000;
+/// The same while the sessions list is open (live markers move).
+pub const SESSIONS_OPEN_MS: u64 = 10_000;
 /// How often an open TUI looks for a new clove (the check itself is cached hourly).
 pub const UPGRADE_CHECK_MS: u64 = 60 * 60 * 1000;
 const DOUBLE_CLICK_MS: u64 = 400;
@@ -191,6 +204,11 @@ pub struct App {
     pub procs_loading: bool,
     /// The terminal has focus (terminals that don't say count as focused).
     pub focused: bool,
+    /// Agent sessions linked to each clone, per repo.
+    pub sessions: HashMap<PathBuf, clove_core::sessions::Links>,
+    /// When the current repo's sessions were last linked; None: now.
+    pub sessions_ms: Option<u64>,
+    pub sessions_loading: bool,
 }
 
 impl App {
@@ -252,6 +270,9 @@ impl App {
             procs_ms: None,
             procs_loading: false,
             focused: true,
+            sessions: HashMap::new(),
+            sessions_ms: None,
+            sessions_loading: false,
         }
     }
 
@@ -450,6 +471,26 @@ impl App {
             && self
                 .procs_ms
                 .is_none_or(|t| self.now_ms.saturating_sub(t) >= every)
+    }
+
+    /// Time to relink agent sessions: like `needs_procs`, slower.
+    pub fn needs_sessions(&self) -> bool {
+        let every = match &self.modal {
+            None => SESSIONS_MS,
+            Some(Modal::Sessions(_)) => SESSIONS_OPEN_MS,
+            Some(_) => return false,
+        };
+        self.focused
+            && !self.sessions_loading
+            && self.current().is_some_and(|d| !d.clones.is_empty())
+            && self
+                .sessions_ms
+                .is_none_or(|t| self.now_ms.saturating_sub(t) >= every)
+    }
+
+    /// The agent sessions linked to clone `name` of the current repo, once linked.
+    pub fn sessions_of(&self, name: &str) -> Option<&Vec<clove_core::sessions::Link>> {
+        self.sessions.get(&self.repo()?.root)?.get(name)
     }
 
     /// The processes using clone `name` of the current repo, once scanned.
@@ -1292,6 +1333,28 @@ impl App {
                 }
                 vec![]
             }
+            Msg::Sessions { root, result } => {
+                self.sessions_loading = false;
+                if self.repo().is_some_and(|r| r.root == root) {
+                    self.sessions_ms = Some(self.now_ms);
+                }
+                match result {
+                    Ok(l) => {
+                        self.sessions.insert(root, l);
+                    }
+                    Err(e) => self.toast(ToastKind::Err, format!("agent sessions: {e}")),
+                }
+                if let Some(Modal::Sessions(v)) = &mut self.modal {
+                    let n = self
+                        .repos
+                        .get(self.repo_idx)
+                        .and_then(|r| self.sessions.get(&r.root))
+                        .and_then(|l| l.get(&v.name))
+                        .map_or(0, Vec::len);
+                    v.cursor = v.cursor.min(n.saturating_sub(1));
+                }
+                vec![]
+            }
             Msg::Checkpoints { root, name, result } => {
                 if let Some(Modal::Rewind(v)) = &mut self.modal
                     && v.name == name
@@ -1551,6 +1614,7 @@ impl App {
                 // A manual reload asks git again instead of trusting the memo.
                 clove_core::memo::clear();
                 self.procs_ms = None;
+                self.sessions_ms = None;
                 return vec![Effect::Load, Effect::CheckPrs { force: true }];
             }
             KeyCode::Char('n') | KeyCode::Char('a') => return self.open_new(),
@@ -1570,6 +1634,7 @@ impl App {
             KeyCode::Char('c') => self.open_adopt(),
             KeyCode::Char('b') => return self.open_rewind(),
             KeyCode::Char('p') => return self.open_procs(),
+            KeyCode::Char('J') => self.open_sessions(),
             KeyCode::Char('f') => return self.open_fork(),
             KeyCode::Left => self.fork_key(false),
             KeyCode::Right => self.fork_key(true),
@@ -1902,6 +1967,52 @@ impl App {
             _ => {}
         }
         (Some(Modal::Procs(v)), vec![])
+    }
+
+    /// `J`: the agent sessions linked to the selected clone, to join one.
+    fn open_sessions(&mut self) {
+        let Some(c) = self.selected_clone().cloned() else {
+            return;
+        };
+        self.modal = Some(Modal::Sessions(SessionsView {
+            name: c.name,
+            cursor: 0,
+        }));
+        self.sessions_ms = None;
+    }
+
+    fn sessions_key(&mut self, mut v: SessionsView, k: KeyEvent) -> (Option<Modal>, Vec<Effect>) {
+        let list = self.sessions_of(&v.name).cloned().unwrap_or_default();
+        let n = list.len();
+        match k.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('J') => return (None, vec![]),
+            KeyCode::Up | KeyCode::Char('k') => v.cursor = v.cursor.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => v.cursor = (v.cursor + 1).min(n.saturating_sub(1)),
+            KeyCode::Home => v.cursor = 0,
+            KeyCode::End => v.cursor = n.saturating_sub(1),
+            KeyCode::Char('r') if k.modifiers.contains(KeyModifiers::CONTROL) => self.sessions_ms = None,
+            KeyCode::Enter | KeyCode::Char('r') => {
+                if let Some(l) = list.get(v.cursor) {
+                    let s = &l.session;
+                    if !s.can_resume {
+                        self.toast(
+                            ToastKind::Info,
+                            format!("{} sessions can't be joined from clove", s.source_label),
+                        );
+                    } else if let Some(lv) = &s.live {
+                        self.toast(
+                            ToastKind::Info,
+                            format!("it still runs (pid {}): switch to its terminal", lv.pid),
+                        );
+                    } else {
+                        let id = s.id.clone();
+                        return (Some(Modal::Sessions(v)), vec![Effect::Resume { id }]);
+                    }
+                }
+            }
+            _ => {}
+        }
+        (Some(Modal::Sessions(v)), vec![])
     }
 
     /// `b`: pick a checkpoint of the selected clone to rewind it to.
@@ -2604,6 +2715,7 @@ impl App {
             Modal::Adopt(f) => self.adopt_key(f, k),
             Modal::Rewind(v) => self.rewind_key(v, k),
             Modal::Procs(v) => self.procs_key(v, k),
+            Modal::Sessions(v) => self.sessions_key(v, k),
             Modal::Fork(f) => self.fork_key_input(f, k),
             Modal::Rename(f) => self.rename_key(f, k),
             Modal::Gc(g) => self.gc_key(g, k),

@@ -9,6 +9,8 @@ import type {
   CloneDiff,
   CloneInfo,
   CloneProcesses,
+  CloneSessions,
+  ConversationPage,
   Discovered,
   InitPreview,
   Layer,
@@ -24,6 +26,7 @@ import type {
   RepoStats,
   RepoStatus,
   RepoSummary,
+  SessionSourceInfo,
   ShellStatus,
   Step,
   Stopped,
@@ -97,6 +100,15 @@ export const api = {
   /** Stops processes using a clone; pids null: every one clove may stop. */
   stopProcesses: (root: string, name: string, pids: number[] | null, kill = false) =>
     invoke<Stopped>("stop_processes", { root, name, pids, kill }),
+  /** The agents clove reads sessions from. */
+  sessionSources: () => invoke<SessionSourceInfo[]>("session_sources"),
+  /** Agent sessions linked to each clone of the repo (refreshes the index). */
+  sessions: (root: string) => invoke<CloneSessions>("clone_sessions", { root }),
+  /** The `limit` lines of a conversation before `end` (the last ones when null). */
+  conversation: (id: string, end: number | null, limit = 200) =>
+    invoke<ConversationPage>("session_conversation", { id, end, limit }),
+  /** Rejoins a session in a terminal; returns the command it ran. */
+  resumeSession: (id: string, terminal: AppId) => invoke<string>("resume_session", { id, terminal }),
   shellStatus: () => invoke<ShellStatus>("shell_status"),
   shellInstall: () => invoke<ShellStatus>("shell_install"),
   startOp: (op: OpRequest) => invoke<string>("start_op", { op }),

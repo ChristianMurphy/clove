@@ -15,6 +15,7 @@ import {
   GitPullRequest,
   HardDrive,
   History,
+  MessagesSquare,
   PencilLine,
   Plus,
   Power,
@@ -287,6 +288,12 @@ function ClonePage({ repo, clone: c, close }: { repo: RepoSummary; clone: CloneI
       </CommandItem>
       <CommandItem onSelect={run(() => void copyPath(c.path))}>
         <Copy /> Copy path
+      </CommandItem>
+      <CommandItem
+        value="agent sessions claude codex conversation resume transcript"
+        onSelect={run(() => setUi({ sessions: { root: repo.root, clone: c.name } }))}
+      >
+        <MessagesSquare /> Agent sessions…
       </CommandItem>
       {c.mounted && (
         <CommandItem

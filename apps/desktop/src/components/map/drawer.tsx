@@ -4,6 +4,7 @@ import { useOpenDiff } from "@/components/clone-list";
 import { GoldenSteps } from "@/components/golden-card";
 import { MapInspector } from "@/components/map/inspector";
 import { ProcessesSection } from "@/components/processes";
+import { SessionsSection } from "@/components/sessions";
 import { Button } from "@/components/ui/button";
 import { barsFromTimings, Waterfall } from "@/components/waterfall";
 import { ago, bytes, ms, shortSha, since } from "@/lib/format";
@@ -329,6 +330,9 @@ function CloneDetails({ status, clone: c, clones }: { status: RepoStatus; clone:
           <CopyPath path={c.path} />
         </Row>
       </Col>
+      <div className="col-span-full">
+        <SessionsSection root={status.root} name={c.name} />
+      </div>
       {c.mounted && (
         <div className="col-span-full">
           <ProcessesSection root={status.root} name={c.name} removing={c.removing_when_free} />

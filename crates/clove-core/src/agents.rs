@@ -87,6 +87,11 @@ or to another agent. `clove rm` refuses uncommitted changes; if a process
 still uses the clone it is removed as soon as nothing does. Don't pass
 `--force` unless the user asked to discard changes.
 
+`clove sessions <clone>` lists the agent sessions (Claude Code, Codex, pi,
+Antigravity) that made a clone, ran in it or on its branch: a quick way to
+learn what a clone is for. `clove sessions show <id>` prints one's
+conversation. Don't `clove sessions resume` a session unless asked.
+
 `clove ps <clone>` lists what uses a clone (pid, program, the app it runs
 in, ports). Don't stop processes you didn't start (`--stop`) unless asked.
 

@@ -1970,6 +1970,37 @@ fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
         };
         lines.push(kv(label, used));
     }
+    // Agent sessions: what the clone is for, how many, and "J lists".
+    let mut sessions_key: Option<(usize, usize)> = None;
+    if let Some(list) = app.sessions_of(&c.name).filter(|l| !l.is_empty()) {
+        let n = list.len();
+        let mut v = vec![];
+        if let Some(best) = clove_core::sessions::best_title(list) {
+            let glyph = clove_core::sessions::source(&best.session.source).map_or("·", |s| s.glyph);
+            // Room left after the glyph, " · ● N · J lists".
+            let live = if list.iter().any(|l| l.session.live.is_some()) {
+                2
+            } else {
+                0
+            };
+            let (shown, t) = cut(
+                &best.session.title,
+                vw.saturating_sub(15 + live + n.to_string().len()),
+            );
+            tips.add(lines.len(), 1, t);
+            v.push(Span::styled(format!("{glyph} {shown}"), fg(PLUM)));
+            v.push(sep());
+        }
+        if list.iter().any(|l| l.session.live.is_some()) {
+            v.push(Span::styled("● ", fg(SAGE)));
+        }
+        v.push(Span::styled(format!("{n}"), muted()));
+        v.push(sep());
+        sessions_key = Some((lines.len(), v.len() + 1));
+        v.push(Span::styled("J", key()));
+        v.push(Span::styled(" lists", muted()));
+        lines.push(kv("agents", v));
+    }
     let (path, path_tip) = cut_left(&fmt::tilde(&c.path), vw);
     tips.add(lines.len(), 1, path_tip);
     lines.push(kv("path", vec![Span::raw(path)]));
@@ -1994,17 +2025,19 @@ fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
         }
     }
     tips.place(&lines, inner, 0, &mut app.tips);
-    // "p lists" is a button: its key and verb spans.
-    if let Some((li, si)) = procs_key
-        && let Some(line) = lines.get(li)
-        && si + 1 < line.spans.len()
-        && li < inner.height as usize
-    {
-        let x: usize = line.spans[..si].iter().map(|s| width(&s.content)).sum();
-        let w = width(&line.spans[si].content) + width(&line.spans[si + 1].content);
-        let r = Rect::new(inner.x + x as u16, inner.y + li as u16, w as u16, 1).intersection(inner);
-        if !r.is_empty() {
-            app.hits.push((r, key_hit('p')));
+    // "p lists" and "J lists" are buttons: their key and verb spans.
+    for (at, c) in [(procs_key, 'p'), (sessions_key, 'J')] {
+        if let Some((li, si)) = at
+            && let Some(line) = lines.get(li)
+            && si + 1 < line.spans.len()
+            && li < inner.height as usize
+        {
+            let x: usize = line.spans[..si].iter().map(|s| width(&s.content)).sum();
+            let w = width(&line.spans[si].content) + width(&line.spans[si + 1].content);
+            let r = Rect::new(inner.x + x as u16, inner.y + li as u16, w as u16, 1).intersection(inner);
+            if !r.is_empty() {
+                app.hits.push((r, key_hit(c)));
+            }
         }
     }
     f.render_widget(Paragraph::new(lines), inner);
@@ -2050,6 +2083,7 @@ fn hints(app: &App) -> Vec<Hint> {
             ("←→", "move", Right),
             ("esc", "back", Esc),
         ],
+        Some(Modal::Sessions(_)) => vec![("↑↓", "pick", Down), ("⏎", "join", Enter), ("esc", "close", Esc)],
         Some(Modal::Procs(_)) => vec![
             ("↑↓", "pick", Down),
             ("x", "stop it", Char('x')),
@@ -2200,6 +2234,9 @@ fn hints(app: &App) -> Vec<Hint> {
                 }
                 if app.procs_of(&c.name).is_some_and(|p| !p.is_empty()) {
                     v.push(("p", "processes", Char('p')));
+                }
+                if app.sessions_of(&c.name).is_some_and(|l| !l.is_empty()) {
+                    v.push(("J", "sessions", Char('J')));
                 }
                 v.extend([("n", "new", Char('n')), ("d", "remove", Char('d'))]);
                 v.push(if c.mounted {
@@ -2486,6 +2523,7 @@ fn draw_modal(f: &mut Frame, app: &mut App, area: Rect, list: Rect) {
         Modal::Adopt(a) => draw_adopt(f, app, area, &a),
         Modal::Rewind(v) => draw_rewind(f, app, area, &v),
         Modal::Procs(v) => draw_procs(f, app, area, &v),
+        Modal::Sessions(v) => draw_sessions(f, app, area, &v),
         Modal::Fork(form) => draw_fork(f, app, area, &form),
         Modal::Rename(r) => draw_rename(f, app, area, &r),
         Modal::ResolveOffer(o) => draw_resolve_offer(f, app, area, &o),
@@ -2694,6 +2732,7 @@ fn draw_help(f: &mut Frame, app: &mut App, area: Rect) {
                 ("o", "open in $EDITOR"),
                 ("v", "see its changes (diff)"),
                 ("p", "processes using it · stop them"),
+                ("J", "agent sessions in it · join one"),
                 ("t", "how fast clones come (timings)"),
                 ("N", "rename (its branch may follow)"),
                 ("/", "filter by name or branch"),
@@ -3807,6 +3846,141 @@ fn draw_procs(f: &mut Frame, app: &mut App, area: Rect, v: &ProcsView) {
                 Hit::Key(KeyCode::Char('n'), KeyModifiers::NONE),
             ));
         }
+    }
+}
+
+fn draw_sessions(f: &mut Frame, app: &mut App, area: Rect, v: &SessionsView) {
+    use clove_core::sessions::Strength;
+    let w: u16 = 96.min(area.width.saturating_sub(4)).max(44);
+    let iw = (w - 6) as usize;
+    let list = app.sessions_of(&v.name).cloned();
+    let mut lines = vec![];
+    let mut keys: Vec<(u16, u16, u16, KeyCode)> = vec![];
+    match &list {
+        None => lines.push(Line::from(Span::styled(
+            format!("{} reading agent logs", spinner(app.now_ms)),
+            muted(),
+        ))),
+        Some(l) if l.is_empty() => lines.push(Line::from(Span::styled(
+            "no agent session linked: none ran in it, on its branch, or made it",
+            muted(),
+        ))),
+        Some(l) => {
+            let cursor = v.cursor.min(l.len() - 1);
+            let sw = l
+                .iter()
+                .map(|x| width(&agent_name(&x.session)) + 2)
+                .max()
+                .unwrap_or(8)
+                .min(18);
+            let (kw, aw) = (7, 7);
+            let tw = iw.saturating_sub(2 + sw + 2 + kw + 2 + aw).max(10);
+            for (i, x) in l.iter().enumerate() {
+                let s = &x.session;
+                let on = i == cursor;
+                let glyph = clove_core::sessions::source(&s.source).map_or("·", |x| x.glyph);
+                let strength = match x.strength {
+                    Strength::Made | Strength::Strong => fg(SAGE),
+                    Strength::Medium => fg(PLUM),
+                    Strength::Weak => muted(),
+                };
+                let age = match &s.live {
+                    Some(lv) => Span::styled(
+                        format!("{:>aw$}", format!("● {}", lv.status.as_deref().unwrap_or("live"))),
+                        fg(SAGE),
+                    ),
+                    None => Span::styled(
+                        format!("{:>aw$}", fmt::age(app.now_unix.saturating_sub(s.last_at))),
+                        muted(),
+                    ),
+                };
+                lines.push(Line::from(vec![
+                    if on {
+                        Span::styled("› ", fg(BOTTLE).add_modifier(Modifier::BOLD))
+                    } else {
+                        Span::raw("  ")
+                    },
+                    Span::styled(
+                        pad(&trunc(&format!("{glyph} {}", agent_name(s)), sw), sw),
+                        muted(),
+                    ),
+                    Span::raw("  "),
+                    Span::styled(
+                        pad(&trunc(&s.title, tw), tw),
+                        if on { bold() } else { Style::new() },
+                    ),
+                    Span::raw("  "),
+                    Span::styled(pad(x.strength.label(), kw), strength),
+                    age,
+                ]));
+            }
+            // The picked one: why it's linked, its parent, where it resumes.
+            let x = &l[cursor];
+            let s = &x.session;
+            lines.push(Line::from(""));
+            let mut about = format!("{} · {}", s.source_label, x.why);
+            if let Some(p) = &s.parent_title {
+                about.push_str(&format!(" · subagent of {p}"));
+            }
+            for t in fmt::wrap(&about, iw).into_iter().take(2) {
+                lines.push(Line::from(Span::styled(t, muted())));
+            }
+            if let Some(cwd) = &s.cwd {
+                lines.push(Line::from(Span::styled(
+                    trunc(&format!("{} · {}", fmt::tilde(cwd), s.id), iw),
+                    muted(),
+                )));
+            }
+            if s.live.is_some() {
+                lines.push(Line::from(Span::styled(
+                    "it still runs: switch to its terminal rather than a second copy",
+                    fg(AMBER),
+                )));
+            }
+            // Its keys, here where they act, each one clickable.
+            lines.push(Line::from(""));
+            let mut spans = vec![];
+            let mut xo = 0u16;
+            let join = if s.can_resume {
+                " join it here"
+            } else {
+                " (can't be joined)"
+            };
+            for (k, label, code) in [("⏎", join, KeyCode::Enter), ("esc", " close", KeyCode::Esc)] {
+                let kw = (width(k) + width(label)) as u16;
+                keys.push((lines.len() as u16, xo, kw, code));
+                spans.extend([
+                    Span::styled(k, key()),
+                    Span::styled(label, muted()),
+                    Span::raw("   "),
+                ]);
+                xo += kw + 3;
+            }
+            lines.push(Line::from(spans));
+        }
+    }
+    let h = (lines.len() as u16 + 4).min(area.height);
+    let rect = centered(area, w, h);
+    open_modal(f, &mut app.hits, area, rect);
+    let block = modal_block(vec![
+        Span::styled("agent sessions in ", title()),
+        Span::styled(trunc(&v.name, iw.saturating_sub(18)), bold()),
+    ]);
+    let inner = block.inner(rect);
+    f.render_widget(Paragraph::new(lines).block(block), rect);
+    for (line, x, kw, code) in keys {
+        let r = Rect::new(inner.x + x, inner.y + line, kw, 1).intersection(inner);
+        if !r.is_empty() {
+            app.hits.push((r, Hit::Key(code, KeyModifiers::NONE)));
+        }
+    }
+}
+
+/// "claude", "subagent", "codex": who a session belongs to.
+fn agent_name(s: &clove_core::sessions::Session) -> String {
+    match &s.kind {
+        Some(_) => "subagent".into(),
+        None => s.source.clone(),
     }
 }
 

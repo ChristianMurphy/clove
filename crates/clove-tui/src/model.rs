@@ -248,6 +248,11 @@ pub enum Msg {
         root: PathBuf,
         result: Result<Procs, String>,
     },
+    /// The agent sessions linked to each clone of repo `root`.
+    Sessions {
+        root: PathBuf,
+        result: Result<clove_core::sessions::Links, String>,
+    },
     /// The latest release, asked for when `forced`, else maybe from the cache.
     Upgrade {
         status: Box<clove_core::upgrade::Status>,
@@ -883,6 +888,13 @@ pub struct ProcsView {
     pub focus_cancel: bool,
 }
 
+/// The agent sessions linked to a clone, to join one.
+#[derive(Debug, Clone)]
+pub struct SessionsView {
+    pub name: String,
+    pub cursor: usize,
+}
+
 /// Names a fork of a clone.
 #[derive(Debug, Clone)]
 pub struct ForkForm {
@@ -907,6 +919,7 @@ pub enum Modal {
     Adopt(AdoptForm),
     Rewind(RewindView),
     Procs(ProcsView),
+    Sessions(SessionsView),
     Fork(ForkForm),
     Gc(GcView),
     Doctor(DoctorView),

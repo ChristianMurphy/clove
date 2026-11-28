@@ -30,6 +30,7 @@ pub mod prune;
 pub mod rename;
 pub mod repo;
 pub mod service;
+pub mod sessions;
 pub mod settings;
 pub mod shellrc;
 pub mod spare;

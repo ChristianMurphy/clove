@@ -314,6 +314,11 @@ pub fn stop_orphan_daemons(mount: &Path, grace: std::time::Duration) -> Vec<Volu
     orphans
 }
 
+/// A process's argv, when the kernel says.
+pub(crate) fn proc_args(pid: i32) -> Option<Vec<String>> {
+    proc_info(pid)?.args
+}
+
 /// Every process: (pid, parent pid, executable).
 pub fn processes() -> Vec<(i32, i32, PathBuf)> {
     #[cfg(target_os = "linux")]

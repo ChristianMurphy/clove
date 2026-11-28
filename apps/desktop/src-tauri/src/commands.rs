@@ -738,3 +738,140 @@ pub async fn stop_processes(
 ) -> CmdResult<clove_core::Stopped> {
     block(move || Clove::open(&root)?.stop_processes(&name, pids.as_deref(), kill)).await
 }
+
+/// The agents clove reads sessions from (`SESSION_SOURCES`): id, label and
+/// glyph for the UI's icons, and whether each is installed here.
+#[derive(Serialize)]
+pub struct SessionSourceInfo {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub glyph: &'static str,
+    pub installed: bool,
+    pub can_read: bool,
+    pub can_resume: bool,
+}
+
+#[tauri::command]
+pub async fn session_sources() -> CmdResult<Vec<SessionSourceInfo>> {
+    block(|| {
+        let home = clove_core::util::home();
+        Ok(clove_core::sessions::SESSION_SOURCES
+            .iter()
+            .map(|s| SessionSourceInfo {
+                id: s.id,
+                label: s.label,
+                glyph: s.glyph,
+                installed: s.installed(&home),
+                can_read: s.conversation.is_some(),
+                can_resume: s.resume.is_some(),
+            })
+            .collect())
+    })
+    .await
+}
+
+/// Agent sessions linked to each clone of the repo. Refreshes the index
+/// first: the bytes appended since the last look (ms when warm), or the
+/// last 30 days of logs on the very first call (about a second).
+#[tauri::command]
+pub async fn clone_sessions(root: PathBuf) -> CmdResult<clove_core::sessions::Links> {
+    block(move || Ok(Clove::open(&root)?.sessions()?.0)).await
+}
+
+/// A page of a session's conversation: the `limit` lines before `end`
+/// (the last ones when null). The log's line index stays in memory, so
+/// paging back through a 500 MB log reads only the lines asked for.
+#[derive(Serialize)]
+pub struct ConversationPage {
+    pub session: clove_core::sessions::Session,
+    #[serde(flatten)]
+    pub page: clove_core::sessions::conv::Page,
+}
+
+static TRANSCRIPTS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<PathBuf, clove_core::sessions::conv::Transcript>>,
+> = std::sync::LazyLock::new(Default::default);
+
+#[tauri::command]
+pub async fn session_conversation(
+    id: String,
+    end: Option<usize>,
+    limit: usize,
+) -> CmdResult<ConversationPage> {
+    block(move || {
+        let (_, session, _) = clove_core::sessions::lookup(&id)?;
+        let mut cache = TRANSCRIPTS
+            .lock()
+            .map_err(|_| anyhow::anyhow!("transcript cache poisoned"))?;
+        let t = match cache.entry(session.log.clone()) {
+            std::collections::hash_map::Entry::Occupied(e) => {
+                let t = e.into_mut();
+                t.grow()?;
+                t
+            }
+            std::collections::hash_map::Entry::Vacant(v) => {
+                v.insert(clove_core::sessions::conv::Transcript::open(&session)?)
+            }
+        };
+        let page = t.page(end, limit.clamp(1, 2000))?;
+        Ok(ConversationPage { session, page })
+    })
+    .await
+}
+
+/// Rejoins a session in the user's terminal: its agent's resume command in
+/// the folder it ran in, through the login shell so the agent is on PATH.
+/// Refused while it still runs (a second copy would fight over the session).
+#[tauri::command]
+pub async fn resume_session(id: String, terminal: String) -> CmdResult<String> {
+    block(move || {
+        let (idx, s, f) = clove_core::sessions::lookup(&id)?;
+        let plan = clove_core::sessions::resume_plan(&idx, &s, &f)?;
+        if let Some(lv) = clove_core::sessions::running(&s.source, &plan) {
+            anyhow::bail!("it still runs (pid {}): switch to its terminal", lv.pid);
+        }
+        plan.ready()?;
+        let dir = std::env::temp_dir().join(format!("clove-resume-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let script = dir.join(format!("{}.command", plan.session.replace(['/', '.'], "-")));
+        std::fs::write(&script, resume_script(&plan))?;
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+        crate::apps::run_in_terminal(&terminal, &plan.cwd, &script)?;
+        Ok(plan.shell())
+    })
+    .await
+}
+
+/// The script a terminal runs to resume: cd, then the agent via the login shell.
+fn resume_script(plan: &clove_core::sessions::Resume) -> String {
+    let shell_cmd = plan.shell();
+    let (_, cmd) = shell_cmd.split_once(" && ").unwrap_or(("", &shell_cmd));
+    let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
+    format!(
+        "#!/bin/sh\ncd {} || exit 1\nexec \"${{SHELL:-{}}}\" -ilc {}\n",
+        q(&plan.cwd.to_string_lossy()),
+        if cfg!(target_os = "macos") {
+            "/bin/zsh"
+        } else {
+            "/bin/sh"
+        },
+        q(cmd)
+    )
+}
+
+#[cfg(test)]
+mod resume_tests {
+    #[test]
+    fn the_script_cds_then_runs_the_agent_in_a_login_shell() {
+        let plan = clove_core::sessions::Resume {
+            session: "s-1".into(),
+            program: "claude".into(),
+            args: vec!["--resume".into(), "s-1".into()],
+            cwd: "/w/it's here".into(),
+        };
+        let s = super::resume_script(&plan);
+        assert!(s.contains(r"cd '/w/it'\''s here' || exit 1"), "{s}");
+        assert!(s.contains("-ilc 'claude --resume s-1'"), "{s}");
+    }
+}

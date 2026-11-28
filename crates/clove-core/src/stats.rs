@@ -382,6 +382,7 @@ mod tests {
             failed_steps: vec![],
             setup_commit: None,
             forked_from: None,
+            past: vec![],
         };
         c.record_created(&meta);
         // An older clone, made before the log existed, only has its metadata.

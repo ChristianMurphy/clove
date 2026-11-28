@@ -842,6 +842,7 @@ impl Clove {
             failed_steps: failed,
             setup_commit,
             forked_from: None,
+            past: vec![],
         };
         write_json(&dir.join("meta.json"), &meta).map_err(cleanup)?;
         let info = self.info(&name, false).map_err(cleanup)?;

@@ -38,6 +38,7 @@ import {
   seedCheckpoints,
   worktreeCheck,
 } from "./fixtures";
+import { mockConversation, mockSessions, mockSources } from "./sessions";
 import { mockStats } from "./stats";
 
 const repos = seed();
@@ -1039,6 +1040,20 @@ const commands: Record<string, (a: Args) => unknown> = {
     };
   },
   clone_file: () => "",
+  session_sources: () => mockSources,
+  clone_sessions: (a) => {
+    const root = a.root as string;
+    return mockSessions(
+      root,
+      get(root).clones.map((c) => c.name),
+    );
+  },
+  session_conversation: (a) =>
+    mockConversation(a.id as string, (a.end as number | null) ?? null, (a.limit as number) ?? 200),
+  resume_session: async (a) => {
+    await sleep(300);
+    return `cd ~/src/mono && claude --resume ${a.id as string}`;
+  },
   clone_processes: (a) => {
     const root = a.root as string;
     return Object.fromEntries(

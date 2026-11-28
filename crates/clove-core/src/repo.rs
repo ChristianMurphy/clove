@@ -68,6 +68,20 @@ pub struct CloneMeta {
     /// The clone this one was forked from (`clove fork`), if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<String>,
+    /// Its names before renames: agent sessions that ran under them still
+    /// link to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub past: Vec<PastName>,
+}
+
+/// A name a clone had before a rename, with its folder and branch then.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PastName {
+    pub name: String,
+    /// The clone's folder then (`<clone root>/<name>`).
+    pub dir: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 /// What `clove ls` shows for one clone.

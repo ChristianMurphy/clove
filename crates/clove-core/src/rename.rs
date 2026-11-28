@@ -320,10 +320,18 @@ impl Clove {
             std::fs::rename(&old_admin, &new_admin).context("move the git registration")?;
             let wt = self.clone_worktree(to);
             link_admin(&new_admin, &wt, to)?;
+            // Agent sessions that ran under the old name still link to it.
+            let mut past = meta.past.clone();
+            past.push(crate::repo::PastName {
+                name: from.clone(),
+                dir: old_mount.clone(),
+                branch: meta.branch.clone(),
+            });
             let m = CloneMeta {
                 name: to.clone(),
                 path: wt,
                 mount: new_mount,
+                past,
                 ..meta.clone()
             };
             write_json(&self.clone_dir(to).join("meta.json"), &m)
@@ -502,6 +510,7 @@ mod tests {
             failed_steps: vec![],
             setup_commit: None,
             forked_from: None,
+            past: vec![],
         };
         write_json(&c.clone_dir(name).join("meta.json"), &meta).unwrap();
     }
