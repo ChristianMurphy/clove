@@ -26,7 +26,7 @@ clove setup                      # in a clone, after a pull: rerun the setup ste
 clove ps                         # what uses this clone: pid, program, the app it runs in, ports, age (--all: every clone)
 clove ps feat-login --stop       # stop them, asking first (--pid N: just one, --kill: SIGKILL what ignores it after 3s)
 clove sessions                   # agent sessions linked to this clone: made it, ran in it, on its branch (--all: every clone)
-clove sessions show 7d1c2a40     # print one's conversation (--last N lines, --full results)
+clove sessions show 7d1c2a40     # print one's conversation (--last N items, --full results)
 clove sessions resume 7d1c2a40   # rejoin it: its agent's resume command, in the folder it ran in (--dry-run prints it)
 clove prs                        # open PRs of this repo's clones: failing checks, review, conflicts, linked session (--all: every repo)
 

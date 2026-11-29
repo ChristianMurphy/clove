@@ -421,7 +421,7 @@ clove sessions show [OPTIONS] <ID>
 | Argument | Description |
 |---|---|
 | `<ID>` |  |
-| `--last <N>` | Only the last N lines of the log that show something |
+| `--last <N>` | Only the last N items: prompts, answers, tool calls, notes |
 | `--full` | Tool results and thinking in full (as far as clove keeps them) |
 
 ## clove sessions resume

@@ -50,12 +50,8 @@ fn universe(cmd: &Command, path: &str, out: &mut Seen) {
 }
 
 fn record(cmd: &Command, m: &ArgMatches, path: &str, out: &mut Seen) {
-    // Globals are read at the leaf: a parent also sees the value of a
-    // subcommand's own arg that shares the id (`hook attention --dir`, `-C`).
-    let leaf = m.subcommand().is_none();
     for a in cmd.get_arguments() {
         if let Some(f) = flag_name(a)
-            && (leaf || !a.is_global_set())
             && m.value_source(a.get_id().as_str()) == Some(ValueSource::CommandLine)
         {
             let at = if a.is_global_set() { "clove" } else { path };

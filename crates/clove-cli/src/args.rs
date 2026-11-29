@@ -26,7 +26,7 @@ Agents: every command takes --json; `clove new --json` prints the path.";
 #[command(name = "clove", version, about, after_help = AFTER_HELP, max_term_width = 100)]
 pub struct Cli {
     /// Run as if started in <DIR>.
-    #[arg(short = 'C', global = true, value_name = "DIR")]
+    #[arg(short = 'C', id = "chdir", global = true, value_name = "DIR")]
     pub dir: Option<PathBuf>,
     /// Machine-readable output on stdout.
     #[arg(long, global = true)]
@@ -310,7 +310,7 @@ pub enum SessionsCmd {
     /// their results (clipped). Takes an id or a unique prefix of one.
     Show {
         id: String,
-        /// Only the last N lines of the log that show something.
+        /// Only the last N items: prompts, answers, tool calls, notes.
         #[arg(long, value_name = "N")]
         last: Option<usize>,
         /// Tool results and thinking in full (as far as clove keeps them).
@@ -827,6 +827,20 @@ mod tests {
         assert!(cli.json && cli.verbose);
         assert_eq!(cli.dir.as_deref(), Some(std::path::Path::new("/w")));
         assert!(parse(&[]).unwrap().cmd.is_none());
+    }
+
+    #[test]
+    fn hook_dir_is_not_dash_c() {
+        let cli = parse(&["-C", "/a", "hook", "attention", "--dir", "/b"]).unwrap();
+        assert_eq!(cli.dir.as_deref(), Some(std::path::Path::new("/a")));
+        let Some(Cmd::Hook(h)) = cli.cmd else { panic!() };
+        assert!(
+            matches!(h.action, HookAction::Attention { dir: Some(d), .. } if d == std::path::Path::new("/b"))
+        );
+        let cli = parse(&["hook", "attention", "--dir", "/b"]).unwrap();
+        assert!(cli.dir.is_none());
+        let cli = parse(&["hook", "check", "--dir", "/b"]).unwrap();
+        assert!(cli.dir.is_none());
     }
 
     #[test]
