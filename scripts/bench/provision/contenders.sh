@@ -69,6 +69,6 @@ fi
 # rift has no --version.
 for t in wt git-gtr wtp; do
   printf '%s: ' "$t"
-  if [ -x "$bin/$t" ]; then "$bin/$t" --version 2>&1 | head -1; else echo missing; fi
+  if [ -x "$bin/$t" ]; then "$bin/$t" --version 2>&1 | head -1 || true; else echo missing; fi
 done
 printf 'rift: %s\n' "$(cat "$bin/rift.version" 2>/dev/null || echo missing)"
