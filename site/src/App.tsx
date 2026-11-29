@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CopyCommand, INSTALL } from "./components";
+import { CopyCommand, INSTALL, InstallOptions } from "./components";
 import { Backdrop, FooterLinks, Nav } from "./layout";
 import { VideoDialog, WatchButton } from "./video";
 import {
@@ -95,6 +95,9 @@ function Hero() {
         </div>
         <WatchButton />
       </div>
+      <div data-reveal style={{ "--d": "270ms" } as React.CSSProperties} className="mt-4">
+        <InstallOptions />
+      </div>
       <div data-reveal style={{ "--d": "300ms" } as React.CSSProperties} className="mt-14">
         <Race />
       </div>
@@ -108,7 +111,12 @@ function Surfaces() {
       id="surfaces"
       kicker="three ways in"
       title={<>Command line, terminal UI, {em("desktop app.")}</>}
-      copy="The same features everywhere, on macOS and Linux. Every command also speaks --json, for scripts and agents."
+      copy={
+        <>
+          The same features everywhere, on macOS and Linux. Every command also speaks{" "}
+          <span className="whitespace-nowrap">--json</span>, for scripts and agents.
+        </>
+      }
     >
       <div className="grid gap-6">
         <Window
@@ -159,8 +167,10 @@ function Feature({
   flip?: boolean;
 }) {
   return (
-    <div className="grid items-center gap-10 py-10 lg:grid-cols-[1fr_1.4fr]">
-      <div className={flip ? "lg:order-2" : ""}>
+    <div
+      className={`grid items-center gap-10 py-10 ${flip ? "lg:grid-cols-[1.4fr_1fr]" : "lg:grid-cols-[1fr_1.4fr]"}`}
+    >
+      <div className={`min-w-0 ${flip ? "lg:order-2" : ""}`}>
         <div data-reveal>
           <Kicker>{kicker}</Kicker>
         </div>
@@ -179,7 +189,7 @@ function Feature({
           {copy}
         </p>
       </div>
-      <div className={flip ? "lg:order-1" : ""}>{children}</div>
+      <div className={`min-w-0 ${flip ? "lg:order-1" : ""}`}>{children}</div>
     </div>
   );
 }
@@ -202,18 +212,78 @@ function Features() {
         flip
         kicker="clove prune · clove restore"
         title={<>Merged pull requests, {em("cleaned up.")}</>}
-        copy="Clones whose pull request merged, squash merges included, are removed by hand or automatically. Removed clones wait in a trash for a week, so clove restore brings one back with its uncommitted files, and a history keeps every removal."
+        copy="Clones whose pull request merged, squash merges included, are pruned by hand or automatically. A removed clone waits in the trash for 7 days, and clove restore brings it back with its uncommitted and ignored files and its checkpoints. A history keeps every removal, with the command to get the branch back."
       >
         <Window
-          title="clove · history"
-          src="/shots/app-history.png"
-          alt="The clove app's history of pruned clones"
+          title="clove · trash"
+          src="/shots/app-trash.png"
+          alt="The clove app's trash: an auto-pruned clone and one an agent removed, each with a Restore button"
         />
+      </Feature>
+      <Feature
+        kicker="clove prs"
+        title={<>Pull requests that need you, {em("and your agents.")}</>}
+        copy="Failing checks, requested changes, open review threads and conflicts show on the clone in the TUI and the app. clove prs lists them with the agent session that owns each clone. Claude Code and Pi are told on their next prompt or tool call, and once more when the PR is merged or closed."
+      >
+        <Term title="~/src/mono">
+          <L>
+            <Prompt cmd="clove" args="prs" />
+          </L>
+          <L at={250} c="var(--muted)">
+            {"CLONE                      PR     NEEDS                    AGENT"}
+          </L>
+          <L at={350}>
+            {"fix-cache-stampede         #1441  "}
+            <span style={{ color: "var(--red)" }}>● CI failing in rust-linux</span>
+            {"  ✻ claude 3c1f9a02"}
+          </L>
+          <L at={450}>
+            {"feat-onboarding-checklist  #1450  "}
+            <span style={{ color: "var(--muted)" }}>-</span>
+            {"                        ✻ claude 7be04d11 "}
+            <span style={{ color: "var(--bottle)" }}>●</span>
+          </L>
+          <L at={550}>
+            {"chore-bump-vite            #1428  "}
+            <span style={{ color: "var(--bottle)" }}>merged</span>
+            {"                   -"}
+          </L>
+        </Term>
+      </Feature>
+      <Feature
+        flip
+        kicker="clove checkpoint · rewind · fork"
+        title={<>Save a clone mid-work, {em("rewind or fork it.")}</>}
+        copy="A checkpoint freezes a clone, uncommitted and ignored files included, in about 0.05s. clove rewind puts it back in about 1.5s, and clove fork starts new clones from it, so two agents can try two ideas from the same point."
+      >
+        <Term title="~/src/mono">
+          <L>
+            <Prompt cmd="clove" args="checkpoint feat-login before-refactor" />
+          </L>
+          <L at={250} c="var(--bottle)">
+            ● feat-login@before-refactor saved in 0.05s
+          </L>
+          <L at={600}>
+            <Prompt cmd="clove" args="fork feat-login feat-login-hooks" />
+          </L>
+          <L at={850} c="var(--bottle)">
+            ● feat-login-hooks feat/login-hooks ready in 0.8s
+          </L>
+          <L at={1200}>
+            <Prompt cmd="clove" args="rewind feat-login before-refactor" />
+          </L>
+          <L at={1450} c="var(--bottle)">
+            ● feat-login@before-refactor restored in 1.4s
+          </L>
+          <L at={1550} c="var(--muted)">
+            {"  · undo with `clove rewind feat-login before-rewind`"}
+          </L>
+        </Term>
       </Feature>
       <Feature
         kicker="clove agents install"
         title={<>Your {em("agents")} reach for clove on their own.</>}
-        copy="One command teaches Claude Code, Codex, OpenCode and Pi to use clones. In repos clove manages, Claude Code and OpenCode use clones for their own worktrees."
+        copy="One command teaches Claude Code, Codex, OpenCode and Pi to use clones. In repos clove manages, Claude Code and OpenCode use clones for their own worktrees, and OpenCode and Pi get clove_new, clove_list and clove_remove tools. After a clove upgrade, what it installed is brought up to date on the next run."
       >
         <Term title="~/src/mono">
           <L>
@@ -402,6 +472,9 @@ function Outro() {
         className="mx-auto mt-10 max-w-[34rem] text-left"
       >
         <CopyCommand cmd={INSTALL} />
+        <div className="mt-3">
+          <InstallOptions />
+        </div>
       </div>
       <div
         data-reveal
@@ -504,7 +577,7 @@ export function App() {
           id="golden"
           kicker="how it works"
           title={<>One golden image. {em("Copy‑on‑write")} clones of it.</>}
-          copy="The golden image is one worktree of your base branch, with everything installed and warmed. Each new worktree is a clone of it that shares every block until it changes, registered as a regular git worktree."
+          copy="The golden image is one worktree of your base branch, with everything installed and warmed, and kept fresh as the base moves. Each new worktree is a clone of it that shares every block until it changes, registered as a regular git worktree."
         >
           <Golden />
         </Beat>
@@ -512,7 +585,7 @@ export function App() {
           id="detect"
           kicker="detected, then configurable"
           title={<>Your toolchain, {em("found on its own.")}</>}
-          copy="mise, direnv and nix, pnpm, bun, yarn, npm, deno, uv, Poetry, Go, Gradle, Maven, Bundler, Composer, .NET, Flutter, Mix, SwiftPM, Zig and cargo, plus your local files. Anything else is a step in .clove.toml, shared with your team."
+          copy="mise, direnv and nix, pnpm, bun, yarn, npm, deno, uv, Poetry, PDM, Bundler, Composer, Go, Gradle, Maven, .NET, Dart and Flutter, Mix, SwiftPM, CocoaPods, Zig and cargo, plus your local files like .env. Anything else is a step in .clove.toml, shared with your team."
         >
           <Detect />
         </Beat>
@@ -520,7 +593,7 @@ export function App() {
           id="fresh"
           kicker="always warm"
           title={<>Stays warm {em("on its own.")}</>}
-          copy="Each time you pull, a background service refreshes the golden image, rerunning only the steps whose inputs changed. Existing clones keep working, untouched."
+          copy="Each time you fetch or pull, a background service checks the golden image. If a step's inputs changed on the base, it builds the next generation, rerunning only those steps. Existing clones keep working, untouched."
         >
           <Fresh />
         </Beat>

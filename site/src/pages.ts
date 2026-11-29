@@ -20,6 +20,7 @@ const ORDER = [
   "agents",
   "internals",
   "limits",
+  "benchmarks",
 ];
 const LABELS: Record<string, string> = { "": "Overview" };
 

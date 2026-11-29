@@ -278,7 +278,7 @@ export function seed(): Map<string, MockRepo> {
         head: "c41d07be22a9",
         image_bytes: 12 * MB,
         age: 22 * 60,
-        // Removed while a forgotten shell in a detached Rex session sat in it.
+        // Removed while a forgotten shell in a detached tmux session sat in it.
         removing_when_free: true,
       }),
       clone("mono", {
