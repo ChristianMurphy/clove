@@ -16,11 +16,15 @@ on:
       iterations:
         description: cycles per mode
         default: "10"
+      record:
+        description: with a tag, open a PR adding the run to the history
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
   bench-new:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     outputs:
       tag: ${{ steps.ref.outputs.tag }}
@@ -59,7 +63,7 @@ jobs:
 
   record:
     needs: bench-new
-    if: needs.bench-new.outputs.tag != ''
+    if: needs.bench-new.outputs.tag != '' && inputs.record != false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -81,7 +85,7 @@ jobs:
         run: |
           date=$(gh release view "$TAG" --json publishedAt -q .publishedAt 2>/dev/null | cut -c1-10 || true)
           node site/scripts/bench-history.mjs add bench-new.json --version "$TAG" \
-            --date "${date:-$(date -u +%F)}" --runner macos-15 \
+            --date "${date:-$(date -u +%F)}" --runner macos-26 \
             --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Open a PR
         run: |

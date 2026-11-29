@@ -171,14 +171,14 @@ Mac16,6, Apple M4 Max, 64 GB, macOS 27.2, clove 0.1.22 (9cdbcd5). Defaults: 5000
 
 ## Per release
 
-The `bench` workflow runs `bench_new` on GitHub's `macos-15` runner for every release tag (`v*`), and by hand from Actions. It is macOS only, like `bench_new`. It is not a gate: runners are noisy. The real repos (`bench-repos`) run by hand only.
+The `bench` workflow runs `bench_new` on GitHub's `macos-26` runner, the same as the real repos, for every release tag (`v*`), and by hand from Actions. It is macOS only, like `bench_new`. It is not a gate: runners are noisy. The real repos (`bench-repos`) run by hand only.
 
 On a tag, a second job adds the run's medians to `site/src/data/bench-history.json` with `site/scripts/bench-history.mjs`, pushes `bench/<tag>` and opens a PR against `main`. The site charts that file. It never pushes to `main`.
 
 - It starts on the tag push, not `release: published`. `release.yml` publishes the release with `GITHUB_TOKEN`, and events from that token start no workflows.
 - A PR opened with `GITHUB_TOKEN` gets no `pull_request` runs, so the job starts `ci` on the branch itself, for the required checks.
 - Opening the PR needs "Allow GitHub Actions to create and approve pull requests" (Settings, Actions). Without it the job still pushes the branch and links the compare page in the run summary.
-- By hand, with `tag` set, it benches that release and records it. Releases older than `bench_new` get the current copy of the example. With `tag` empty it benches the branch and only uploads the JSON.
+- By hand, with `tag` set, it benches that release and records it. Releases older than `bench_new` get the current copy of the example. With `tag` empty it benches the branch and only uploads the JSON. Unticking `record` benches a tag without opening the PR.
 
 The history holds CI runs only. The M4 Max numbers above come from another machine; in the same chart they would read as a speed-up or a regression that isn't one.
 

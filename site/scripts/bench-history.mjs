@@ -3,7 +3,7 @@
 // runs it on every release tag.
 //
 //   node scripts/bench-history.mjs add bench-new.json --version 0.1.35 \
-//     --date 2026-11-30 --runner macos-15 [--run <actions run url>] [--source ci|local]
+//     --date 2026-11-30 --runner macos-26 [--run <actions run url>] [--source ci|local]
 //
 // A version already in the file is replaced, so re-running a release is safe.
 import { readFile, writeFile } from "node:fs/promises";
