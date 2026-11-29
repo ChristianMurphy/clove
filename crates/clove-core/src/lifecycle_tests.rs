@@ -679,3 +679,60 @@ fn gc_puts_back_what_an_interrupted_trash_or_restore_left() {
     c.mount("x").unwrap();
     assert_work(&info.path);
 }
+
+#[test]
+fn checkpoints_go_to_the_trash_and_come_back_with_the_clone() {
+    let (_t, c) = repo();
+    let info = new(&c, "cp");
+    let file = info.path.join("a.txt");
+    std::fs::write(&file, "before").unwrap();
+    c.checkpoint("cp", Some("one"), &Silent).unwrap();
+    std::fs::write(&file, "after").unwrap();
+    let ids = |name: &str| -> Vec<(String, String)> {
+        c.checkpoints(name)
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.meta.id, i.meta.clone))
+            .collect()
+    };
+    let rewind = |name: &str| {
+        let opts = RewindOptions {
+            id: Some("one".into()),
+            no_save: true,
+            ..Default::default()
+        };
+        c.rewind(name, &opts, &Silent).unwrap();
+    };
+    let has_ref = |r: &str| crate::git::ref_exists(&c.root, r);
+
+    force_rm(&c, "cp");
+    let id = c.trash()[0].entry.id.clone();
+    assert_eq!(c.trash()[0].checkpoints, 1);
+    assert!(!has_ref("refs/clove/checkpoints/cp/one"));
+    assert!(has_ref(&format!("refs/clove/trash-checkpoints/{id}/one")));
+    c.restore("cp", None, &Silent).unwrap();
+    assert_eq!(ids("cp"), [("one".to_string(), "cp".to_string())]);
+    assert!(has_ref("refs/clove/checkpoints/cp/one"));
+    rewind("cp");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "before");
+
+    force_rm(&c, "cp");
+    new(&c, "cp");
+    let back = c.restore("cp", Some("cp-old"), &Silent).unwrap();
+    assert_eq!(ids("cp-old"), [("one".to_string(), "cp-old".to_string())]);
+    assert!(ids("cp").is_empty(), "the new cp has none of them");
+    assert!(has_ref("refs/clove/checkpoints/cp-old/one"));
+    std::fs::write(back.clone.path.join("a.txt"), "later").unwrap();
+    rewind("cp-old");
+    assert_eq!(
+        std::fs::read_to_string(back.clone.path.join("a.txt")).unwrap(),
+        "before"
+    );
+
+    force_rm(&c, "cp-old");
+    let id = c.trash()[0].entry.id.clone();
+    c.empty_trash(None).unwrap();
+    assert!(!has_ref(&format!("refs/clove/trash-checkpoints/{id}/one")));
+    assert!(!has_ref("refs/clove/checkpoints/cp-old/one"));
+    assert_eq!(c.gc(false).unwrap(), Vec::<String>::new());
+}

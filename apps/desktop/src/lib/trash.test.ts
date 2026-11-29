@@ -26,6 +26,7 @@ const row = (p: Partial<TrashRow>): TrashRow => ({
   by: "hand",
   reason: null,
   bytes: 0,
+  checkpoints: 0,
   expires_at: 0,
   ...p,
 });

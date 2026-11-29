@@ -13,7 +13,7 @@ expression: s
 │ + add│  1.0G held · kept 7d after removal, or less when the disk runs low                           │      │
 │      │                                                                                              │      │
 │      │  ▸ feat-login 48M      2h ago   removed         feat/login                                   │      │
-│      │    old-spike  1.0G     3d ago   removed         old/spike                                    │      │
+│      │    old-spike  1.0G     3d ago   removed         old/spike  2 checkpoints                     │      │
 │      │                                                                                              │      │
 │ ─────╰──────────────────────────────────────────────────────────────────────────────────────────────╯      │
 │ s settings         ││                                                                                      │

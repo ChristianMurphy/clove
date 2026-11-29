@@ -554,8 +554,10 @@ export type TrashRow = {
   at: number;
   by: Removed["by"];
   reason: string | null;
-  /** What deleting it frees. */
+  /** What deleting it frees, its checkpoints included. */
   bytes: number;
+  /** Checkpoints that come back with it. */
+  checkpoints: number;
   /** When the service or `clove gc` deletes it. */
   expires_at: number;
 };

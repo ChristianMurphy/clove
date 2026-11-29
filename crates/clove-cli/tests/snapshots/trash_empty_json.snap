@@ -17,6 +17,7 @@ exit: 0
     "by": "hand",
     "reason": null,
     "bytes": [N],
+    "checkpoints": 1,
     "expires_at": [N]
   },
   {
@@ -31,6 +32,7 @@ exit: 0
     "by": "hand",
     "reason": null,
     "bytes": [N],
+    "checkpoints": 0,
     "expires_at": [N]
   },
   {
@@ -45,6 +47,7 @@ exit: 0
     "by": "hand",
     "reason": null,
     "bytes": [N],
+    "checkpoints": 0,
     "expires_at": [N]
   },
   {
@@ -59,6 +62,7 @@ exit: 0
     "by": "hand",
     "reason": null,
     "bytes": [N],
+    "checkpoints": 0,
     "expires_at": [N]
   }
 ]

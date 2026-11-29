@@ -331,6 +331,7 @@ function toTrash(r: MockRepo, c: CloneInfo, by: TrashRow["by"], reason: string |
     by,
     reason,
     bytes: c.own_bytes ?? c.image_bytes,
+    checkpoints: c.checkpoints ?? 0,
     expires_at: at + KEEP,
     clone: c,
   });

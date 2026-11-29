@@ -27,7 +27,7 @@ On the monorepo above: ~1.1s and ~6 MB of disk per clone. `clove init` took ~1m2
   golden/current -> gen-N        the golden image, HEAD and index snapshot, meta.json
   clones/<name>/                 each clone's image and meta.json
   spare/                         the spare's image and spare.json (macOS)
-  trash/<id>/                    a removed clone: entry.json, and its state folder (and image) as clone/
+  trash/<id>/                    a removed clone: entry.json, and its state folder (image and checkpoints) as clone/
   history.jsonl                  what clove removed (clove log)
 <repo parent>/<repo>.clove/<name>/<repo>   where a clone is mounted
 ```
@@ -38,6 +38,7 @@ On the monorepo above: ~1.1s and ~6 MB of disk per clone. `clove init` took ~1m2
   - `.clove-gens/gen-N` are its read-only snapshots
   - `<name>/<repo>` is each clone
   - `.clove-trash/<id>` is a removed clone's subvolume, renamed there until it is restored or purged
+  - `.clove-checkpoints/<name>/<id>` are a clone's checkpoints, and `.clove-trash-checkpoints/<id>` a removed clone's
 
 ## Locks
 
@@ -52,4 +53,4 @@ Every lock is an advisory `flock(2)` on a file under `~/.clove`, so a process th
 
 ## The trash
 
-A trash entry's pieces move in a fixed order, each step checking what is where: the git registration (to `.git/clove-trash/<id>`), then the storage (Linux: the subvolume to `.clove-trash/<id>`), then the state folder (to `trash/<id>/clone`). Moving the state folder commits the removal; a restore moves them back the other way, with the state folder last again, after marking the entry `restoring`. A failure puts back what moved; a process killed midway is finished or undone by the next restore or `clove gc --apply`. Purging deletes only the entry's own folder, registration, subvolume and ref.
+A trash entry's pieces move in a fixed order, each step checking what is where: the git registration (to `.git/clove-trash/<id>`), then the storage (Linux: the subvolume to `.clove-trash/<id>` and the clone's `.clove-checkpoints/<name>` folder to `.clove-trash-checkpoints/<id>`), then the state folder (to `trash/<id>/clone`, which on macOS carries the checkpoint images). Checkpoint refs move to `refs/clove/trash-checkpoints/<id>/` and back, under the restored name. Moving the state folder commits the removal; a restore moves them back the other way, with the state folder last again, after marking the entry `restoring`. A failure puts back what moved; a process killed midway is finished or undone by the next restore or `clove gc --apply`. Purging deletes only the entry's own folder, registration, subvolumes and refs.

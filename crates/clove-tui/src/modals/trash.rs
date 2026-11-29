@@ -195,7 +195,12 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &TrashView
         let when = clove_core::history::ago(app.now_unix.saturating_sub(e.at));
         let (name, t) = cut(&e.name, nw);
         tips.add(lines.len(), 1, t);
-        let rest = iw.saturating_sub(2 + nw + 10 + 9 + 14 + 2);
+        let cps = match it.checkpoints {
+            0 => String::new(),
+            1 => "  1 checkpoint".into(),
+            n => format!("  {n} checkpoints"),
+        };
+        let rest = iw.saturating_sub(2 + nw + 10 + 9 + 14 + 2 + width(&cps));
         let (branch, bt) = cut(e.branch.as_deref().unwrap_or("detached"), rest);
         tips.add(lines.len(), 6, bt);
         let mark = if on { "▸ " } else { "  " };
@@ -207,6 +212,7 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, v: &TrashView
             Span::styled(pad(e.by.label(), 14), muted()),
             Span::raw("  "),
             Span::styled(branch, fg(PLUM)),
+            Span::styled(cps, muted()),
         ]));
     }
     if let Some(target) = &v.confirm {

@@ -1,4 +1,4 @@
-about: rm moves a clone to the trash and restore brings it back with its uncommitted, staged and ignored files and its branch; a taken name needs --as; trash empty, --purge and trash.keep = 0 delete for good.
+about: rm moves a clone to the trash and restore brings it back with its uncommitted, staged and ignored files, its branch and its checkpoints; a taken name needs --as; trash empty, --purge and trash.keep = 0 delete for good.
 fixture: basic
 steps:
   - run: clove init --yes --json
@@ -6,12 +6,14 @@ steps:
     capture: { t: path }
   - sh: echo draft > notes.txt && echo staged > staged.txt && git add staged.txt && echo mine > deps/mine
     in: ${t}
+  - run: clove checkpoint feat-t --json
+    expect: { json: { id: cp-1 } }
   - run: clove rm feat-t --force --json
     expect: { json: { removed: [feat-t], trashed: [feat-t] }, absent: ["${t}", "${clones}/feat-t"] }
   - run: git worktree list && git branch --list feat/t
     expect: { not_stdout: [feat-t, feat/t] }
   - run: clove trash --json
-    expect: { json: { entries: [{ name: feat-t, by: hand, branch: feat/t, branch_deleted: true, bytes: "*" }], keep_secs: 604800 } }
+    expect: { json: { entries: [{ name: feat-t, by: hand, branch: feat/t, branch_deleted: true, bytes: "*", checkpoints: 1 }], keep_secs: 604800 } }
   - run: clove log --json
     expect: { json: [{ name: feat-t, restore_clone: "clove restore feat-t" }] }
   - run: clove status --json
@@ -28,6 +30,14 @@ steps:
   - run: clove trash --json
     expect: { json: { entries: [] } }
 
+  - name: its checkpoints came back with it
+    run: clove checkpoints feat-t --json
+    expect: { json: [{ id: cp-1, clone: feat-t }] }
+  - sh: echo changed > notes.txt
+    in: ${t}
+  - run: clove rewind feat-t cp-1 --no-save --json
+    expect: { json: { to: cp-1 }, contains: { "${t}/notes.txt": draft } }
+
   - name: a name taken since needs --as
     run: clove rm feat-t --force --json
     expect: { json: { trashed: [feat-t] } }
@@ -40,13 +50,23 @@ steps:
   - run: cat notes.txt
     in: ${old}
     expect: { stdout: [draft] }
+  - run: clove checkpoints feat-t-old --json
+    expect: { json: [{ id: cp-1, clone: feat-t-old }] }
+  - run: clove checkpoints feat-t --json
+    expect: { json: [] }
+  - sh: echo changed > notes.txt
+    in: ${old}
+  - run: clove rewind feat-t-old cp-1 --no-save --json
+    expect: { contains: { "${old}/notes.txt": draft } }
 
   - name: trash empty deletes for good
     run: clove rm feat-t-old --force --json
   - run: clove trash empty --older-than 1d --json
     expect: { json: [] }
   - run: clove trash empty feat-t-old --json
-    expect: { json: [{ name: feat-t-old }] }
+    expect: { json: [{ name: feat-t-old, checkpoints: 1 }] }
+  - run: git for-each-ref refs/clove/trash-checkpoints refs/clove/checkpoints/feat-t-old
+    expect: { not_stdout: [cp-1] }
   - run: clove rm feat-t --json
   - run: clove trash empty --json
     expect: { json: [{ name: feat-t }] }

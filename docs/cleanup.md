@@ -24,7 +24,7 @@ auto = true
 
 ## The trash
 
-Removing a clone (`clove rm`, `clove prune`, auto-prune, the agents' worktree hooks, the TUI and the app) moves it to the trash instead of deleting it. Its files stay as they were, uncommitted and ignored ones included, and so does git's index.
+Removing a clone (`clove rm`, `clove prune`, auto-prune, the agents' worktree hooks, the TUI and the app) moves it to the trash instead of deleting it. Its files stay as they were, uncommitted and ignored ones included, and so do git's index and its checkpoints.
 
 ```
 clove trash                      # name, when it went, how, its branch, the disk it holds
@@ -34,7 +34,7 @@ clove trash empty                # delete everything in it for good (--older-tha
 clove rm --purge feat-login      # skip the trash
 ```
 
-- **Nothing is copied.** On macOS the clone's disk image file is renamed into `~/.clove/repos/<repo>/trash/`; on Linux its btrfs subvolume is renamed inside the repo's volume. Removing and restoring take about as long as unmounting and mounting.
+- **Nothing is copied.** On macOS the clone's disk image file and its checkpoints' images are renamed into `~/.clove/repos/<repo>/trash/`; on Linux its btrfs subvolume and checkpoint snapshots are renamed inside the repo's volume. Removing and restoring take about as long as unmounting and mounting.
 - **The git side.** The worktree registration moves out of `.git/worktrees` (so `git worktree list` stays clean) and comes back on restore. If the removal deleted the branch, restore recreates it at the clone's commit; if the branch moved since or is checked out elsewhere, the clone comes back detached at that commit and says so. A `refs/clove/trash/<id>` ref keeps the commit from git's gc meanwhile.
 - **Restore refuses when the name is taken** by a clone made since, and offers `--as <new-name>`. A restored clone gets its old port slot back when no clone took it.
 - **Entries expire** after `trash.keep` (7 days by default): `clove gc` and the background service delete them. `trash.keep = "0"` turns the trash off, so removals delete at once, as before.

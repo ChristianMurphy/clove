@@ -181,6 +181,11 @@ function TrashEntryRow({ row: r, now, onDelete }: { row: TrashRow; now: number; 
           <GitBranch className="size-3 shrink-0 text-faint" />
           <span className="truncate font-mono text-[11.5px]">{r.branch ?? "detached"}</span>
           {r.branch && r.branch_deleted && <span className="text-faint">(deleted, comes back)</span>}
+          {r.checkpoints > 0 && (
+            <span className="text-faint">
+              · {r.checkpoints} checkpoint{r.checkpoints === 1 ? "" : "s"}
+            </span>
+          )}
           <span className="text-faint">· {expiresIn(r.expires_at, now)}</span>
         </span>
       </span>

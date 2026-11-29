@@ -23,8 +23,8 @@ Commands:
                always stay. The branch goes too unless --keep-branch; one holding unpushed commits
                the base lacks stays, with a warning [alias: rm]
   restore      Bring a removed clone back from the trash at its path, files as they were
-               (uncommitted and ignored ones too), registered with git again, its branch recreated
-               if it was deleted. Refuses when the name is taken
+               (uncommitted and ignored ones too) with its checkpoints, registered with git again,
+               its branch recreated if it was deleted. Refuses when the name is taken
   trash        Removed clones that `clove restore` can bring back: name, age, the disk each holds,
                and how it went. `clove trash empty` deletes them
   rename       Rename a clone: its folder, mount point and git registration move to the new name.
@@ -228,8 +228,8 @@ $ clove restore --help
 exit: 0
 --- stdout
 Bring a removed clone back from the trash at its path, files as they were (uncommitted and ignored
-ones too), registered with git again, its branch recreated if it was deleted. Refuses when the name
-is taken
+ones too) with its checkpoints, registered with git again, its branch recreated if it was deleted.
+Refuses when the name is taken
 
 Usage: clove restore [OPTIONS] <CLONE>
 
