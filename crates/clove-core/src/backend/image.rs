@@ -53,6 +53,17 @@ impl Image {
     }
 
     fn create(&self, path: &Path, size: &str, volume_name: &str) -> Result<()> {
+        let existed = path.exists();
+        retried(|| {
+            let made = self.create_once(path, size, volume_name);
+            if made.is_err() && !existed {
+                let _ = std::fs::remove_file(path);
+            }
+            made
+        })
+    }
+
+    fn create_once(&self, path: &Path, size: &str, volume_name: &str) -> Result<()> {
         match self.0 {
             Backend::Asif => run(Command::new("diskutil")
                 .args([
@@ -83,6 +94,13 @@ impl Image {
         }
         std::fs::create_dir_all(mount_point)
             .with_context(|| format!("create mount point {}", mount_point.display()))?;
+        retried(|| self.attach_once(image, mount_point))
+    }
+
+    fn attach_once(&self, image: &Path, mount_point: &Path) -> Result<()> {
+        if is_mounted(mount_point) {
+            return Ok(());
+        }
         match self.0 {
             Backend::Asif => run(Command::new("diskutil")
                 .args(["image", "attach", "--nobrowse", "--mountPoint"])
@@ -102,6 +120,20 @@ impl Image {
         }
         Ok(())
     }
+}
+
+/// hdiutil and `diskutil image` fail now and then with no message while disk
+/// arbitration is busy (seen on CI runners): try again before giving up.
+fn retried(mut f: impl FnMut() -> Result<()>) -> Result<()> {
+    let mut last = f();
+    for wait_ms in [500, 1500] {
+        if last.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+        last = f();
+    }
+    last
 }
 
 impl Store for Image {
@@ -299,5 +331,35 @@ impl Store for Image {
 
     fn deinit(&self, _l: &Layout) -> Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::retried;
+
+    #[test]
+    fn retries_until_it_works_then_stops() {
+        let mut calls = 0;
+        assert!(
+            retried(|| {
+                calls += 1;
+                if calls < 2 { anyhow::bail!("busy") } else { Ok(()) }
+            })
+            .is_ok()
+        );
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn gives_up_after_three_tries_with_the_last_error() {
+        let mut calls = 0;
+        let err = retried(|| {
+            calls += 1;
+            anyhow::bail!("try {calls}")
+        })
+        .unwrap_err();
+        assert_eq!(calls, 3);
+        assert_eq!(err.to_string(), "try 3");
     }
 }
