@@ -43,6 +43,11 @@ steps:
     expect: { stdout: [add a widget, Adding the widget., cargo test, 3 passed] }
   - run: clove sessions show bbbbbbbb
     expect: { stdout: [speed it up, Done.] }
+  - name: --last keeps only the end of the log
+    run: clove sessions show aaaaaaaa --last 2
+    expect: { stdout: [Adding the widget., cargo test, 3 passed], not_stdout: [add a widget] }
+  - run: clove sessions show aaaaaaaa --full
+    expect: { stdout: [add a widget, 3 passed] }
   - run: clove sessions resume aaaaaaaa --dry-run
     expect: { stdout: [claude --resume aaaaaaaa-1111-2222-3333-444444444444] }
   - run: clove sessions resume bbbbbbbb --dry-run
