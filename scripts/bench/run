@@ -73,7 +73,7 @@ def target_orb(args):
 cd ~
 rsync -a --delete --exclude target --exclude node_modules --exclude 'scripts/bench/results' {shlex.quote(str(ROOT))}/ {vm_src}/
 cd {vm_src}
-. ~/.cargo/env
+[ -f ~/.cargo/env ] && . ~/.cargo/env
 export PATH="$HOME/.local/bin:$PATH"
 eval "$(cd ~ && mise env -s bash)"
 cargo build --release -q -p clove-cli
@@ -96,7 +96,7 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 export PATH="$HOME/.local/bin:$PATH"
 rsync -a --delete --exclude target --exclude node_modules --exclude 'scripts/bench/results' {shlex.quote(src)}/ ~/clove-bench-src/
 cd ~/clove-bench-src
-. ~/.cargo/env
+[ -f ~/.cargo/env ] && . ~/.cargo/env
 eval "$(cd ~ && mise env -s bash)"
 cargo build --release -q -p clove-cli
 export PATH="$PWD/target/release:$PATH"

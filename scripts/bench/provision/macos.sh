@@ -32,6 +32,6 @@ mix local.hex --force --if-missing >/dev/null
 mix local.rebar --force --if-missing >/dev/null
 
 command -v rustup >/dev/null || curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
-. "$HOME/.cargo/env"
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
 "$here/contenders.sh"

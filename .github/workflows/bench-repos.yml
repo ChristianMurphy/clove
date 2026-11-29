@@ -65,7 +65,7 @@ jobs:
           curl -sSf "https://raw.githubusercontent.com/zed-industries/zed/$sha/script/linux" | bash
       - name: Build clove
         run: |
-          . "$HOME/.cargo/env"
+          [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
           cargo build --release -p clove-cli
       - run: df -h
       - name: Bench
@@ -80,7 +80,7 @@ jobs:
           CARGO_INCREMENTAL: "1"
         run: |
           export PATH="$HOME/.local/bin:$GITHUB_WORKSPACE/target/release:$PATH"
-          . "$HOME/.cargo/env"
+          [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
           eval "$(cd ~ && mise env -s bash)"
           python3 scripts/bench/run bench --repos "$REPO" --tools "$TOOLS" ${RUNS:+--runs "$RUNS"} \
             --machine "${{ matrix.os }}-gha-${{ matrix.runner }}" --out bench-results
