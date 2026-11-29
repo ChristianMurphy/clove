@@ -59,6 +59,7 @@ fn repo() -> (tempfile::TempDir, Clove) {
     c.config.fetch = false;
     c.config.spare = false;
     c.config.copy = Some(vec![]);
+    c.config.trash.keep_secs = 7 * 86_400;
     c.init(&Silent).unwrap();
     assert_eq!(c.require_record().unwrap().backend, Backend::Dir);
     (t, c)
@@ -321,6 +322,9 @@ fn deinit_only_without_clones() {
     let err = c.deinit(&Silent).unwrap_err();
     assert!(format!("{err:#}").contains("remove the clones first"), "{err:#}");
     c.remove("x", &RemoveOptions::default(), &Silent).unwrap();
+    let err = c.deinit(&Silent).unwrap_err();
+    assert!(format!("{err:#}").contains("the trash holds 1"), "{err:#}");
+    assert_eq!(c.empty_trash(None).unwrap().len(), 1);
     c.deinit(&Silent).unwrap();
     assert!(!c.state.exists());
     assert!(!c.config.clone_root.exists());
@@ -452,4 +456,185 @@ fn teardown_runs_last_step_first_and_a_failure_warns_unless_strict() {
     c.remove_or_defer("two", &skip, &Silent).unwrap();
     assert!(!log.exists());
     assert!(c.clone_meta("two").unwrap().is_none());
+}
+
+fn force_rm(c: &Clove, name: &str) {
+    let opts = RemoveOptions {
+        force: true,
+        delete_branch: true,
+        ..Default::default()
+    };
+    c.remove(name, &opts, &Silent).unwrap();
+}
+
+/// Uncommitted, staged and ignored work in a clone, as `restore` must bring it back.
+fn some_work(c: &Clove, wt: &Path) {
+    std::fs::write(c.common_dir.join("info/exclude"), "*.log\n").unwrap();
+    std::fs::write(wt.join("notes.txt"), "draft").unwrap();
+    std::fs::write(wt.join("debug.log"), "ignored").unwrap();
+    std::fs::write(wt.join("staged.txt"), "staged").unwrap();
+    git(wt, &["add", "staged.txt"]);
+}
+
+fn assert_work(wt: &Path) {
+    assert_eq!(std::fs::read_to_string(wt.join("notes.txt")).unwrap(), "draft");
+    assert_eq!(std::fs::read_to_string(wt.join("debug.log")).unwrap(), "ignored");
+    assert_eq!(git(wt, &["diff", "--cached", "--name-only"]), "staged.txt");
+    assert_eq!(git(wt, &["status", "--porcelain"]), "A  staged.txt\n?? notes.txt");
+}
+
+#[test]
+fn rm_goes_to_the_trash_and_restore_brings_it_back_as_it_was() {
+    let (_t, c) = repo();
+    let info = new(&c, "feat/x");
+    let head = git(&info.path, &["rev-parse", "HEAD"]);
+    some_work(&c, &info.path);
+    let slot = c.port_slot("feat-x").unwrap();
+    force_rm(&c, "feat-x");
+
+    assert!(c.clone_names().unwrap().is_empty());
+    assert!(!c.clone_admin("feat-x").exists());
+    assert!(!git(&c.root, &["worktree", "list"]).contains("feat-x"));
+    assert!(
+        !crate::git::ref_exists(&c.root, "refs/heads/feat/x"),
+        "the branch went, as rm does"
+    );
+    let trash = c.trash();
+    assert_eq!(trash.len(), 1);
+    let id = trash[0].entry.id.clone();
+    assert_eq!(
+        (trash[0].entry.name.as_str(), trash[0].entry.by),
+        ("feat-x", By::Hand)
+    );
+    assert!(trash[0].entry.branch_deleted);
+    assert_eq!(c.history()[0].trash.as_deref(), Some(id.as_str()));
+    let gone = format!("{:#}", c.info("feat-x", false).unwrap_err());
+    assert!(gone.contains("clove restore feat-x"), "{gone}");
+
+    let back = c.restore("feat-x", None, &Silent).unwrap();
+    assert!(back.branch_created);
+    assert_eq!(back.note, None);
+    assert_eq!(back.clone.path, info.path);
+    assert_work(&info.path);
+    assert_eq!(git(&info.path, &["rev-parse", "--abbrev-ref", "HEAD"]), "feat/x");
+    assert_eq!(git(&info.path, &["rev-parse", "HEAD"]), head);
+    assert!(git(&c.root, &["worktree", "list"]).contains("feat-x"));
+    assert_eq!(c.port_slot("feat-x").unwrap(), slot);
+    assert!(c.trash().is_empty());
+    assert!(!crate::git::ref_exists(
+        &c.root,
+        &format!("refs/clove/trash/{id}")
+    ));
+    assert_eq!(c.gc(false).unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn restore_refuses_a_taken_name_and_comes_back_under_another() {
+    let (_t, c) = repo();
+    let info = new(&c, "x");
+    some_work(&c, &info.path);
+    let opts = RemoveOptions {
+        force: true,
+        ..Default::default()
+    };
+    c.remove("x", &opts, &Silent).unwrap();
+    let again = new(&c, "x");
+    assert_eq!(c.port_slot("x").unwrap(), 1);
+
+    let err = format!("{:#}", c.restore("x", None, &Silent).unwrap_err());
+    assert!(
+        err.contains("--as <new-name>") && err.contains("a clone named `x` exists"),
+        "{err}"
+    );
+    assert_eq!(c.trash().len(), 1, "a refused restore leaves the entry");
+
+    let back = c.restore("x", Some("x-old"), &Silent).unwrap();
+    let wt = c.clone_worktree("x-old");
+    assert_eq!(back.clone.name, "x-old");
+    assert_work(&wt);
+    assert!(
+        back.note.as_deref().unwrap_or_default().contains("detached"),
+        "{back:?}"
+    );
+    assert_eq!(git(&wt, &["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD");
+    assert_eq!(
+        c.port_slot("x-old").unwrap(),
+        2,
+        "its old slot is taken by the new x"
+    );
+    assert!(!dirty(&c, "x") && again.path.join("README").is_file());
+    assert_eq!(c.clone_meta("x-old").unwrap().unwrap().past[0].name, "x");
+}
+
+#[test]
+fn purge_and_keep_zero_skip_the_trash_and_old_entries_expire() {
+    let (_t, mut c) = repo();
+    new(&c, "a");
+    let purge = RemoveOptions {
+        purge: true,
+        ..Default::default()
+    };
+    c.remove("a", &purge, &Silent).unwrap();
+    assert!(c.trash().is_empty());
+    assert_eq!(c.history()[0].trash, None);
+
+    new(&c, "b");
+    c.remove("b", &RemoveOptions::default(), &Silent).unwrap();
+    let id = c.trash()[0].entry.id.clone();
+    assert!(c.trash_due().is_empty());
+    let entry = c.layout().trash_entry(&id).join("entry.json");
+    let mut e: crate::TrashEntry = crate::repo::read_json(&entry).unwrap().unwrap();
+    e.at -= 8 * 86_400;
+    crate::repo::write_json(&entry, &e).unwrap();
+    let due = c.trash_due();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].why, crate::PurgeWhy::Expired);
+    let listed = c.gc(false).unwrap();
+    assert!(
+        listed.iter().any(|a| a.starts_with("delete b from the trash")),
+        "{listed:?}"
+    );
+    c.gc(true).unwrap();
+    assert!(c.trash().is_empty());
+    assert!(!c.layout().trash_entry(&id).exists());
+
+    c.config.trash.keep_secs = 0;
+    new(&c, "d");
+    c.remove("d", &RemoveOptions::default(), &Silent).unwrap();
+    assert!(c.trash().is_empty());
+    assert!(!c.layout().trash_entry("d").exists());
+}
+
+#[test]
+fn gc_puts_back_what_an_interrupted_trash_or_restore_left() {
+    let (_t, c) = repo();
+    let info = new(&c, "x");
+    some_work(&c, &info.path);
+    let opts = RemoveOptions {
+        force: true,
+        ..Default::default()
+    };
+    c.remove("x", &opts, &Silent).unwrap();
+    let id = c.trash()[0].entry.id.clone();
+    let dir = c.layout().trash_entry(&id);
+
+    // A restore killed after it moved the git registration back.
+    let mut e: crate::TrashEntry = crate::repo::read_json(&dir.join("entry.json")).unwrap().unwrap();
+    e.restoring = Some("x".into());
+    crate::repo::write_json(&dir.join("entry.json"), &e).unwrap();
+    std::fs::rename(c.common_dir.join("clove-trash").join(&id), c.clone_admin("x")).unwrap();
+    assert!(c.trash().is_empty(), "an entry mid-restore is not listed");
+    let actions = c.gc(true).unwrap();
+    assert!(actions[0].contains("restore was interrupted"), "{actions:?}");
+    assert!(!c.clone_admin("x").exists());
+    assert_eq!(c.trash().len(), 1);
+
+    // A move to the trash killed before the state folder moved.
+    std::fs::rename(dir.join("clone"), c.clone_dir("x")).unwrap();
+    let actions = c.gc(true).unwrap();
+    assert!(actions[0].contains("put back clone x"), "{actions:?}");
+    assert!(!dir.exists());
+    assert!(c.clone_admin("x").exists());
+    c.mount("x").unwrap();
+    assert_work(&info.path);
 }

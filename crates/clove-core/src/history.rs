@@ -59,6 +59,9 @@ pub struct Removed {
     /// Why, when clove decided: "PR #12 merged".
     pub reason: Option<String>,
     pub branch_deleted: bool,
+    /// Its trash entry, when it went to the trash (`clove restore`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trash: Option<String>,
 }
 
 impl Removed {
@@ -149,7 +152,11 @@ impl Clove {
         match self.last_removal(name) {
             Some(e) => {
                 let mut msg = format!("no clone named `{name}`: {}", e.summary(now_unix()));
-                if let Some(cmd) = e.restore() {
+                if e.trash.as_deref().is_some_and(|id| self.in_trash(id)) {
+                    msg.push_str(&format!(
+                        "; it is in the trash: `clove restore {name}` brings it back"
+                    ));
+                } else if let Some(cmd) = e.restore() {
                     msg.push_str(&format!("; its branch comes back with `{cmd}`"));
                 }
                 anyhow::anyhow!(msg)
@@ -187,6 +194,7 @@ mod tests {
             by,
             reason: Some("PR #12 merged".into()),
             branch_deleted: true,
+            trash: None,
         }
     }
 

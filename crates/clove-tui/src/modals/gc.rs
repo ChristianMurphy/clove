@@ -80,15 +80,25 @@ impl App {
         if applied {
             let wt = cleanup.removed_worktrees.len();
             let n = cleanup.removed.len() + wt + cleanup.leftovers.len();
-            fin.toast(
-                ToastKind::Ok,
-                match (cleanup.removed.len(), wt, cleanup.leftovers.len()) {
-                    (0, 0, 0) => "nothing to clean".to_string(),
-                    (c, 0, 0) => format!("removed {c} merged clone{}", if c == 1 { "" } else { "s" }),
-                    (0, w, 0) => format!("removed {w} merged worktree{}", if w == 1 { "" } else { "s" }),
-                    _ => format!("cleaned {n} item{}", if n == 1 { "" } else { "s" }),
-                },
-            );
+            let text = match (cleanup.removed.len(), wt, cleanup.leftovers.len()) {
+                (0, 0, 0) => "nothing to clean".to_string(),
+                (c, 0, 0) => format!("removed {c} merged clone{}", if c == 1 { "" } else { "s" }),
+                (0, w, 0) => format!("removed {w} merged worktree{}", if w == 1 { "" } else { "s" }),
+                _ => format!("cleaned {n} item{}", if n == 1 { "" } else { "s" }),
+            };
+            match self.repo().cloned() {
+                Some(repo) if self.trash_on() && !cleanup.removed.is_empty() => {
+                    fin.undo = Some((
+                        format!("{text}; they are in the trash"),
+                        Undo {
+                            root: repo.root,
+                            repo: repo.name,
+                            names: cleanup.removed.clone(),
+                        },
+                    ));
+                }
+                _ => fin.toast(ToastKind::Ok, text),
+            }
         }
         if let Some(Modal::Gc(g)) = &mut self.modal {
             g.running = false;

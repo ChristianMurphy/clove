@@ -662,7 +662,7 @@ fn full_lifecycle() {
     assert!(h[0].branch_deleted && h[0].restore().is_some(), "{:?}", h[0]);
     let why = c.resolve("done/old").unwrap_err().to_string();
     assert!(
-        why.contains("auto-pruned done-old") && why.contains("git branch done/old"),
+        why.contains("auto-pruned done-old") && why.contains("clove restore done-old"),
         "{why}"
     );
     c.remove("done-fresh", &RemoveOptions::default(), &Silent)
@@ -997,6 +997,19 @@ fn full_lifecycle() {
     git(&root, &["branch", "-D", "feat/a"]);
     c.remove("feat-b", &RemoveOptions::default(), &Silent).unwrap();
     c.remove("peek", &RemoveOptions::default(), &Silent).unwrap();
+    // The trash on real storage: peek comes back mounted, then goes for good.
+    let back = c.restore("peek", None, &Silent).unwrap();
+    assert!(
+        back.clone.mounted && back.clone.path.join(".git").is_file(),
+        "{back:?}"
+    );
+    let purge = RemoveOptions {
+        purge: true,
+        ..Default::default()
+    };
+    c.remove("peek", &purge, &Silent).unwrap();
+    assert!(c.trash().iter().all(|t| t.entry.name != "peek"));
+    assert!(!c.empty_trash(None).unwrap().is_empty());
     assert!(c.list(false).unwrap().is_empty());
     assert!(
         c.gc(false).unwrap().is_empty(),

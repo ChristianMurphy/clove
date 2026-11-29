@@ -443,6 +443,7 @@ impl Clove {
             by: opts.by,
             reason: opts.reason.clone(),
             branch_deleted,
+            trash: None,
         });
         Ok(())
     }

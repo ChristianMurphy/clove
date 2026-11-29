@@ -59,6 +59,16 @@ export type RepoStatus = {
   mounted: number;
   steps: Step[];
   steps_detected: boolean;
+  trash?: TrashSummary;
+};
+
+/** `clove_core::TrashSummary`: what the repo's trash holds. */
+export type TrashSummary = {
+  entries: number;
+  bytes: number;
+  /** 0: removals delete at once. */
+  keep_secs: number;
+  disk_low: boolean;
 };
 
 export type CloneInfo = {
@@ -522,6 +532,42 @@ export type Removed = {
   branch_deleted: boolean;
   /** The command that brings the branch back, when it was deleted. */
   restore: string | null;
+  /** Its trash entry, when it went to the trash. */
+  trash?: string | null;
+  /** Still in the trash: it can come back with its files. */
+  in_trash: boolean;
+};
+
+/** A removed clone in the trash (`clove_core::TrashItem`), with its repo. */
+export type TrashRow = {
+  repo: string;
+  root: string;
+  id: string;
+  name: string;
+  path: string;
+  branch: string | null;
+  head: string | null;
+  branch_deleted: boolean;
+  slot: number | null;
+  at: number;
+  by: Removed["by"];
+  reason: string | null;
+  /** What deleting it frees. */
+  bytes: number;
+  /** When the service or `clove gc` deletes it. */
+  expires_at: number;
+};
+
+export type TrashItem = Omit<TrashRow, "repo" | "root">;
+
+/** `clove_core::Restored`. */
+export type Restored = {
+  id: string;
+  from: string;
+  branch_created: boolean;
+  /** Why it came back detached or unmounted, when it did. */
+  note: string | null;
+  clone: CloneInfo;
 };
 
 export type ShellStatus = {

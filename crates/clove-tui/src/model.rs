@@ -23,6 +23,7 @@ use crate::modals::resolve::ResolveOffer;
 use crate::modals::rewind::RewindView;
 use crate::modals::sessions::SessionsView;
 use crate::modals::settings::{SettingsAction, SettingsView};
+use crate::modals::trash::TrashView;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RepoTab {
@@ -49,6 +50,8 @@ pub struct RepoData {
     pub fields: Vec<clove_core::settings::FieldState>,
     /// Recent removals, newest first (`clove log`).
     pub history: Vec<clove_core::history::Removed>,
+    /// Removed clones that can come back, newest first (`clove trash`).
+    pub trash: Vec<clove_core::TrashItem>,
     /// Clone creations with their timings, newest first (`clove stats`).
     pub created: Vec<clove_core::stats::Created>,
     /// Golden image builds, newest first.
@@ -124,6 +127,15 @@ pub enum Task {
         path: PathBuf,
         name: String,
     },
+    /// Brings a clone back from the trash (`clove restore`): `query` is an
+    /// entry id or a clone name.
+    Restore {
+        query: String,
+    },
+    /// Deletes these trash entries for good; none: the whole trash.
+    PurgeTrash {
+        ids: Vec<String>,
+    },
     /// Leftovers, merged clones and merged worktrees; `apply` removes them.
     Gc {
         apply: bool,
@@ -191,6 +203,8 @@ pub enum Outcome {
     Forked(CloneInfo),
     Renamed(Box<clove_core::Renamed>),
     Stopped(clove_core::Stopped),
+    Restored(Box<clove_core::Restored>),
+    Purged(Vec<clove_core::TrashItem>),
 }
 
 pub use clove_core::Cleanup;
@@ -439,6 +453,9 @@ impl Job {
             Task::Adopt { name, .. } => format!("make {name} a clone"),
             Task::Mount { name } => format!("mount {name}"),
             Task::Unmount { name } => format!("unmount {name}"),
+            Task::Restore { query } => format!("restore {query}"),
+            Task::PurgeTrash { ids } if ids.is_empty() => "empty the trash".into(),
+            Task::PurgeTrash { ids } => format!("delete {} from the trash", ids.join(", ")),
             Task::Gc { apply: false } => "scan for leftovers".into(),
             Task::Gc { apply: true } => "clean leftovers".into(),
             Task::Doctor => "doctor".into(),
@@ -477,6 +494,7 @@ impl Job {
             Task::Unmount { .. } => "unmounting",
             Task::New(_) => "creating",
             Task::Update { .. } => "updating",
+            Task::Restore { .. } => "restoring",
             _ => "working",
         }
     }
@@ -564,6 +582,16 @@ pub struct Toast {
     pub kind: ToastKind,
     pub text: String,
     pub born_ms: u64,
+    /// Removed clones `z` brings back from the trash while it shows.
+    pub undo: Option<Undo>,
+}
+
+/// What an undo toast restores.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Undo {
+    pub root: PathBuf,
+    pub repo: String,
+    pub names: Vec<String>,
 }
 
 impl Toast {
@@ -571,6 +599,7 @@ impl Toast {
         match self.kind {
             ToastKind::Err => 9000,
             ToastKind::Warn => 7000,
+            _ if self.undo.is_some() => 9000,
             _ => 4000,
         }
     }
@@ -701,6 +730,8 @@ pub enum Modal {
     Help,
     ResolveOffer(ResolveOffer),
     Removals(RemovalsView),
+    /// Removed clones that can come back (`clove trash`).
+    Trash(TrashView),
     /// How fast clones come (`clove stats`); scrolls like the removals.
     Stats(RemovalsView),
     New(NewForm),

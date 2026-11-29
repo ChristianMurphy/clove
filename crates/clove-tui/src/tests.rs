@@ -118,6 +118,7 @@ fn status(golden: bool, n: usize) -> RepoStatus {
         steps_detected: true,
         freshness: None,
         copy: vec![],
+        trash: Default::default(),
     }
 }
 
@@ -173,6 +174,7 @@ fn config() -> Config {
             max_behind: 100,
         },
         prune: Default::default(),
+        trash: Default::default(),
         update: Default::default(),
         sources: vec![],
     }
@@ -195,6 +197,7 @@ fn data(root: impl Into<PathBuf>, status: RepoStatus, clones: Vec<CloneInfo>) ->
         summary,
         watch: vec![],
         history: vec![],
+        trash: vec![],
         created: vec![],
         golden_builds: vec![],
     }
@@ -2214,6 +2217,7 @@ fn an_auto_prune_while_open_shows_a_toast_once() {
         by,
         reason: Some("PR #4 merged".into()),
         branch_deleted: true,
+        trash: None,
     };
     // What happened before the TUI opened is in `clove log`, not a toast.
     let mut d = data("/work/app", status(true, 0), vec![]);
@@ -2339,6 +2343,7 @@ fn l_lists_what_clove_removed_and_how_to_get_it_back() {
         by: By::AutoPrune,
         reason: Some("PR #42 merged".into()),
         branch_deleted: true,
+        trash: None,
     }];
     app.apply_data(d);
     key(&mut app, KeyCode::Char('L'));
@@ -3750,7 +3755,7 @@ fn bound(app: &App, k: KeyEvent) -> bool {
     use crate::keys::{ASK, find};
     use crate::modals::{
         doctor, fork, gc, help, job, log, new, procs, remove, rename, resolve, rewind, sessions, settings,
-        stats,
+        stats, trash,
     };
     match &app.modal {
         None if app.list.filtering => find(crate::list::FILTER, k).is_some(),
@@ -3769,6 +3774,8 @@ fn bound(app: &App, k: KeyEvent) -> bool {
         Some(Modal::Gc(_)) => find(gc::KEYS, k).is_some(),
         Some(Modal::Doctor(_)) => find(doctor::KEYS, k).is_some(),
         Some(Modal::Removals(_)) => find(log::KEYS, k).is_some(),
+        Some(Modal::Trash(v)) if v.confirm.is_some() => find(trash::CONFIRM, k).is_some(),
+        Some(Modal::Trash(_)) => find(trash::KEYS, k).is_some(),
         Some(Modal::Stats(_)) => find(stats::KEYS, k).is_some(),
         Some(Modal::ResolveOffer(_)) => find(resolve::KEYS, k).is_some(),
         Some(Modal::Settings(v)) if v.editing.is_some() => find(settings::EDIT, k).is_some(),
@@ -3837,6 +3844,7 @@ fn every_footer_hint_is_a_bound_key() {
         ('f', "fork"),
         ('?', "help"),
         ('L', "log"),
+        ('T', "trash"),
         ('t', "timings"),
         ('D', "doctor"),
         ('g', "cleanup, scanning"),
@@ -3936,4 +3944,198 @@ fn every_footer_hint_is_a_bound_key() {
     key(&mut a, KeyCode::Enter);
     check(&a, "add repo, previewing");
     assert!(seen > 40, "only {seen} states checked");
+}
+
+fn trashed(name: &str, at: u64, bytes: u64) -> clove_core::TrashItem {
+    clove_core::TrashItem {
+        entry: clove_core::TrashEntry {
+            id: format!("{name}-{at}"),
+            name: name.into(),
+            path: format!("/work/app.clove/{name}/app").into(),
+            branch: Some(name.replace('-', "/")),
+            head: Some("0123456789abcdef".into()),
+            branch_deleted: true,
+            slot: Some(1),
+            at,
+            by: clove_core::history::By::Hand,
+            reason: None,
+            restoring: None,
+        },
+        bytes,
+        expires_at: at + 7 * 86_400,
+    }
+}
+
+fn app_with_trash(items: Vec<clove_core::TrashItem>) -> App {
+    let mut app = app_with(true, vec![]);
+    let mut d = data("/work/app", status(true, 0), vec![]);
+    d.config.trash.keep_secs = 7 * 86_400;
+    d.trash = items;
+    app.apply_data(d);
+    app
+}
+
+#[test]
+fn a_removal_to_the_trash_offers_undo() {
+    let mut app = app();
+    for d in app.data.values_mut() {
+        d.config.trash.keep_secs = 7 * 86_400;
+    }
+    let task = Task::Remove {
+        name: "feat-login".into(),
+        opts: clove_core::RemoveOptions::default(),
+    };
+    let Some(Effect::Spawn { id, .. }) = app.spawn(task, After::Nothing).first().cloned() else {
+        panic!()
+    };
+    app.on_msg(Msg::Done(id, Ok(Outcome::Removed)));
+    let t = app
+        .toasts
+        .iter()
+        .find(|t| t.undo.is_some())
+        .expect("an undo toast");
+    assert_eq!(t.text, "moved feat-login to the trash");
+    let (s, _) = render(&mut app, 120, 30);
+    assert!(s.contains("z undo"), "{s}");
+    let fx = key(&mut app, KeyCode::Char('z'));
+    let Some(Effect::Spawn { id, root }) = fx.first().cloned() else {
+        panic!("{fx:?}")
+    };
+    assert_eq!(root, Some(PathBuf::from("/work/app")));
+    assert!(matches!(&app.job(id).unwrap().task, Task::Restore { query } if query == "feat-login"));
+    assert!(app.undo_offer().is_none(), "one undo per toast");
+    assert!(key(&mut app, KeyCode::Char('z')).is_empty());
+
+    // A purge, or the trash off, keeps the old words and offers nothing.
+    let task = Task::Remove {
+        name: "feat-login".into(),
+        opts: clove_core::RemoveOptions {
+            purge: true,
+            ..Default::default()
+        },
+    };
+    let Some(Effect::Spawn { id, .. }) = app.spawn(task, After::Nothing).first().cloned() else {
+        panic!()
+    };
+    app.on_msg(Msg::Done(id, Ok(Outcome::Removed)));
+    assert!(
+        app.toasts
+            .iter()
+            .any(|t| t.text == "removed feat-login" && t.undo.is_none())
+    );
+}
+
+#[test]
+fn t_lists_the_trash_and_restores_or_deletes() {
+    let mut app = app_with_trash(vec![
+        trashed("feat-login", NOW - 7200, 48 << 20),
+        trashed("old-spike", NOW - 3 * 86_400, 1 << 30),
+    ]);
+    key(&mut app, KeyCode::Char('T'));
+    assert!(matches!(app.modal, Some(Modal::Trash(_))));
+    let (s, _) = render(&mut app, 110, 20);
+    insta::assert_snapshot!("trash", s);
+    for want in [
+        "feat-login",
+        "48M",
+        "2h ago",
+        "old-spike",
+        "3d ago",
+        "removed",
+        "feat/login",
+    ] {
+        assert!(s.contains(want), "{want}:\n{s}");
+    }
+    assert_hints_bound(&app, "trash");
+
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Char('d'));
+    assert_hints_bound(&app, "trash, asking");
+    let (s, _) = render(&mut app, 110, 20);
+    assert!(s.contains("delete old-spike for good?"), "{s}");
+    key(&mut app, KeyCode::Esc);
+    assert!(
+        matches!(&app.modal, Some(Modal::Trash(v)) if v.confirm.is_none()),
+        "esc keeps it"
+    );
+    key(&mut app, KeyCode::Char('d'));
+    let fx = key(&mut app, KeyCode::Char('y'));
+    let Some(Effect::Spawn { id, .. }) = fx.first().cloned() else {
+        panic!("{fx:?}")
+    };
+    assert!(
+        matches!(&app.job(id).unwrap().task, Task::PurgeTrash { ids } if ids == &[format!("old-spike-{}", NOW - 3 * 86_400)])
+    );
+
+    key(&mut app, KeyCode::Char('E'));
+    let fx = key(&mut app, KeyCode::Char('y'));
+    let Some(Effect::Spawn { id, .. }) = fx.first().cloned() else {
+        panic!("{fx:?}")
+    };
+    assert!(matches!(&app.job(id).unwrap().task, Task::PurgeTrash { ids } if ids.is_empty()));
+
+    key(&mut app, KeyCode::Up);
+    let fx = key(&mut app, KeyCode::Char('r'));
+    let Some(Effect::Spawn { id, .. }) = fx.first().cloned() else {
+        panic!("{fx:?}")
+    };
+    assert!(
+        matches!(&app.job(id).unwrap().task, Task::Restore { query } if query == &format!("feat-login-{}", NOW - 7200))
+    );
+    assert!(app.modal.is_none());
+
+    // A taken name: the core's refusal shows, with the way out.
+    app.on_msg(Msg::Done(
+        id,
+        Err(TaskError {
+            message: "can't restore `feat-login` as `feat-login`: a clone named `feat-login` exists; `clove restore feat-login-1 --as <new-name>` brings it back under another name".into(),
+            refusal: None,
+        }),
+    ));
+    assert!(
+        app.toasts
+            .iter()
+            .any(|t| t.kind == ToastKind::Err && t.text.contains("--as <new-name>"))
+    );
+}
+
+#[test]
+fn the_log_marks_clones_still_in_the_trash_and_r_restores_them() {
+    use clove_core::history::{By, Kind, Removed};
+    let item = trashed("feat-login", NOW - 7200, 1 << 20);
+    let mut app = app_with_trash(vec![item.clone()]);
+    let mut d = app.current().unwrap().clone();
+    let gone = |name: &str, trash: Option<String>| Removed {
+        at: NOW - 7200,
+        kind: Kind::Clone,
+        name: name.into(),
+        path: "/x".into(),
+        branch: Some("feat/x".into()),
+        head: Some("0123456789abcdef".into()),
+        by: By::Hand,
+        reason: None,
+        branch_deleted: true,
+        trash,
+    };
+    d.history = vec![
+        gone("feat-gone", Some("feat-gone-1".into())),
+        gone("feat-login", Some(item.entry.id.clone())),
+    ];
+    app.apply_data(d);
+    key(&mut app, KeyCode::Char('L'));
+    let (s, _) = render(&mut app, 120, 30);
+    assert!(s.contains("in the trash"), "{s}");
+    assert!(
+        s.contains("branch back git branch feat/x"),
+        "purged since: the branch command\n{s}"
+    );
+    let fx = key(&mut app, KeyCode::Char('r'));
+    assert!(fx.is_empty(), "the first one is gone from the trash");
+    key(&mut app, KeyCode::Down);
+    assert_hints_bound(&app, "log on a restorable entry");
+    let fx = key(&mut app, KeyCode::Char('r'));
+    let Some(Effect::Spawn { id, .. }) = fx.first().cloned() else {
+        panic!("{fx:?}")
+    };
+    assert!(matches!(&app.job(id).unwrap().task, Task::Restore { query } if query == &item.entry.id));
 }

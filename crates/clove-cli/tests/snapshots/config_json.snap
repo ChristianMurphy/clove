@@ -34,6 +34,9 @@ exit: 0
   "prune": {
     "auto": false
   },
+  "trash": {
+    "keep_secs": [N]
+  },
   "update": {
     "strategy": "rebase",
     "resolver": "claude"

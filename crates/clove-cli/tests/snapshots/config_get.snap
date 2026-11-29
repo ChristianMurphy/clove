@@ -19,6 +19,7 @@ refresh.auto  false  team
 refresh.max_age  [T]  default
 refresh.max_behind  0  team
 prune.auto  false  default
+trash.keep  [T]  default
 update.strategy  rebase  default
 update.resolver  claude  default
 --- stderr

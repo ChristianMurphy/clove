@@ -100,6 +100,9 @@ pub fn remove(ctx: &Ctx, a: &RemoveArgs) -> Result<()> {
             if a.strict_teardown {
                 args.push("--strict-teardown".into());
             }
+            if a.purge {
+                args.push("--purge".into());
+            }
             // Its forks were decided above (gone already, or staying).
             args.push("--keep-forks".into());
             args.push(n.clone());
@@ -124,6 +127,7 @@ pub fn remove(ctx: &Ctx, a: &RemoveArgs) -> Result<()> {
             branch_merged: false,
             unlock: false,
             teardown,
+            purge: a.purge,
             ..Default::default()
         };
         match c.remove_or_defer(n, &opts, r)? {
@@ -155,10 +159,31 @@ pub fn remove(ctx: &Ctx, a: &RemoveArgs) -> Result<()> {
     if !when_free.is_empty() {
         c.spawn_pending_waiter();
     }
+    let trashed: Vec<String> = removed
+        .iter()
+        .filter(|n| {
+            c.last_removal(n)
+                .and_then(|e| e.trash)
+                .is_some_and(|id| c.in_trash(&id))
+        })
+        .cloned()
+        .collect();
+    if !ctx.json && !trashed.is_empty() {
+        let keep = clove_core::util::human_age(c.config.trash.keep_secs);
+        let first = &trashed[0];
+        eprintln!(
+            "  {}",
+            paint(
+                DIM,
+                format!("in the trash for {keep}: `clove restore {first}` brings it back as it was")
+            )
+        );
+    }
     if ctx.json {
         return output::emit(&output::RemoveOut {
             removed,
             when_free,
+            trashed,
             removed_worktrees,
             warnings: warnings.into_inner().unwrap(),
         });

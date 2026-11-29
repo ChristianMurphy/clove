@@ -42,6 +42,7 @@ Keys of `~/.config/clove/config.toml`, `.clove.toml` and `~/.config/clove/repos/
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `prune.auto` | bool | `false` | the service removes clones whose PR merged, once clean and idle for an hour; clove log lists them |
+| `trash.keep` | duration (`12h`, `2d`) | `7d` | removed clones stay in the trash this long, restorable with clove restore; 0 deletes them at once |
 
 ## `[[step]]` and `[[add_step]]`
 

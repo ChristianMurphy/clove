@@ -1,7 +1,5 @@
 use anyhow::{Context, Result, bail};
-#[cfg(target_os = "macos")]
 use std::ffi::CString;
-#[cfg(target_os = "macos")]
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -120,6 +118,22 @@ pub(crate) fn private_bytes(path: &Path) -> u64 {
     }
     let private = buf.private;
     private.max(0) as u64
+}
+
+/// (free, total) bytes of the filesystem holding `path`, as an unprivileged
+/// user can use them.
+// statvfs field widths differ between macOS and Linux.
+#[allow(clippy::useless_conversion)]
+pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
+    let c = CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: zeroed statvfs is valid; statvfs fills it.
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: c is a valid C string and st a valid out pointer.
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    let frsize = u64::from(st.f_frsize);
+    Some((u64::from(st.f_bavail) * frsize, u64::from(st.f_blocks) * frsize))
 }
 
 pub fn now_unix() -> u64 {

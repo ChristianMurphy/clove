@@ -15,6 +15,7 @@ import { HomePage } from "@/routes/home";
 import { PopoverPage } from "@/routes/popover";
 import { RepoPage } from "@/routes/repo";
 import { SettingsPage } from "@/routes/settings";
+import { TrashPage } from "@/routes/trash";
 
 const rootRoute = createRootRoute({ component: Outlet });
 
@@ -40,6 +41,7 @@ const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => shellRoute, path: "/doctor", component: DoctorPage }),
     createRoute({ getParentRoute: () => shellRoute, path: "/cleanup", component: CleanupPage }),
     createRoute({ getParentRoute: () => shellRoute, path: "/history", component: HistoryPage }),
+    createRoute({ getParentRoute: () => shellRoute, path: "/trash", component: TrashPage }),
     createRoute({
       getParentRoute: () => shellRoute,
       path: "/settings",

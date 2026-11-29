@@ -30,9 +30,12 @@ import type {
   RepoStats,
   RepoStatus,
   RepoSummary,
+  Restored,
   SessionSourceInfo,
   ShellStatus,
   Stopped,
+  TrashItem,
+  TrashRow,
   Upgraded,
   UpgradeState,
 } from "./types";
@@ -70,6 +73,10 @@ export type Commands = {
   agents_status: { args: None; result: AgentsState };
   agents_set: { args: { install: boolean }; result: AgentsSetResult };
   history: { args: { limit: number }; result: Removed[] };
+  trash: { args: None; result: TrashRow[] };
+  trash_restore: { args: Root & { query: string; asName: string | null }; result: Restored };
+  trash_purge: { args: Root & { id: string }; result: TrashItem[] };
+  trash_empty: { args: Root & { olderThan: number | null }; result: TrashItem[] };
   stats: { args: { limit: number }; result: RepoStats[] };
   prs: { args: Root; result: MergeCheck[] };
   check_prs: { args: Root & { force: boolean }; result: MergeCheck[] };

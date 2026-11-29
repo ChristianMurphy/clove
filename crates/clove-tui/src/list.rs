@@ -136,6 +136,8 @@ impl App {
             Main::Diff => return self.open_diff(),
             Main::Cleanup => return self.open_gc(),
             Main::Log => self.modal = Some(Modal::Removals(RemovalsView::default())),
+            Main::Trash => self.open_trash(),
+            Main::Undo => return self.undo(),
             Main::Timings => self.open_stats(),
             Main::Doctor => return self.open_doctor(),
             Main::Upgrade => return self.upgrade_key(),
@@ -488,6 +490,9 @@ pub enum Main {
     Diff,
     Cleanup,
     Log,
+    Trash,
+    /// Brings back what the newest undo toast removed.
+    Undo,
     Timings,
     Doctor,
     Upgrade,
@@ -623,6 +628,12 @@ pub const MAIN: &[Binding<Main>] = &[
         .tip("remove clones whose PR is merged, and leftovers")
         .help("anywhere", "g", "cleanup: merged clones/worktrees"),
     bind(&[Any(Char('L'))], "L", "log", Main::Log).help("anywhere", "L", "log: what clove removed, and why"),
+    bind(&[Any(Char('T'))], "T", "trash", Main::Trash)
+        .tip("removed clones that can come back")
+        .help("anywhere", "T", "trash: restore or delete removed clones"),
+    bind(&[Any(Char('z'))], "z", "undo", Main::Undo)
+        .tip("bring back what was just removed")
+        .help("anywhere", "z", "undo a removal while its toast shows"),
     bind(&[Any(Char('D'))], "D", "doctor", Main::Doctor)
         .tip("check the setup: disk images, git, steps, golden image")
         .help("anywhere", "D", "doctor"),
@@ -687,6 +698,9 @@ pub fn hints(app: &App) -> Vec<Hint> {
     }
     let h = |a: Main| hint(MAIN, a);
     let mut v: Vec<Hint> = vec![];
+    if app.undo_offer().is_some() {
+        v.push(h(Main::Undo));
+    }
     if app.current().is_some() && !app.has_golden() {
         v.push(h(Main::Init));
     } else if !app.list.marks.is_empty() && app.rows() > 0 {
@@ -759,6 +773,10 @@ pub fn hints(app: &App) -> Vec<Hint> {
         h(Main::Doctor),
         h(Main::AddRepo),
     ]);
+    if app.current().is_some_and(|d| !d.trash.is_empty()) {
+        let at = v.len() - 4;
+        v.insert(at, h(Main::Trash));
+    }
     v
 }
 

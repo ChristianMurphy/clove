@@ -197,6 +197,10 @@ impl Store for Dir {
         (0, 0)
     }
 
+    fn trash_bytes(&self, _l: &Layout, _id: &str) -> u64 {
+        0
+    }
+
     fn checkpoint_create(&self, l: &Layout, name: &str, mount: &Path, id: &str) -> Result<()> {
         copy(&Self::live(l, name, mount), &tree(l.checkpoint_dir(name, id)))
     }

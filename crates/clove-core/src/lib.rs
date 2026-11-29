@@ -47,6 +47,7 @@ pub mod spare;
 pub mod stats;
 pub(crate) mod steps;
 pub(crate) mod toolchains;
+pub mod trash;
 pub mod update;
 pub mod upgrade;
 pub mod util;
@@ -74,4 +75,5 @@ pub use prune::{Checks, Cleanup, MergeCheck, Pr, PrState, PrWatch, PruneCache, V
 pub use refs::{GitRef, RefKind};
 pub use rename::{BranchChoice, RenameOptions, RenamePlan, Renamed};
 pub use repo::{CloneInfo, CloneMeta, Clove, GoldenMeta, RepoRecord, known_repos, state_home};
+pub use trash::{PurgeWhy, Purged, Restored, TrashEntry, TrashItem, TrashSummary};
 pub use worktrees::{AdoptOptions, OtherWorktree};

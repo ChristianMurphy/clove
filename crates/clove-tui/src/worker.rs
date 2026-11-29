@@ -100,6 +100,7 @@ fn repo_data(root: &Path, git_status: bool) -> Result<Box<RepoData>, String> {
         fields: clove_core::settings::fields(&c.root, &c.name, &c.config).unwrap_or_default(),
         config: c.config.clone(),
         history: c.history().into_iter().take(200).collect(),
+        trash: c.trash(),
         created: c.created(),
         golden_builds: c.golden_builds(),
         prs,
@@ -330,6 +331,12 @@ fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Res
         .map_err(e),
         Task::Unmount { name } => c.unmount(&name, false).map(|_| Outcome::Unmounted).map_err(e),
         Task::Gc { apply } => c.cleanup(apply, r).map(Outcome::Gc).map_err(e),
+        Task::Restore { query } => c
+            .restore(&query, None, r)
+            .map(|d| Outcome::Restored(Box::new(d)))
+            .map_err(e),
+        Task::PurgeTrash { ids } if ids.is_empty() => c.empty_trash(None).map(Outcome::Purged).map_err(e),
+        Task::PurgeTrash { ids } => c.purge_trash(&ids).map(Outcome::Purged).map_err(e),
         Task::Doctor | Task::Service { .. } | Task::Agents { .. } | Task::ShellInstall | Task::Upgrade => {
             unreachable!("handled above")
         }

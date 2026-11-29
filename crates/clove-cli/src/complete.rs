@@ -26,6 +26,17 @@ pub fn clones(current: &OsStr) -> Vec<CompletionCandidate> {
         .collect()
 }
 
+/// Removed clones in the trash, newest first.
+pub fn trashed(current: &OsStr) -> Vec<CompletionCandidate> {
+    let prefix = current.to_string_lossy();
+    let Some(c) = repo() else { return vec![] };
+    c.trash()
+        .into_iter()
+        .filter(|t| t.entry.name.starts_with(prefix.as_ref()))
+        .map(|t| CompletionCandidate::new(t.entry.name).help(Some(t.entry.by.label().into())))
+        .collect()
+}
+
 /// Plain git worktrees (not clones), by folder name.
 pub fn worktrees(current: &OsStr) -> Vec<CompletionCandidate> {
     let prefix = current.to_string_lossy();

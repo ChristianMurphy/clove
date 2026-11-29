@@ -16,11 +16,17 @@ Commands:
   adopt        Turn a plain git worktree into a clone on the same branch. Uncommitted changes move
                with it; the worktree is removed (`git worktree remove`) once the clone exists. A
                locked one is refused
-  remove       Remove clones: unmount, delete the image and the git registration. A plain git
-               worktree (path or folder name) goes with `git worktree remove`; with uncommitted
+  remove       Remove clones: unmount, move them to the trash (`clove restore` brings one back until
+               `trash.keep` passes) and drop the git registration; --purge deletes at once. A plain
+               git worktree (path or folder name) goes with `git worktree remove`; with uncommitted
                changes only when --force (they're listed). Locked ones and commits on no branch
                always stay. The branch goes too unless --keep-branch; one holding unpushed commits
                the base lacks stays, with a warning [alias: rm]
+  restore      Bring a removed clone back from the trash at its path, files as they were
+               (uncommitted and ignored ones too), registered with git again, its branch recreated
+               if it was deleted. Refuses when the name is taken
+  trash        Removed clones that `clove restore` can bring back: name, age, the disk each holds,
+               and how it went. `clove trash empty` deletes them
   rename       Rename a clone: its folder, mount point and git registration move to the new name.
                The branch follows when it was named after the clone and never pushed. Refuses while
                processes use the clone (they would lose their working directory), unless --force
@@ -95,7 +101,8 @@ Getting started:
   clove init                 build the golden image for this repo (once, slow)
   clove new feat/login       a ready worktree in ~1s, deps and env included
   clove ls                   list clones
-  clove rm feat/login        unmount and delete it, and its branch unless unpushed
+  clove rm feat/login        unmount it into the trash, and its branch unless unpushed
+  clove restore feat/login   bring it back from the trash, files as they were
   clove prune                remove clones (and plain git worktrees) whose PR is merged
   clove adopt ../old-wt      turn a plain git worktree into a clone on its branch
   clove repos                every repo clove manages
@@ -187,10 +194,11 @@ Options:
 $ clove remove --help
 exit: 0
 --- stdout
-Remove clones: unmount, delete the image and the git registration. A plain git worktree (path or
-folder name) goes with `git worktree remove`; with uncommitted changes only when --force (they're
-listed). Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch;
-one holding unpushed commits the base lacks stays, with a warning
+Remove clones: unmount, move them to the trash (`clove restore` brings one back until `trash.keep`
+passes) and drop the git registration; --purge deletes at once. A plain git worktree (path or folder
+name) goes with `git worktree remove`; with uncommitted changes only when --force (they're listed).
+Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch; one
+holding unpushed commits the base lacks stays, with a warning
 
 Usage: clove remove [OPTIONS] [CLONES]...
 
@@ -213,7 +221,65 @@ Options:
       --no-teardown      Skip the steps' teardown commands
       --strict-teardown  Keep the clone when a teardown command fails (by default it warns and the
                          removal goes on)
+      --purge            Delete for good instead of moving to the trash
   -h, --help             Print help
+--- stderr
+$ clove restore --help
+exit: 0
+--- stdout
+Bring a removed clone back from the trash at its path, files as they were (uncommitted and ignored
+ones too), registered with git again, its branch recreated if it was deleted. Refuses when the name
+is taken
+
+Usage: clove restore [OPTIONS] <CLONE>
+
+Arguments:
+  <CLONE>  Clone name (its newest entry), branch or trash entry id
+
+Options:
+      --as <NAME>  Come back under this name, when the old one is taken now
+  -C <DIR>         Run as if started in <DIR>
+      --json       Machine-readable output on stdout
+  -v, --verbose    Show every line of step output
+  -h, --help       Print help
+--- stderr
+$ clove trash --help
+exit: 0
+--- stdout
+Removed clones that `clove restore` can bring back: name, age, the disk each holds, and how it went.
+`clove trash empty` deletes them
+
+Usage: clove trash [OPTIONS]
+       clove trash <COMMAND>
+
+Commands:
+  empty  Delete removed clones for good: these entries (names or ids), else every one, or those
+         older than --older-than
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove trash empty --help
+exit: 0
+--- stdout
+Delete removed clones for good: these entries (names or ids), else every one, or those older than
+--older-than
+
+Usage: clove trash empty [OPTIONS] [ENTRIES]...
+
+Arguments:
+  [ENTRIES]...  
+
+Options:
+  -C <DIR>                Run as if started in <DIR>
+      --older-than <AGE>  Only entries removed longer ago than this, e.g. 2d, 12h
+      --json              Machine-readable output on stdout
+  -v, --verbose           Show every line of step output
+  -h, --help              Print help
 --- stderr
 $ clove rename --help
 exit: 0
@@ -748,6 +814,8 @@ Arguments:
           - refresh.max_behind: stale when the base is this many commits past the golden commit
           - prune.auto:         the service removes clones whose PR merged, once clean and idle for
             an hour; clove log lists them
+          - trash.keep:         removed clones stay in the trash this long, restorable with clove
+            restore; 0 deletes them at once
           - update.strategy:    how clove update brings a clone's branch onto the latest base
           - update.resolver:    offered when an update stops on conflicts: run in the clone with a
             prompt; e.g. claude --model opus, codex; off turns it off
@@ -794,6 +862,8 @@ Arguments:
           - refresh.max_behind: stale when the base is this many commits past the golden commit
           - prune.auto:         the service removes clones whose PR merged, once clean and idle for
             an hour; clove log lists them
+          - trash.keep:         removed clones stay in the trash this long, restorable with clove
+            restore; 0 deletes them at once
           - update.strategy:    how clove update brings a clone's branch onto the latest base
           - update.resolver:    offered when an update stops on conflicts: run in the clone with a
             prompt; e.g. claude --model opus, codex; off turns it off
@@ -853,6 +923,8 @@ Arguments:
           - refresh.max_behind: stale when the base is this many commits past the golden commit
           - prune.auto:         the service removes clones whose PR merged, once clean and idle for
             an hour; clove log lists them
+          - trash.keep:         removed clones stay in the trash this long, restorable with clove
+            restore; 0 deletes them at once
           - update.strategy:    how clove update brings a clone's branch onto the latest base
           - update.resolver:    offered when an update stops on conflicts: run in the clone with a
             prompt; e.g. claude --model opus, codex; off turns it off

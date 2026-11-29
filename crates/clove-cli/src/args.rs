@@ -8,7 +8,8 @@ Getting started:
   clove init                 build the golden image for this repo (once, slow)
   clove new feat/login       a ready worktree in ~1s, deps and env included
   clove ls                   list clones
-  clove rm feat/login        unmount and delete it, and its branch unless unpushed
+  clove rm feat/login        unmount it into the trash, and its branch unless unpushed
+  clove restore feat/login   bring it back from the trash, files as they were
   clove prune                remove clones (and plain git worktrees) whose PR is merged
   clove adopt ../old-wt      turn a plain git worktree into a clone on its branch
   clove repos                every repo clove manages
@@ -52,14 +53,23 @@ pub enum Cmd {
     /// changes move with it; the worktree is removed (`git worktree remove`)
     /// once the clone exists. A locked one is refused.
     Adopt(AdoptArgs),
-    /// Remove clones: unmount, delete the image and the git registration.
-    /// A plain git worktree (path or folder name) goes with `git worktree
+    /// Remove clones: unmount, move them to the trash (`clove restore`
+    /// brings one back until `trash.keep` passes) and drop the git
+    /// registration; --purge deletes at once. A plain git worktree (path or folder name) goes with `git worktree
     /// remove`; with uncommitted changes only when --force (they're listed).
     /// Locked ones and commits on no branch always stay. The branch goes
     /// too unless --keep-branch; one holding unpushed commits the base
     /// lacks stays, with a warning.
     #[command(visible_alias = "rm")]
     Remove(RemoveArgs),
+    /// Bring a removed clone back from the trash at its path, files as they
+    /// were (uncommitted and ignored ones too), registered with git again,
+    /// its branch recreated if it was deleted. Refuses when the name is taken.
+    Restore(RestoreArgs),
+    /// Removed clones that `clove restore` can bring back: name, age, the
+    /// disk each holds, and how it went. `clove trash empty` deletes them.
+    #[command(args_conflicts_with_subcommands = true)]
+    Trash(TrashArgs),
     /// Rename a clone: its folder, mount point and git registration move to
     /// the new name. The branch follows when it was named after the clone
     /// and never pushed. Refuses while processes use the clone (they would
@@ -282,6 +292,19 @@ pub enum ServiceAction {
 }
 
 #[derive(Subcommand)]
+pub enum TrashCmd {
+    /// Delete removed clones for good: these entries (names or ids), else
+    /// every one, or those older than --older-than.
+    Empty {
+        #[arg(add = ArgValueCompleter::new(complete::trashed))]
+        entries: Vec<String>,
+        /// Only entries removed longer ago than this, e.g. 2d, 12h.
+        #[arg(long, value_name = "AGE", conflicts_with = "entries")]
+        older_than: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
 pub enum SessionsCmd {
     /// Print a session's conversation: prompts, answers, tool calls and
     /// their results (clipped). Takes an id or a unique prefix of one.
@@ -371,6 +394,25 @@ pub struct RemoveArgs {
     /// and the removal goes on).
     #[arg(long, conflicts_with = "no_teardown")]
     pub strict_teardown: bool,
+    /// Delete for good instead of moving to the trash.
+    #[arg(long)]
+    pub purge: bool,
+}
+
+#[derive(Args)]
+pub struct RestoreArgs {
+    /// Clone name (its newest entry), branch or trash entry id.
+    #[arg(add = ArgValueCompleter::new(complete::trashed))]
+    pub clone: String,
+    /// Come back under this name, when the old one is taken now.
+    #[arg(long = "as", value_name = "NAME")]
+    pub as_name: Option<String>,
+}
+
+#[derive(Args)]
+pub struct TrashArgs {
+    #[command(subcommand)]
+    pub action: Option<TrashCmd>,
 }
 
 #[derive(Args)]
