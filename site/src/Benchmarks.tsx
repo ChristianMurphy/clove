@@ -19,7 +19,8 @@ type Release = {
   cold: Record<string, number>;
   spare: Record<string, number>;
 };
-const releases = history as Release[];
+// Step names differ between releases, so the JSON's inferred types don't line up.
+const releases = history as unknown as Release[];
 
 const d = (ms: number) => ({ "--d": `${ms}ms` }) as CSSProperties;
 
