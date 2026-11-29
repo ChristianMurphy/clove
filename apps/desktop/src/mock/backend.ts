@@ -135,7 +135,7 @@ const procs = new Map<string, CloneProcess[]>([
     "/Users/ada/src/mono\0fix-cache-stampede",
     [mockProc(61022, "git fsmonitor", null, null, "git fsmonitor--daemon run --detach --ipc-threads=8", [], 38 * 60)],
   ],
-  ["/Users/ada/src/mono\0review-pr-1432", [mockProc(39117, "zsh", "Rex", null, "zsh -l", [], 21 * 60)]],
+  ["/Users/ada/src/mono\0review-pr-1432", [mockProc(39117, "zsh", "tmux", null, "zsh -l", [], 21 * 60)]],
   [
     "/Users/ada/src/mono\0feat-billing-v2",
     [
@@ -340,6 +340,17 @@ function toTrash(r: MockRepo, c: CloneInfo, by: TrashRow["by"], reason: string |
 }
 
 const item = ({ repo: _r, root: _o, clone: _c, ...t }: TrashRow & { clone: CloneInfo }): TrashItem => t;
+
+// Two clones already in the trash, so the sidebar's badge and the trash page have something to show.
+const mono = get("/Users/ada/src/mono");
+for (const [name, branch, by, reason, ago, mb, checkpoints] of [
+  ["fix-login-redirect", "fix/login-redirect", "auto-prune", "PR #1423 merged", 3 * 3600, 38, 0],
+  ["agent-parser", "agent/parser", "claude-hook", "agent session ended", 26 * 3600, 210, 2],
+] as const) {
+  const path = `${mono.status.clone_root}/${name}/mono`;
+  toTrash(mono, { ...mono.clones[0], name, branch, path, own_bytes: mb * MB }, by, reason);
+  Object.assign(trash[0], { at: now() - ago, expires_at: now() - ago + KEEP, checkpoints, branch_deleted: true });
+}
 
 function sanitize(branch: string) {
   return branch.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[-.]+|[-.]+$/g, "");
@@ -968,17 +979,17 @@ const commands: CommandHandlers = {
   history: () => [
     {
       repo: "mono",
-      root: "/Users/ada/code/mono",
-      at: now() - 3 * 3600,
+      root: "/Users/ada/src/mono",
+      at: now() - 9 * 86_400,
       kind: "clone",
-      name: "fix-login-redirect",
-      path: "/Users/ada/code/mono.clove/fix-login-redirect/mono",
-      branch: "fix/login-redirect",
+      name: "chore-drop-node-20",
+      path: "/Users/ada/src/mono.clove/chore-drop-node-20/mono",
+      branch: "chore/drop-node-20",
       head: "4be2c19d0a77",
       by: "auto-prune",
-      reason: "PR #1423 merged",
+      reason: "PR #1391 merged",
       branch_deleted: true,
-      restore: "git branch fix/login-redirect 4be2c19d0a77",
+      restore: "git branch chore/drop-node-20 4be2c19d0a77",
       in_trash: false,
     },
     ...trash.map((t) => ({

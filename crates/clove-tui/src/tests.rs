@@ -26,6 +26,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 use unicode_width::UnicodeWidthStr;
 
+mod shots;
+
 const NOW: u64 = 1_800_000_000;
 
 fn t(step: &str, ms: f64) -> Timing {
