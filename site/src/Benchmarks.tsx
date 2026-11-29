@@ -1,0 +1,507 @@
+// /benchmarks/: real repos from scripts/bench_repos.py, then bench_new per
+// release. Both read committed data files; see docs/benchmarks.md.
+import type { CSSProperties, ReactNode } from "react";
+import { REPO } from "./components";
+import history from "./data/bench-history.json";
+import repos from "./data/bench-repos.json";
+import { Backdrop, FooterLinks, Nav } from "./layout";
+import { Bar, Kicker } from "./visuals";
+
+type RepoRow = (typeof repos)[number];
+type Release = {
+  version: string;
+  commit: string | null;
+  date: string;
+  runner: string;
+  source: string;
+  run: string | null;
+  machine: string;
+  cold: Record<string, number>;
+  spare: Record<string, number>;
+};
+const releases = history as Release[];
+
+const d = (ms: number) => ({ "--d": `${ms}ms` }) as CSSProperties;
+
+export function seconds(s: number): string {
+  if (s < 1) return `${Math.round(s * 1000)} ms`;
+  if (s < 120) return `${s.toFixed(1)} s`;
+  return `${(s / 60).toFixed(1)} min`;
+}
+
+export function bytes(b: number): string {
+  const n = Math.max(b, 0);
+  for (const [unit, size] of [
+    ["GB", 2 ** 30],
+    ["MB", 2 ** 20],
+    ["KB", 2 ** 10],
+  ] as const) {
+    if (n >= size) return `${(n / size).toFixed(n < 10 * size ? 1 : 0)} ${unit}`;
+  }
+  return `${n} B`;
+}
+
+const ORDER = ["next.js", "cal.com", "airflow", "prefect", "zed"];
+const rank = (r: string) => (ORDER.includes(r) ? ORDER.indexOf(r) : ORDER.length);
+
+/** Where clove gains little, said next to the row. Derived from the data, so it can't drift. */
+function weakNote(r: RepoRow): string | null {
+  const ratio = r.worktree_s / r.clove_s;
+  if (r.after_new)
+    return `The clove side includes "${r.after_new}" in the clone: cargo rebuilds there, so a clone is ${seconds(r.clove_s)} from a build, not seconds.`;
+  if (ratio < 4)
+    return `The baseline is already cheap here: the package manager links from its cache. ${seconds(r.worktree_s)} for a worktree against ${seconds(r.clove_s)} cold.`;
+  return null;
+}
+
+function RepoCard({ r, i }: { r: RepoRow; i: number }) {
+  const max = r.worktree_s;
+  const pct = (s: number) => Math.max((s / max) * 100, 0.6);
+  const note = weakNote(r);
+  const ratio = r.worktree_s / r.clove_s;
+  return (
+    <div data-reveal style={d(i * 80)} className="glass px-5 py-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <a href={r.url} className="font-mono text-[1rem] text-ink no-underline hover:text-bottle">
+          {r.repo}
+        </a>
+        <span
+          className={`font-mono text-[0.75rem] ${ratio < 4 ? "text-peel" : "text-bottle"}`}
+          title="worktree + setup time over clove new time"
+        >
+          {ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}× less time
+        </span>
+      </div>
+      <p className="mt-1 font-mono text-[0.68rem] break-words text-dim">{r.setup}</p>
+      <div className="mt-4 grid gap-3 font-mono text-[0.75rem]">
+        <Line label="worktree + setup" value={seconds(r.worktree_s)} disk={bytes(r.worktree_bytes)}>
+          <Bar w={pct(r.worktree_s)} color="var(--peel)" h={6} at={i * 80} />
+        </Line>
+        <Line
+          label={r.after_new ? "clove new + build" : "clove new"}
+          value={seconds(r.clove_s)}
+          disk={bytes(r.clove_bytes)}
+        >
+          <Bar w={pct(r.clove_s)} color="var(--bottle)" h={6} at={i * 80 + 150} />
+        </Line>
+        {r.spare_s !== null && (
+          <Line label="with a spare" value={seconds(r.spare_s)}>
+            <Bar w={pct(r.spare_s)} color="rgba(124,196,155,0.55)" h={6} at={i * 80 + 300} />
+          </Line>
+        )}
+      </div>
+      <p className="mt-3 font-mono text-[0.68rem] text-dim">
+        clove init, once: {seconds(r.init_s)} ·{" "}
+        {r.iterations === 1 ? "1 run" : `median of ${r.iterations}`}
+      </p>
+      {note && (
+        <p className="mt-3 border-l-2 border-peel/50 pl-3 text-[0.85rem] leading-[1.45] text-ink-2">
+          {note}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Line({
+  label,
+  value,
+  disk,
+  children,
+}: {
+  label: string;
+  value: string;
+  disk?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <div className="mb-1.5 flex justify-between gap-3 text-muted">
+        <span>{label}</span>
+        <span>
+          <span className="text-ink">{value}</span>
+          {disk && <span className="text-dim"> · {disk}</span>}
+        </span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const OS_LABEL: Record<string, string> = { macos: "macOS", linux: "Linux" };
+const OS_HOW: Record<string, string> = {
+  macos: "APFS disk images. Cold mounts a new image; a spare is mounted ahead of time.",
+  linux: "btrfs subvolumes in a loop-mounted pool. Nothing to mount per clone, so no spare.",
+};
+
+function RepoGroup({ os }: { os: string }) {
+  const rows = repos
+    .filter((r) => r.os === os)
+    .sort((a, b) => rank(a.repo) - rank(b.repo) || a.repo.localeCompare(b.repo));
+  if (!rows.length) return null;
+  // One line per runner image: the most detailed description any run recorded.
+  const byRunner = new Map<string, string>();
+  for (const r of rows) {
+    const key = r.runner ?? r.machine;
+    if ((byRunner.get(key) ?? "").length < r.machine.length) byRunner.set(key, r.machine);
+  }
+  const machines = [...byRunner.values()];
+  return (
+    <div className="min-w-0">
+      <h3 className="m-0 text-[1.5rem] font-normal">{OS_LABEL[os] ?? os}</h3>
+      <p className="mt-1 mb-5 text-[0.9rem] leading-[1.5] text-muted">
+        {OS_HOW[os]} Runner: {machines.join("; ")}.
+      </p>
+      <div className="grid gap-4">
+        {rows.map((r, i) => (
+          <RepoCard key={r.repo} r={r} i={i} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- chart */
+
+function niceMax(v: number): number {
+  const step = 10 ** Math.floor(Math.log10(v));
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * step >= v) return m * step;
+  return 10 * step;
+}
+
+const SERIES = [
+  { key: "cold" as const, label: "cold", color: "var(--peel)" },
+  { key: "spare" as const, label: "with a spare", color: "var(--bottle)" },
+];
+
+/** `clove new` total per release. One release is drawn as points, never a line. */
+function Chart({ width, height, font }: { width: number; height: number; font: number }) {
+  const pad = { l: font * 5.2, r: font * 2.5, t: font * 1.5, b: font * 2.8 };
+  const iw = width - pad.l - pad.r;
+  const ih = height - pad.t - pad.b;
+  const top = niceMax(Math.max(...releases.map((r) => r.cold["new total"])) * 1.1);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * top);
+  const n = releases.length;
+  const x = (i: number) => pad.l + (n === 1 ? iw / 2 : (i / (n - 1)) * iw);
+  const y = (ms: number) => pad.t + ih - (ms / top) * ih;
+  // Thin the version labels so they never overlap.
+  const every = Math.max(1, Math.ceil((n * font * 5.5) / iw));
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="block h-auto w-full"
+      role="img"
+      aria-label="clove new time per release, cold and with a spare"
+      style={{ fontFamily: "var(--font-mono)" }}
+    >
+      {ticks.map((t) => (
+        <g key={t}>
+          <line
+            x1={pad.l}
+            x2={width - pad.r}
+            y1={y(t)}
+            y2={y(t)}
+            stroke="var(--rule)"
+            strokeDasharray={t ? "2 4" : undefined}
+          />
+          <text
+            x={pad.l - font * 0.6}
+            y={y(t)}
+            dy="0.35em"
+            textAnchor="end"
+            fontSize={font}
+            fill="var(--dim)"
+          >
+            {t >= 1000 ? `${(t / 1000).toFixed(t % 1000 ? 1 : 0)} s` : `${Math.round(t)} ms`}
+          </text>
+        </g>
+      ))}
+      {releases.map((r, i) =>
+        i % every && i !== n - 1 ? null : (
+          <text
+            key={r.version}
+            x={x(i)}
+            y={height - pad.b + font * 1.7}
+            textAnchor="middle"
+            fontSize={font}
+            fill="var(--muted)"
+          >
+            v{r.version}
+          </text>
+        ),
+      )}
+      {SERIES.map((s) => {
+        const pts = releases.map((r, i) => [x(i), y(r[s.key]["new total"])] as const);
+        const last = releases[n - 1][s.key]["new total"];
+        const [lx, ly] = pts[n - 1];
+        return (
+          <g key={s.key}>
+            {n > 1 && (
+              <polyline
+                points={pts.map((p) => p.join(",")).join(" ")}
+                fill="none"
+                stroke={s.color}
+                strokeWidth={2}
+                strokeLinejoin="round"
+              />
+            )}
+            {pts.map(([px, py], i) => (
+              <circle
+                key={releases[i].version}
+                cx={px}
+                cy={py}
+                r={font * 0.38}
+                fill="var(--paper)"
+                stroke={s.color}
+                strokeWidth={2}
+              >
+                <title>{`v${releases[i].version}, ${s.label}: ${Math.round(releases[i][s.key]["new total"])} ms`}</title>
+              </circle>
+            ))}
+            <text
+              x={lx + font * 0.8}
+              y={ly}
+              dy="0.35em"
+              fontSize={font}
+              fill={s.color}
+              textAnchor={n === 1 ? "start" : "end"}
+              transform={n === 1 ? undefined : `translate(${-font * 1.6} ${-font * 1.1})`}
+            >
+              {Math.round(last)} ms
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function Legend() {
+  return (
+    <div className="flex flex-wrap gap-5 font-mono text-[0.75rem] text-muted">
+      {SERIES.map((s) => (
+        <span key={s.key} className="inline-flex items-center gap-2">
+          <span className="h-[3px] w-5 rounded-full" style={{ background: s.color }} />
+          {s.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const STEPS = ["mount", "checkout", "copy files", "new other", "new total"];
+
+function Releases() {
+  if (!releases.length) {
+    return (
+      <p className="glass px-5 py-4 text-ink-2">
+        No release has run yet. The first tag after this page went up adds the first point.
+      </p>
+    );
+  }
+  const latest = releases[releases.length - 1];
+  const runners = [...new Set(releases.map((r) => `${r.runner} (${r.machine})`))];
+  return (
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <figure data-reveal className="glass m-0 px-4 py-5 sm:px-6">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
+          <span className="font-mono text-[0.8rem] text-ink">clove new, median</span>
+          <Legend />
+        </div>
+        <div className="sm:hidden">
+          <Chart width={340} height={240} font={11} />
+        </div>
+        <div className="hidden sm:block">
+          <Chart width={760} height={300} font={12} />
+        </div>
+        <figcaption className="mt-3 text-[0.82rem] leading-[1.5] text-muted">
+          {runners.join("; ")}. {releases.length === 1 ? "One release so far." : null}
+        </figcaption>
+      </figure>
+      <div data-reveal style={d(120)} className="min-w-0">
+        <p className="mb-3 font-mono text-[0.75rem] text-muted">
+          v{latest.version}, by step{" "}
+          {latest.run && (
+            <a className="text-bottle" href={latest.run}>
+              run
+            </a>
+          )}
+        </p>
+        <table className="w-full border-collapse font-mono text-[0.78rem]">
+          <thead>
+            <tr className="text-left text-dim">
+              <th className="py-1.5 font-normal">step</th>
+              <th className="py-1.5 text-right font-normal">cold</th>
+              <th className="py-1.5 text-right font-normal">spare</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...(latest.spare["claim spare"] !== undefined ? ["claim spare"] : []), ...STEPS].map(
+              (s) => (
+                <tr
+                  key={s}
+                  className={`border-t border-rule ${s === "new total" ? "text-ink" : "text-ink-2"}`}
+                >
+                  <td className="py-1.5">{s}</td>
+                  <td className="py-1.5 text-right">{ms(latest.cold[s])}</td>
+                  <td className="py-1.5 text-right">{ms(latest.spare[s])}</td>
+                </tr>
+              ),
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ms(v: number | undefined): string {
+  if (v === undefined) return "-";
+  return v < 10 ? `${v.toFixed(1)} ms` : `${Math.round(v)} ms`;
+}
+
+function Section({
+  id,
+  kicker,
+  title,
+  copy,
+  children,
+}: {
+  id: string;
+  kicker: string;
+  title: string;
+  copy: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section id={id} className="mx-auto max-w-[76rem] px-5 py-14 sm:px-8 sm:py-20">
+      <div data-reveal>
+        <Kicker>{kicker}</Kicker>
+      </div>
+      <h2 className="mt-4 text-[2rem] leading-[1.1] font-normal tracking-[-0.02em] sm:text-[2.8rem]">
+        {title}
+      </h2>
+      <div className="mt-4 max-w-[44rem] text-[1.05rem] leading-[1.6] text-ink-2">{copy}</div>
+      <div className="mt-10">{children}</div>
+    </section>
+  );
+}
+
+const code = (s: string) => <code className="font-mono text-[0.9em] text-ink">{s}</code>;
+
+export function Benchmarks() {
+  const versions = [...new Set(repos.map((r) => r.clove_version))].join(", ");
+  return (
+    <>
+      <Backdrop />
+      <Nav />
+      <header className="mx-auto max-w-[76rem] px-5 pt-10 sm:px-8 sm:pt-16">
+        <Kicker>benchmarks</Kicker>
+        <h1 className="mt-5 max-w-[18ch] text-[2.8rem] leading-[1.02] font-normal tracking-[-0.03em] sm:text-[4.4rem]">
+          A worktree with its setup, against {code("clove new")}.
+        </h1>
+        <p className="mt-6 max-w-[42rem] text-[1.15rem] leading-[1.55] text-ink-2">
+          Five public repos at pinned commits, on GitHub's macOS and Linux runners. Then{" "}
+          {code("clove new")} on a synthetic repo, once per release, to catch regressions.
+        </p>
+      </header>
+      <main>
+        <Section
+          id="repos"
+          kicker="real repositories"
+          title="Time and new disk per worktree"
+          copy={
+            <>
+              Baseline: {code("git worktree add")} plus the project's own install, from a warm
+              package cache. clove: {code("clove new")} from the golden image. Disk is the drop in
+              free space. Medians, clove {versions}.
+            </>
+          }
+        >
+          <div className="grid gap-12 lg:grid-cols-2 lg:gap-8">
+            <RepoGroup os="macos" />
+            <RepoGroup os="linux" />
+          </div>
+        </Section>
+        <Section
+          id="releases"
+          kicker="every release"
+          title="clove new, release by release"
+          copy={
+            <>
+              {code("bench_new")} times {code("clove new")} on a generated repo (5,000 files, 20,000
+              ignored) on every release tag. Cold mounts a new image; with a spare, one is mounted
+              ahead of time. macOS only: it measures the APFS backend.
+            </>
+          }
+        >
+          <Releases />
+        </Section>
+        <Section
+          id="method"
+          kicker="method"
+          title="How it's measured, and what it leaves out"
+          copy={
+            <a className="text-bottle" href="/docs/benchmarks/">
+              Full method, repos and per-step numbers in the docs →
+            </a>
+          }
+        >
+          <ul className="m-0 grid max-w-[46rem] list-none gap-4 p-0 text-[0.98rem] leading-[1.55] text-ink-2">
+            <Item title="Small, noisy runners.">
+              GitHub's runners are small VMs, slower than most developer machines. Single runs swing
+              by a third or more, so the page shows medians. Read the ratios more than the times.
+            </Item>
+            <Item title="Warm caches flatter the baseline.">
+              Each install runs from a warm pnpm store, yarn cache, uv cache or cargo registry. A
+              lockfile change would add downloads this doesn't time.
+            </Item>
+            <Item title="Setup is the install only.">
+              Codegen, builds (other than zed's) and dev shells are left out. They add to every
+              worktree and to {code("clove init")}, not to {code("clove new")}.
+            </Item>
+            <Item title="clove init costs more than one worktree.">
+              It installs into a fresh volume, where pnpm and uv copy instead of linking. It runs
+              once per repo, and again when the lockfile changes.
+            </Item>
+            <Item title="Disk is free space on the volume.">
+              Other processes touch it too. Read anything under about 20 MB as small.
+            </Item>
+          </ul>
+          <p className="mt-8 font-mono text-[0.75rem] text-dim">
+            Data:{" "}
+            <a className="text-muted hover:text-ink" href={`${REPO}/tree/main/site/src/data`}>
+              site/src/data
+            </a>{" "}
+            · scripts:{" "}
+            <a
+              className="text-muted hover:text-ink"
+              href={`${REPO}/blob/main/scripts/bench_repos.py`}
+            >
+              bench_repos.py
+            </a>
+            ,{" "}
+            <a
+              className="text-muted hover:text-ink"
+              href={`${REPO}/blob/main/crates/clove-core/examples/bench_new.rs`}
+            >
+              bench_new.rs
+            </a>
+          </p>
+        </Section>
+      </main>
+      <footer className="pt-8 pb-14">
+        <FooterLinks />
+      </footer>
+    </>
+  );
+}
+
+function Item({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <li className="border-l-2 border-bottle/30 pl-4">
+      <strong className="block font-medium text-ink">{title}</strong>
+      {children}
+    </li>
+  );
+}
