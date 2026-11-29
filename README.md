@@ -36,7 +36,9 @@ $ clove new feat/login
 
 <a href="https://clove.fast"><img src="https://clove.fast/shots/app-repo.png" alt="The clove desktop app: a repo's golden image with its warm steps, and its clones with branch, changes, PR state and size" width="100%"></a>
 
-The desktop app, above, and the [terminal UI](https://clove.fast/shots/tui-main.png) show the same thing; the CLI does it all too.
+<a href="https://clove.fast"><img src="https://clove.fast/shots/tui-main.png" alt="The clove terminal UI: repos, clones with branch, changes and size, and the selected clone's details and timings" width="100%"></a>
+
+The desktop app and the terminal UI show the same things, and the CLI does it all too.
 
 ## Install
 
