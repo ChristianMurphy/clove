@@ -1,5 +1,16 @@
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
-import { Activity, BrushCleaning, History, Loader, Plus, Settings, Settings2, Stethoscope, Trash2 } from "lucide-react";
+import {
+  Activity,
+  BrushCleaning,
+  GripVertical,
+  History,
+  Loader,
+  Plus,
+  Settings,
+  Settings2,
+  Stethoscope,
+  Trash2,
+} from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import {
   DropdownMenu,
@@ -134,6 +145,12 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
                     </>
                   }
                 />
+                {!compact && rows.length > 1 && (
+                  <GripVertical
+                    aria-hidden
+                    className="pointer-events-none absolute top-1/2 left-1.5 size-3 -translate-y-1/2 text-faint opacity-0 transition-opacity group-hover/repo:opacity-100 group-data-[dragging]/repo:opacity-100"
+                  />
+                )}
               </div>
             );
           })}
@@ -305,7 +322,7 @@ function useRepoDrag(roots: string[], compact: boolean) {
     "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown",
     "data-dragging": drag && !Number.isNaN(drag.dy) && drag.from === i ? "" : undefined,
     className:
-      "relative data-[dragging]:z-10 data-[dragging]:cursor-grabbing data-[dragging]:[&>*]:bg-foreground/[0.07] data-[dragging]:[&>*]:shadow-md",
+      "group/repo relative data-[dragging]:z-10 data-[dragging]:cursor-grabbing data-[dragging]:[&>:first-child]:bg-foreground/[0.07] data-[dragging]:[&>:first-child]:shadow-md",
     style:
       drag && !Number.isNaN(drag.dy) && over !== null
         ? {
