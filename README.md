@@ -267,6 +267,6 @@ CLOVE_E2E=1 cargo test -p clove-cli --test e2e   # the CLI end to end, one YAML 
 scripts/smoke.zsh                                # the CLI through the zsh integration, on a throwaway repo
 ```
 
-Rules for changes, for people and coding agents: [AGENTS.md](AGENTS.md). Building each part, tests, code style, and adding a toolchain, agent, app or backend: [CONTRIBUTING.md](CONTRIBUTING.md). Benchmarks: [docs/benchmarks.md](docs/benchmarks.md). Releasing: [RELEASING.md](RELEASING.md).
+Rules for changes, for people and coding agents: [AGENTS.md](AGENTS.md). Building each part, tests, code style, and adding a toolchain, agent, app or backend: [CONTRIBUTING.md](CONTRIBUTING.md). Benchmarks: [docs/benchmarks.md](docs/benchmarks.md), charted on [clove.fast/benchmarks](https://clove.fast/benchmarks/). Releasing: [RELEASING.md](RELEASING.md).
 
 MIT licensed.
