@@ -38,10 +38,63 @@ const FSTAB_OPTS: &str = "loop,user,noauto,exec,user_subvol_rm_allowed";
 pub(super) fn detect() -> Result<Backend> {
     for b in ["mkfs.btrfs", "btrfs"] {
         if which(b).is_none() && !Path::new("/usr/sbin").join(b).is_file() {
-            bail!("clove needs btrfs-progs on Linux ({b} not found): sudo apt install btrfs-progs");
+            bail!(
+                "clove needs btrfs-progs on Linux ({b} not found): {}",
+                install("btrfs-progs")
+            );
         }
     }
     Ok(Backend::Btrfs)
+}
+
+/// The install command for `pkg` with this distro's package manager.
+pub fn install(pkg: &str) -> String {
+    let cmd = if which("pacman").is_some() {
+        "pacman -S"
+    } else if which("dnf").is_some() {
+        "dnf install"
+    } else if which("zypper").is_some() {
+        "zypper install"
+    } else {
+        "apt install"
+    };
+    format!("sudo {cmd} {pkg}")
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum KernelBtrfs {
+    Ready,
+    /// Not loaded; modprobe can load it, or the module list is unreadable.
+    Loadable,
+    /// The running kernel has no btrfs, built in or as a module.
+    Missing,
+}
+
+pub fn kernel_btrfs() -> KernelBtrfs {
+    let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+    let release = read(Path::new("/proc/sys/kernel/osrelease"));
+    kernel_btrfs_in(
+        &read(Path::new("/proc/filesystems")),
+        &Path::new("/lib/modules").join(release.trim()),
+    )
+}
+
+fn kernel_btrfs_in(filesystems: &str, modules: &Path) -> KernelBtrfs {
+    if filesystems
+        .lines()
+        .any(|l| l.split_whitespace().last() == Some("btrfs"))
+    {
+        return KernelBtrfs::Ready;
+    }
+    let lists: Vec<String> = ["modules.dep", "modules.builtin"]
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(modules.join(f)).ok())
+        .collect();
+    if lists.is_empty() || lists.iter().any(|l| l.contains("/btrfs.ko")) {
+        KernelBtrfs::Loadable
+    } else {
+        KernelBtrfs::Missing
+    }
 }
 
 /// `mkfs.btrfs` often lives in /usr/sbin, which a user PATH may lack.
@@ -246,6 +299,12 @@ pub fn attach(image: &Path, fallback: &Path) -> Result<PathBuf> {
     match sudo_attach(image, fallback) {
         Ok(()) => Ok(fallback.to_path_buf()),
         Err(e) => {
+            if kernel_btrfs() == KernelBtrfs::Missing {
+                bail!(
+                    "can't mount {}: the running kernel has no btrfs support. clove keeps each repo in a btrfs image, so it needs a kernel built with CONFIG_BTRFS_FS",
+                    image.display()
+                );
+            }
             errors.push(format!("sudo: {e:#}"));
             bail!(
                 "can't mount {}: {}. Add this line to /etc/fstab to mount it without sudo:\n  {}",
@@ -896,6 +955,21 @@ mod tests {
         assert_eq!(parse_size("512").unwrap(), 512);
         assert!(parse_size("3X").is_err());
         assert!(parse_size("G").is_err());
+    }
+
+    #[test]
+    fn kernel_btrfs_reads_filesystems_then_the_module_lists() {
+        let d = tempfile::tempdir().unwrap();
+        let fs = "nodev\tproc\n\txfs\n";
+        assert_eq!(
+            kernel_btrfs_in("nodev\tproc\n\tbtrfs\n", d.path()),
+            KernelBtrfs::Ready
+        );
+        assert_eq!(kernel_btrfs_in(fs, d.path()), KernelBtrfs::Loadable);
+        std::fs::write(d.path().join("modules.dep"), "kernel/fs/xfs/xfs.ko:\n").unwrap();
+        assert_eq!(kernel_btrfs_in(fs, d.path()), KernelBtrfs::Missing);
+        std::fs::write(d.path().join("modules.builtin"), "kernel/fs/btrfs/btrfs.ko\n").unwrap();
+        assert_eq!(kernel_btrfs_in(fs, d.path()), KernelBtrfs::Loadable);
     }
 
     #[test]
