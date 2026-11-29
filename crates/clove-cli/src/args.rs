@@ -48,8 +48,9 @@ pub enum Cmd {
     /// List clones, then the repo's other git worktrees (ones clove didn't make).
     #[command(visible_alias = "ls")]
     List(ListArgs),
-    /// Turn a plain git worktree into a clone on the same branch. The worktree
-    /// must be clean; it is removed (`git worktree remove`) once the clone exists.
+    /// Turn a plain git worktree into a clone on the same branch. Uncommitted
+    /// changes move with it; the worktree is removed (`git worktree remove`)
+    /// once the clone exists. A locked one is refused.
     Adopt(AdoptArgs),
     /// Remove clones: unmount, delete the image and the git registration.
     /// A plain git worktree (path or folder name) goes with `git worktree

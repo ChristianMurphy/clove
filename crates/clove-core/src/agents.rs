@@ -140,7 +140,7 @@ branch back.
 
     clove status                  # golden image age, clones, disk use
     clove refresh                  # rebuild the golden image now (the service does it on its own)
-    clove adopt <path>             # turn a clean plain git worktree into a clone
+    clove adopt <path>             # turn a plain git worktree into a clone, uncommitted changes too
     clove mount / clove unmount    # after a reboot the service remounts clones at login
     clove gc                       # leftovers from interrupted operations
     clove doctor                   # machine and repo checks

@@ -19,7 +19,7 @@ Global options, accepted by every command:
 | [`init`](#clove-init) | Build the golden image: checkout of the base branch, warmed. Shows what it will do and asks first in a terminal |
 | [`new`](#clove-new) | Create a clone on a branch (new, local, or from origin) |
 | [`list`](#clove-list) | List clones, then the repo's other git worktrees (ones clove didn't make) |
-| [`adopt`](#clove-adopt) | Turn a plain git worktree into a clone on the same branch. The worktree must be clean; it is removed (`git worktree remove`) once the clone exists |
+| [`adopt`](#clove-adopt) | Turn a plain git worktree into a clone on the same branch. Uncommitted changes move with it; the worktree is removed (`git worktree remove`) once the clone exists. A locked one is refused |
 | [`remove`](#clove-remove) | Remove clones: unmount, delete the image and the git registration. A plain git worktree (path or folder name) goes with `git worktree remove`; with uncommitted changes only when --force (they're listed). Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch; one holding unpushed commits the base lacks stays, with a warning |
 | [`rename`](#clove-rename) | Rename a clone: its folder, mount point and git registration move to the new name. The branch follows when it was named after the clone and never pushed. Refuses while processes use the clone (they would lose their working directory), unless --force |
 | [`cd`](#clove-cd) | Change directory to a clone (needs shell integration). No argument: the main checkout |
@@ -108,7 +108,7 @@ clove list [OPTIONS]
 
 ## clove adopt
 
-Turn a plain git worktree into a clone on the same branch. The worktree must be clean; it is removed (`git worktree remove`) once the clone exists
+Turn a plain git worktree into a clone on the same branch. Uncommitted changes move with it; the worktree is removed (`git worktree remove`) once the clone exists. A locked one is refused
 
 ```
 clove adopt [OPTIONS] <WORKTREE>
