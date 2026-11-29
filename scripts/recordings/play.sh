@@ -107,22 +107,24 @@ type_out() {
   for ((i = 0; i < ${#s}; i++)); do printf '%s' "${s:i:1}"; sleep 0.04; done
 }
 # run <command> [seconds to hold the output]
+# The next prompt prints as soon as the command ends; the hold comes after it.
 run() {
-  prompt; sleep 0.4
+  sleep 0.4
   type_out "$1"; sleep 0.4; printf '\n'
   eval "$1" || true
   cd "$PWD" 2>/dev/null || true
   __clove_env
+  prompt
   sleep "${2:-2}"
 }
 finish() {
-  prompt
   # vhs waits for this concealed marker to end the clip.
   if [ -n "${DEMO_MARK:-}" ]; then printf '\e7\e[95G\e[8m#end\e[28m\e8'; sleep 60; fi
   sleep 2
 }
 
 printf '\e[H\e[2J\e[3J'
+prompt
 sleep 1
 case $clip in
   new)
