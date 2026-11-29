@@ -351,6 +351,19 @@ mod tests {
     }
 
     #[test]
+    fn an_older_pi_extension_is_replaced() {
+        let h = Home::new();
+        std::fs::create_dir_all(h.home.join(".pi/agent")).unwrap();
+        agents::apply_in(&h.home, true).unwrap();
+        let ext = h.home.join(".pi/agent/extensions/clove.js");
+        std::fs::write(&ext, "// Managed by clove 0.1.0\nexport default () => {};\n").unwrap();
+        record_in(&h.state, &h.env(), "0.1.0");
+        let u = h.check("0.2.0", true).unwrap();
+        assert_eq!(u.what, ["Pi extension"]);
+        assert_eq!(std::fs::read_to_string(&ext).unwrap(), agents::PI_EXTENSION);
+    }
+
+    #[test]
     fn nothing_installed_stamps_the_version_and_writes_nothing() {
         let h = Home::new();
         assert_eq!(h.check("0.2.0", true), None);
