@@ -54,6 +54,7 @@ clove refresh                    # bring the golden image to the latest base (in
 clove doctor                     # check the setup, with a fix for each problem
 clove repos                      # every repo clove manages, golden state, merged clones
 clove repos --candidates         # git repos in your code folders clove could manage
+clove repos move web 1           # put web first; the TUI and the app list repos in the same order
 clove upgrade                    # Homebrew upgrade of clove and the app, then restart the service (--check: just look)
 
 # configure
@@ -68,12 +69,12 @@ Every feature is in three places:
 
 - **The CLI** above. Every command takes `--json`; `clove new --json` prints the clone's path, branch and timings.
 - **The terminal UI:** `clove` on its own (or `clove tui`), with mouse support.
-  - A sidebar lists every repo, its clones, and whether its golden image is fresh.
+  - A sidebar lists every repo, its clones, and whether its golden image is fresh. `(` and `)` move the current repo up or down the list.
   - `s` settings (Enter edits or toggles, ←/→ picks the file it saves to, `x` resets) · `g` clean up · `L` removal history · `t` clone timings · `A` add a repo · Enter quits into the selected clone.
   - `p` lists the processes using the selected clone (also shown in its details, and as ◉ on its row), and stops one (`x`) or all (`X`) after asking.
   - `J` lists the agent sessions linked to the selected clone (the best title is in its details); Enter joins one: the agent takes the terminal and the TUI comes back when it exits.
   - `v` shows a clone's changes: a file list (`g` groups it by package) beside a split or unified diff (`s`), syntax-highlighted, with changed words marked. Lockfiles, generated and large files start folded (`z` opens one); `e` opens a file in `$EDITOR`.
-- **The desktop app** (macOS and Linux): the same sidebar, settings, cleanup and history, plus a popover listing every clone. `D` on a clone opens the same diff view, built on [@pierre/diffs](https://diffs.com). A clone's details on the map list the processes using it, with stop buttons; the list and map mark clones in use, and the palette has "Processes using …". The same details list its agent sessions; a row shows what the clone is for (its best session title) and a count that opens them. They open on a sessions page (also from the map's ring, the clone's menu and the palette): the clone's sessions on the left, subagents under their parent, and the conversation on the right, with prompts, answers, edits as diffs, commands with their output and todo lists, tool steps folded between messages, find in place, a minimap of the prompts, and "Resume" in your terminal. A live session follows as the agent writes. On macOS it opens from the menu bar; on Linux from the tray icon's menu ("Quick open…").
+- **The desktop app** (macOS and Linux): the same sidebar, settings, cleanup and history, plus a popover listing every clone. Drag a repo in the sidebar to reorder it, or focus it and press Alt-↑ / Alt-↓ (⌥ on macOS). `D` on a clone opens the same diff view, built on [@pierre/diffs](https://diffs.com). A clone's details on the map list the processes using it, with stop buttons; the list and map mark clones in use, and the palette has "Processes using …". The same details list its agent sessions; a row shows what the clone is for (its best session title) and a count that opens them. They open on a sessions page (also from the map's ring, the clone's menu and the palette): the clone's sessions on the left, subagents under their parent, and the conversation on the right, with prompts, answers, edits as diffs, commands with their output and todo lists, tool steps folded between messages, find in place, a minimap of the prompts, and "Resume" in your terminal. A live session follows as the agent writes. On macOS it opens from the menu bar; on Linux from the tray icon's menu ("Quick open…").
 
 ## Processes using a clone
 

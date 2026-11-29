@@ -70,6 +70,23 @@ impl App {
         vec![Effect::Load]
     }
 
+    /// Swaps the current repo with its neighbour; the order is saved for
+    /// every surface.
+    fn move_repo(&mut self, d: isize) -> Vec<Effect> {
+        let Some(to) = self
+            .repo_idx
+            .checked_add_signed(d)
+            .filter(|&i| i < self.repos.len())
+        else {
+            return vec![];
+        };
+        self.repos.swap(self.repo_idx, to);
+        self.repo_idx = to;
+        vec![Effect::SaveRepoOrder(
+            self.repos.iter().map(|r| r.root.clone()).collect(),
+        )]
+    }
+
     pub(crate) fn on_main_key(&mut self, k: KeyEvent) -> Vec<Effect> {
         let Some(action) = crate::keys::find(MAIN, k) else {
             return vec![];
@@ -97,6 +114,7 @@ impl App {
                 return self.switch_repo((self.repo_idx + n - 1) % n);
             }
             Main::NextRepo | Main::PrevRepo => {}
+            Main::MoveRepo(d) => return self.move_repo(d),
             Main::JumpRepo => {
                 if let KeyCode::Char(c @ '1'..='9') = k.code {
                     return self.switch_repo(c as usize - '1' as usize);
@@ -461,6 +479,8 @@ pub enum Main {
     PrevRepo,
     /// `1`-`9`: the repo of that number.
     JumpRepo,
+    /// `(` `)`: moves the current repo up or down the list.
+    MoveRepo(isize),
     Reload,
     New,
     Remove,
@@ -616,6 +636,10 @@ pub const MAIN: &[Binding<Main>] = &[
         "repo",
         Main::JumpRepo,
     ),
+    bind(&[Any(Char(')'))], ")", "repo down", Main::MoveRepo(1))
+        .tip("move this repo down the list, in the app and the CLI too")
+        .help("anywhere", "( )", "move this repo up / down the list"),
+    bind(&[Any(Char('('))], "(", "repo up", Main::MoveRepo(-1)),
     bind(&[Any(Char('A')), Any(Char('+'))], "A", "add repo", Main::AddRepo).help(
         "anywhere",
         "A",

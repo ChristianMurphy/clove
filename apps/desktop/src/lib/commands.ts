@@ -48,6 +48,7 @@ type Clone = { root: string; name: string };
 export type Commands = {
   repos: { args: None; result: RepoSummary[] };
   repo_list: { args: None; result: RepoRef[] };
+  set_repo_order: { args: { roots: string[] }; result: null };
   forget_cache: { args: None; result: null };
   repo_status: { args: Root; result: RepoStatus };
   clones: { args: Root & { status: boolean }; result: CloneInfo[] };

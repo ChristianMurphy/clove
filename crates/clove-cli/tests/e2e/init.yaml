@@ -1,4 +1,4 @@
-about: init builds the golden image; status, repos, refresh and deinit read or change it; deinit refuses while clones exist and leaves the checkout alone.
+about: init builds the golden image; status, repos, repos move, refresh and deinit read or change it; deinit refuses while clones exist and leaves the checkout alone.
 fixture: basic
 steps:
   - run: clove status --json
@@ -25,6 +25,11 @@ steps:
 
   - run: clove repos --json
     expect: { json: [{ root: "${repo}" }] }
+  - name: repos move saves the order every surface lists repos in
+    run: clove repos move app 1 --json
+    expect: { json: [{ root: "${repo}" }], contains: { "${home}/.clove/repo-order.json": "${repo}" } }
+  - run: clove repos move nope 1
+    expect: { exit: 1, stderr: ["no repo named nope"] }
 
   # A change to a watched file makes the golden image stale; refresh rebuilds it.
   - sh: echo v2 > lock.txt && git commit -qam v2 && git push -q origin main

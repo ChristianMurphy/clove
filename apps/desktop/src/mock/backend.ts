@@ -5,6 +5,7 @@
 import type { Command, CommandHandlers } from "@/lib/commands";
 import { CloveError, toCmdError } from "@/lib/errors";
 import { repoName } from "@/lib/ops";
+import { arrange } from "@/lib/repo-order";
 import type {
   AgentsSetResult,
   AppId,
@@ -46,6 +47,8 @@ import { mockConversation, mockPaths, mockSessions, mockSources, mockUnwatch, mo
 import { mockStats } from "./stats";
 
 const repos = seed();
+/** Roots in the order `set_repo_order` saved; others follow by name. */
+let repoOrder: string[] = [];
 const checkpoints = seedCheckpoints();
 const cpKey = (root: string, name: string) => `${root}\0${name}`;
 function cpsOf(root: string, name: string): Checkpoint[] {
@@ -766,28 +769,38 @@ function startOp(op: OpRequest): string {
 
 const commands: CommandHandlers = {
   repos: (): RepoSummary[] =>
-    [...repos.values()]
-      .map((r) => {
-        const s = status(r);
-        return {
-          id: s.id,
-          name: s.name,
-          root: s.root,
-          clones: s.clones,
-          mounted: s.mounted,
-          generation: s.golden?.generation ?? null,
-          behind: s.golden?.behind ?? null,
-          stale: !!r.stale,
-          refreshing: false,
-          prunable: r.prs.filter((m) => m.verdict === "prune" && r.clones.some((c) => c.name === m.clone)).length,
-          error: null,
-        };
-      })
-      .sort((a, b) => a.name.localeCompare(b.name)),
+    arrange(
+      [...repos.values()]
+        .map((r) => {
+          const s = status(r);
+          return {
+            id: s.id,
+            name: s.name,
+            root: s.root,
+            clones: s.clones,
+            mounted: s.mounted,
+            generation: s.golden?.generation ?? null,
+            behind: s.golden?.behind ?? null,
+            stale: !!r.stale,
+            refreshing: false,
+            prunable: r.prs.filter((m) => m.verdict === "prune" && r.clones.some((c) => c.name === m.clone)).length,
+            error: null,
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      repoOrder,
+    ),
   repo_list: (): RepoRef[] =>
-    [...repos.values()]
-      .map((r) => ({ id: r.status.id, name: r.status.name, root: r.status.root }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+    arrange(
+      [...repos.values()]
+        .map((r) => ({ id: r.status.id, name: r.status.name, root: r.status.root }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      repoOrder,
+    ),
+  set_repo_order: (a) => {
+    repoOrder = [...a.roots.filter((r) => repos.has(r)), ...repoOrder.filter((r) => !a.roots.includes(r))];
+    return null;
+  },
   repo_status: (a) => status(get(a.root)),
   clones: (a) => get(a.root).clones.map((c) => (c.mounted ? c : { ...c, dirty: null, ahead: null, behind: null })),
   worktrees: (a) => get(a.root).worktrees,

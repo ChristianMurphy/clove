@@ -269,6 +269,11 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
                 app.toast(model::ToastKind::Err, format!("saving panel sizes: {e}"));
             }
         }
+        Effect::SaveRepoOrder(roots) => {
+            if let Err(e) = clove_core::repo_order::set(&roots) {
+                app.toast(model::ToastKind::Err, format!("saving the repo order: {e:#}"));
+            }
+        }
         Effect::EditConfig(path) => {
             let res = clove_core::config::ensure_file(&path).and_then(|_| open_editor(term, &path));
             match res {

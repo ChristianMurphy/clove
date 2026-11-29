@@ -26,6 +26,16 @@ pub fn clones(current: &OsStr) -> Vec<CompletionCandidate> {
         .collect()
 }
 
+/// Managed repos by name, in the user's order.
+pub fn repos(current: &OsStr) -> Vec<CompletionCandidate> {
+    let prefix = current.to_string_lossy();
+    clove_core::known_repos()
+        .into_iter()
+        .filter(|r| r.name.starts_with(prefix.as_ref()))
+        .map(|r| CompletionCandidate::new(r.name))
+        .collect()
+}
+
 /// Removed clones in the trash, newest first.
 pub fn trashed(current: &OsStr) -> Vec<CompletionCandidate> {
     let prefix = current.to_string_lossy();

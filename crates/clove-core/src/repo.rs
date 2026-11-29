@@ -365,10 +365,15 @@ pub fn env_token() -> Result<String> {
     Ok(token)
 }
 
-/// Every repository clove knows about on this machine.
+/// Every repository clove knows about on this machine, in the user's order
+/// (see [`crate::repo_order`]).
 pub fn known_repos() -> Vec<RepoRecord> {
+    known_repos_in(&state_home())
+}
+
+pub(crate) fn known_repos_in(home: &Path) -> Vec<RepoRecord> {
     let mut out = vec![];
-    if let Ok(rd) = std::fs::read_dir(state_home().join("repos")) {
+    if let Ok(rd) = std::fs::read_dir(home.join("repos")) {
         for e in rd.flatten() {
             if let Ok(Some(r)) = read_json::<RepoRecord>(&e.path().join("repo.json")) {
                 out.push(r);
@@ -376,7 +381,7 @@ pub fn known_repos() -> Vec<RepoRecord> {
         }
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
-    out
+    crate::repo_order::arrange(out, &crate::repo_order::saved(home), |r| &r.root)
 }
 
 /// Clone names: letters, digits, `.`, `_`, `-`. Branch slashes become dashes.

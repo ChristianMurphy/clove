@@ -40,6 +40,7 @@ pub mod prune;
 pub(crate) mod refs;
 pub(crate) mod rename;
 pub mod repo;
+pub mod repo_order;
 pub mod service;
 pub mod sessions;
 pub mod settings;

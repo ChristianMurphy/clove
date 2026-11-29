@@ -1486,6 +1486,35 @@ fn switching_repo_mid_load_reloads_at_once() {
 }
 
 #[test]
+fn parens_move_the_repo_and_loads_follow_the_saved_order() {
+    let mut app = app();
+    let names = |app: &App| app.repos.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+    assert!(key(&mut app, KeyCode::Char('(')).is_empty(), "already first");
+    let fx = key(&mut app, KeyCode::Char(')'));
+    assert_eq!(names(&app), ["mono", "app", "web"]);
+    assert_eq!(app.repo().unwrap().name, "app");
+    let want: Vec<PathBuf> = ["/work/mono", "/work/app", "/work/web"]
+        .map(PathBuf::from)
+        .to_vec();
+    assert_eq!(fx, vec![Effect::SaveRepoOrder(want)]);
+
+    // Another surface moved web first: the list follows, still on app.
+    let mut order = repos();
+    order.rotate_right(1);
+    order[1].summary = None;
+    app.on_msg(Msg::Loaded {
+        root: "/work/app".into(),
+        data: Err("x".into()),
+        repos: order,
+        service: false,
+        agents: None,
+    });
+    assert_eq!(names(&app), ["web", "app", "mono"]);
+    assert_eq!(app.repo().unwrap().name, "app");
+    assert!(app.repos[1].summary.is_some(), "kept the summary it had");
+}
+
+#[test]
 fn reload_requested_mid_load_runs_after_it() {
     let mut app = app();
     app.poll.loading = true;

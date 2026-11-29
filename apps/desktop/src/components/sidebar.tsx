@@ -1,6 +1,6 @@
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
 import { Activity, BrushCleaning, History, Loader, Plus, Settings, Settings2, Stethoscope, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,7 +14,16 @@ import { bytes } from "@/lib/format";
 import { useOps } from "@/lib/ops";
 import { MOD } from "@/lib/platform";
 import { APP_LABELS, EDITORS, setPrefs, TERMINALS, usePrefs } from "@/lib/prefs";
-import { useHistory, useInstalledApps, useRepoList, useRepos, useService, useTrash } from "@/lib/queries";
+import {
+  useHistory,
+  useInstalledApps,
+  useRepoList,
+  useRepos,
+  useService,
+  useSetRepoOrder,
+  useTrash,
+} from "@/lib/queries";
+import { dropIndex, moveItem, shiftFor } from "@/lib/repo-order";
 import { totalBytes } from "@/lib/trash";
 import type { RepoRef, RepoSummary } from "@/lib/types";
 import { getUi, setUi } from "@/lib/ui";
@@ -47,6 +56,10 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
   const autoPruned = history?.filter((e) => e.by === "auto-prune" && Date.now() / 1000 - e.at < 86_400).length ?? 0;
   const { data: serviceOn } = useService();
   const prefs = usePrefs();
+  const drag = useRepoDrag(
+    rows.map((r) => r.root),
+    compact,
+  );
 
   return (
     <aside className="flex h-full shrink-0 flex-col" style={{ width: SIDEBAR }}>
@@ -76,51 +89,52 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
             const busy = running.some((o) => o.req.root === r.root) || r.refreshing;
             const active = params.repoId === r.id;
             return (
-              <Item
-                key={r.id}
-                compact={compact}
-                active={active}
-                link={{ to: "/repo/$repoId", params: { repoId: r.id } }}
-                icon={<RepoMark name={r.name} active={active} />}
-                dot={
-                  busy || r.generation === undefined
-                    ? null
-                    : r.generation === null
-                      ? undefined
-                      : r.error
-                        ? "bg-destructive"
-                        : r.stale
-                          ? "bg-amber"
-                          : "bg-sage"
-                }
-                spinning={busy}
-                big
-                label={r.name}
-                tip={
-                  <>
-                    {r.name}
-                    {!!r.clones && <span className="ml-1.5 text-faint">{r.clones} clones</span>}
-                    {i < 9 && <Shortcut keys={`mod+${i + 1}`} className="ml-1.5" />}
-                  </>
-                }
-                right={
-                  <>
-                    {busy ? (
-                      <Loader className="size-3 animate-spin text-bottle [animation-duration:1.4s]" />
-                    ) : r.generation === undefined ? (
-                      <Skeleton className="h-2 w-5 group-hover:hidden" />
-                    ) : (
-                      <RepoState repo={r as RepoSummary} />
-                    )}
-                    {!busy && i < 9 && (
-                      <span className="hidden font-mono text-[11px] text-faint group-hover:inline">
-                        {MOD}
-                        {i + 1}
-                      </span>
-                    )}
-                  </>
-                }
-              />
+              <div key={r.id} {...drag.props(i)}>
+                <Item
+                  compact={compact}
+                  active={active}
+                  link={{ to: "/repo/$repoId", params: { repoId: r.id } }}
+                  icon={<RepoMark name={r.name} active={active} />}
+                  dot={
+                    busy || r.generation === undefined
+                      ? null
+                      : r.generation === null
+                        ? undefined
+                        : r.error
+                          ? "bg-destructive"
+                          : r.stale
+                            ? "bg-amber"
+                            : "bg-sage"
+                  }
+                  spinning={busy}
+                  big
+                  label={r.name}
+                  tip={
+                    <>
+                      {r.name}
+                      {!!r.clones && <span className="ml-1.5 text-faint">{r.clones} clones</span>}
+                      {i < 9 && <Shortcut keys={`mod+${i + 1}`} className="ml-1.5" />}
+                    </>
+                  }
+                  right={
+                    <>
+                      {busy ? (
+                        <Loader className="size-3 animate-spin text-bottle [animation-duration:1.4s]" />
+                      ) : r.generation === undefined ? (
+                        <Skeleton className="h-2 w-5 group-hover:hidden" />
+                      ) : (
+                        <RepoState repo={r as RepoSummary} />
+                      )}
+                      {!busy && i < 9 && (
+                        <span className="hidden font-mono text-[11px] text-faint group-hover:inline">
+                          {MOD}
+                          {i + 1}
+                        </span>
+                      )}
+                    </>
+                  }
+                />
+              </div>
             );
           })}
           <Item
@@ -234,6 +248,73 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
       </div>
     </aside>
   );
+}
+
+/**
+ * Drag a repo row to reorder the repos, or ⌥↑ / ⌥↓ on a focused one. The
+ * order is clove-core's, so the CLI and the TUI list them the same way.
+ */
+function useRepoDrag(roots: string[], compact: boolean) {
+  const setOrder = useSetRepoOrder();
+  const [drag, setDrag] = useState<{ from: number; y: number; dy: number; id: number } | null>(null);
+  // A drag ends with a click on the row it started from; that click must not navigate.
+  const dragged = useRef(false);
+  const pitch = compact ? RAIL_ITEM + 4 : 33;
+  const over = drag ? dropIndex(drag.from, drag.dy, pitch, roots.length) : null;
+  const move = (from: number, to: number) => {
+    if (to !== from && to >= 0 && to < roots.length) setOrder.mutate(moveItem(roots, from, to));
+  };
+
+  const props = (i: number) => ({
+    onPointerDown: (e: PointerEvent) => {
+      dragged.current = false;
+      if (e.button === 0) setDrag({ from: i, y: e.clientY, dy: Number.NaN, id: e.pointerId });
+    },
+    onPointerMove: (e: PointerEvent<HTMLElement>) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const dy = e.clientY - drag.y;
+      if (Number.isNaN(drag.dy)) {
+        if (Math.abs(dy) < 4) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      const max = (roots.length - 1 - drag.from) * pitch;
+      setDrag({ ...drag, dy: Math.max(-drag.from * pitch, Math.min(max, dy)) });
+    },
+    onPointerUp: () => {
+      if (drag && !Number.isNaN(drag.dy) && over !== null) {
+        dragged.current = true;
+        move(drag.from, over);
+      }
+      setDrag(null);
+    },
+    onPointerCancel: () => setDrag(null),
+    onClickCapture: (e: { preventDefault(): void; stopPropagation(): void }) => {
+      if (!dragged.current) return;
+      dragged.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    // Links are natively draggable; that would cancel the pointer events.
+    onDragStart: (e: { preventDefault(): void }) => e.preventDefault(),
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key === "Escape" && drag) setDrag(null);
+      if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      e.preventDefault();
+      move(i, i + (e.key === "ArrowUp" ? -1 : 1));
+    },
+    "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown",
+    "data-dragging": drag && !Number.isNaN(drag.dy) && drag.from === i ? "" : undefined,
+    className:
+      "relative data-[dragging]:z-10 data-[dragging]:cursor-grabbing data-[dragging]:[&>*]:bg-foreground/[0.07] data-[dragging]:[&>*]:shadow-md",
+    style:
+      drag && !Number.isNaN(drag.dy) && over !== null
+        ? {
+            transform: `translateY(${i === drag.from ? drag.dy : shiftFor(i, drag.from, over, pitch)}px)`,
+            transition: i === drag.from ? "none" : "transform 150ms ease-out",
+          }
+        : undefined,
+  });
+  return { props };
 }
 
 /** Text that fades out as the sidebar collapses; its space stays so nothing shifts. */
