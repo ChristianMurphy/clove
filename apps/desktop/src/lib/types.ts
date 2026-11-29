@@ -104,6 +104,8 @@ export type CloneInfo = {
   checkpoints?: number;
   /** `CLOVE_PORT_OFFSET`: missing until the clone first gets its slot. */
   port_offset?: number;
+  /** `CLOVE_ID`: kept across renames and the trash; missing until first made. */
+  id?: string;
 };
 
 /** A process using a clone (`clove_core::CloneProcess`). */

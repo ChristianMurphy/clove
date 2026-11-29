@@ -130,6 +130,9 @@ pub struct CloneInfo {
     /// `CLOVE_PORT_OFFSET`; none until the clone first gets its slot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port_offset: Option<u32>,
+    /// `CLOVE_ID`; none until the clone first gets one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 pub struct Clove {
@@ -343,10 +346,7 @@ pub fn env_token() -> Result<String> {
     {
         return Ok(t.trim().to_string());
     }
-    let mut bytes = [0u8; 16];
-    use std::io::Read;
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let token = crate::util::random_hex(16)?;
     std::fs::create_dir_all(state_home())?;
     {
         use std::os::unix::fs::OpenOptionsExt;

@@ -40,7 +40,8 @@ exit: 0
     "failed_steps": [],
     "forked_from": "feat-a",
     "checkpoints": 0,
-    "port_offset": 30
+    "port_offset": 30,
+    "id": "[REV]"
   }
 ]
 --- stderr

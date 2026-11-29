@@ -348,6 +348,13 @@ function CloneDetails({ status, clone: c, clones }: { status: RepoStatus; clone:
             </Button>
           </Row>
         )}
+        {c.id !== undefined && (
+          <Row label="ID">
+            <span className="font-mono" title="CLOVE_ID: kept across renames and the trash">
+              {c.id}
+            </span>
+          </Row>
+        )}
       </Col>
       <div className="col-span-full">
         <SessionsSection root={status.root} name={c.name} />

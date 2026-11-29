@@ -160,7 +160,7 @@ Cost: nothing extra per call. The fields ride on the PR watcher's one GraphQL re
 - lets `clove new`, `clove cd` and the terminal UI change your directory
 - completes clone and branch names
 - gives your shell each clone's environment while you're in it:
-  - clove writes a `.clove-env` next to the clone's worktree, outside git, with the variables its steps use (pnpm's store, your config's `env`, `CLOVE_CLONE`, `CLOVE_PORT_OFFSET`)
+  - clove writes a `.clove-env` next to the clone's worktree, outside git, with the variables its steps use (pnpm's store, your config's `env`, `CLOVE_CLONE`, `CLOVE_ID`, `CLOVE_PORT_OFFSET`)
   - the shell loads it on `cd` and restores your variables on the way out
   - without it, a plain `pnpm i` in a clone would start an empty store and rebuild `node_modules`
   - only files clove wrote are loaded: each carries a per-user token, so a repo can't ship one

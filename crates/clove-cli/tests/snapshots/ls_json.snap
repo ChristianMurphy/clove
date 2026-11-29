@@ -39,7 +39,8 @@ exit: 0
     "total_ms": [N],
     "failed_steps": [],
     "checkpoints": 0,
-    "port_offset": 10
+    "port_offset": 10,
+    "id": "[REV]"
   },
   {
     "name": "feat-b",
@@ -75,7 +76,8 @@ exit: 0
     "total_ms": [N],
     "failed_steps": [],
     "checkpoints": 0,
-    "port_offset": 20
+    "port_offset": 20,
+    "id": "[REV]"
   }
 ]
 --- stderr

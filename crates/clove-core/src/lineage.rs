@@ -249,6 +249,7 @@ mod tests {
             forked_from: from.map(String::from),
             checkpoints: 0,
             port_offset: None,
+            id: None,
         }
     }
 

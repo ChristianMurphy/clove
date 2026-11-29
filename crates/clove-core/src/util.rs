@@ -136,6 +136,13 @@ pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
     Some((u64::from(st.f_bavail) * frsize, u64::from(st.f_blocks) * frsize))
 }
 
+pub(crate) fn random_hex(bytes: usize) -> Result<String> {
+    use std::io::Read;
+    let mut buf = vec![0u8; bytes];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut buf)?;
+    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 pub fn now_unix() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

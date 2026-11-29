@@ -64,6 +64,7 @@ fn clone(name: &str, branch: Option<&str>, mounted: bool) -> CloneInfo {
         forked_from: None,
         checkpoints: 0,
         port_offset: None,
+        id: None,
     }
 }
 
@@ -1062,6 +1063,7 @@ fn new_refuses_existing_clone_name() {
 fn teardown_shows_in_details_and_can_be_skipped_on_remove() {
     let mut cs = clones();
     cs[0].port_offset = Some(30);
+    cs[0].id = Some("3fa2c91b".into());
     let mut st = status(true, cs.len());
     st.steps = vec![Step {
         name: "services".into(),
@@ -1075,6 +1077,7 @@ fn teardown_shows_in_details_and_can_be_skipped_on_remove() {
     app.apply_data(data("/work/app", st, cs));
     let (s, _) = render(&mut app, 160, 30);
     assert!(s.contains("ports   +30 · CLOVE_PORT_OFFSET"), "{s}");
+    assert!(s.contains("id      3fa2c91b · CLOVE_ID"), "{s}");
 
     key(&mut app, KeyCode::Char('d'));
     let (s, _) = render(&mut app, 120, 30);

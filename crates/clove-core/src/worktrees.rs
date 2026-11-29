@@ -1039,6 +1039,7 @@ mod tests {
                     forked_from: None,
                     checkpoints: 0,
                     port_offset: None,
+                    id: None,
                 })
             })
             .unwrap();
@@ -1082,6 +1083,7 @@ mod tests {
             forked_from: None,
             checkpoints: 0,
             port_offset: None,
+            id: None,
         }
     }
 
