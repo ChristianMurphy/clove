@@ -201,6 +201,7 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
           active={path === "/trash"}
           link={{ to: "/trash" }}
           icon={<Trash2 />}
+          count={trash.length}
           label="Trash"
           tip={trash.length ? `Trash · ${trash.length} · ${bytes(totalBytes(trash))}` : "Trash"}
           right={
@@ -272,6 +273,7 @@ function Item({
   label,
   right,
   dot,
+  count = 0,
   spinning = false,
   big = false,
   tip,
@@ -287,6 +289,8 @@ function Item({
   right?: ReactNode;
   /** A status dot on the icon, shown only when collapsed. */
   dot?: string | null;
+  /** A number on the icon's corner, open or collapsed. */
+  count?: number;
   spinning?: boolean;
   /** Repo tiles grow more than line icons. */
   big?: boolean;
@@ -327,6 +331,11 @@ function Item({
                 compact ? "opacity-100" : "opacity-0",
               )}
             />
+          )}
+          {count > 0 && (
+            <span className="absolute -top-1.5 -right-2 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-muted-foreground px-[3px] font-mono text-[9px] leading-none font-medium text-sidebar ring-[1.5px] ring-sidebar">
+              {count > 99 ? "99+" : count}
+            </span>
           )}
           {dot && (
             <span
