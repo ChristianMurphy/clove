@@ -444,6 +444,8 @@ impl Clove {
             reason: opts.reason.clone(),
             branch_deleted,
             trash: None,
+            pr: None,
+            made_by: vec![],
         });
         Ok(())
     }

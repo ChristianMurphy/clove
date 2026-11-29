@@ -214,13 +214,14 @@ pub struct DiffFile<'a> {
 }
 
 /// Each output against the same value built with `json!`, on fixture data.
-/// `prs`: one open PR of a clone.
+/// `prs`: the PR of a clone, open, merged or closed.
 #[derive(Serialize)]
 pub struct PrRow {
     pub repo: String,
     pub clone: String,
     pub branch: Option<String>,
     pub number: u32,
+    pub state: clove_core::PrState,
     pub title: String,
     pub url: String,
     pub attention: Option<clove_core::Attention>,

@@ -55,7 +55,7 @@ pub(crate) mod venv;
 pub mod watch;
 pub(crate) mod worktrees;
 
-pub use attention::{Attention, Reason};
+pub use attention::{AgentSession, Attention, Reason};
 pub use candidates::RepoCandidate;
 pub use checkpoint::{CheckpointInfo, CheckpointMeta, ForkOptions, RewindOptions, Rewound};
 pub use clone_state::StatusPart;

@@ -117,9 +117,10 @@ pub enum Cmd {
     /// terminal, an editor, an agent in between), ports, age. --stop ends
     /// them; never clove itself or the shell running it.
     Ps(PsArgs),
-    /// Open PRs of clones and what needs attention on them: failing checks,
-    /// review asking for changes or open threads, merge conflicts. Read from
-    /// the PR watcher's cache; with the agent session linked to each clone.
+    /// PRs of clones (open, merged or closed) and what needs attention on the
+    /// open ones: failing checks, review asking for changes or open threads,
+    /// merge conflicts. Read from the PR watcher's cache; with the agent
+    /// session linked to each clone.
     Prs(PrsArgs),
     /// Coding-agent sessions (Claude Code and its subagents, Codex, pi,
     /// Antigravity) linked to clones: the ones that made a clone, ran in it,
@@ -213,9 +214,10 @@ pub enum HookAction {
     OpencodeWorktreeAbort,
     /// OpenCode worktree list: JSON on stdin; prints clove's worktree inventory as JSON.
     OpencodeWorktreeList,
-    /// Claude Code UserPromptSubmit/PostToolUse hook: when the clone's PR
-    /// needs attention and the agent wasn't told yet, prints context for it.
-    /// Reads the PR cache only.
+    /// Claude Code UserPromptSubmit/PostToolUse hook: when the PR of the
+    /// clone the agent is in, or of a clone its session made, needs
+    /// attention or was merged or closed, and the agent wasn't told yet,
+    /// prints context for it. Reads clove's PR cache and removal log only.
     Attention {
         /// Who is told: claude (hook JSON on stdin and out) or pi (plain text).
         #[arg(long, default_value = "claude")]
@@ -223,6 +225,10 @@ pub enum HookAction {
         /// Folder the agent works in (default: the hook input's cwd, else this one).
         #[arg(long)]
         dir: Option<PathBuf>,
+        /// The agent's session id (default: the hook input's session_id), so
+        /// it also hears about the clones it made.
+        #[arg(long)]
+        session: Option<String>,
     },
 }
 
@@ -358,6 +364,9 @@ pub struct NewArgs {
     /// Run this command in the clone afterwards, e.g. `-x claude`.
     #[arg(short = 'x', long = "exec", value_name = "CMD", num_args = 1.., allow_hyphen_values = true)]
     pub exec: Option<Vec<String>>,
+    /// The agent session making it, `<agent>:<id>` (default: from the agent's environment).
+    #[arg(long, hide = true, value_name = "AGENT:ID")]
+    pub made_by: Option<String>,
 }
 
 #[derive(Args)]
@@ -624,6 +633,9 @@ pub struct ForkArgs {
     /// Detached HEAD at the source's commit instead of a branch.
     #[arg(long, conflicts_with = "branch")]
     pub detach: bool,
+    /// The agent session making them, `<agent>:<id>` (default: from the agent's environment).
+    #[arg(long, hide = true, value_name = "AGENT:ID")]
+    pub made_by: Option<String>,
 }
 
 #[derive(Args)]

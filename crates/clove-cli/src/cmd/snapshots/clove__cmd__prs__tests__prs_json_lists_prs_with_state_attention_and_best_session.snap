@@ -8,6 +8,7 @@ expression: "serde_json::to_string_pretty(&rows).unwrap()"
     "clone": "a",
     "branch": "feat/a",
     "number": 1,
+    "state": "open",
     "title": "pr 1",
     "url": "https://github.com/o/r/pull/1",
     "attention": {
@@ -32,8 +33,21 @@ expression: "serde_json::to_string_pretty(&rows).unwrap()"
     "clone": "b",
     "branch": "feat/b",
     "number": 2,
+    "state": "open",
     "title": "pr 2",
     "url": "https://github.com/o/r/pull/2",
+    "attention": null,
+    "new": false,
+    "session": null
+  },
+  {
+    "repo": "app",
+    "clone": "c",
+    "branch": "feat/c",
+    "number": 3,
+    "state": "merged",
+    "title": "pr 3",
+    "url": "https://github.com/o/r/pull/3",
     "attention": null,
     "new": false,
     "session": null

@@ -77,6 +77,9 @@ pub const PR_UI_SECS: u64 = 300;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PrWatch {
     pub ticked_at: u64,
+    /// `prune.auto` at that tick: merged clones go on their own.
+    #[serde(default)]
+    pub auto_prune: bool,
 }
 
 impl PrWatch {
@@ -257,6 +260,7 @@ impl Clove {
             &self.pr_watch_path(),
             &PrWatch {
                 ticked_at: now_unix(),
+                auto_prune: self.config.prune.auto,
             },
         );
         self.expire_trash();

@@ -102,9 +102,10 @@ in, ports). Don't stop processes you didn't start (`--stop`) unless asked.
 
 ## Pull requests that need attention
 
-    clove prs --json               # open PRs of this repo's clones (--all: every repo)
+    clove prs --json               # PRs of this repo's clones (--all: every repo)
 
-Each entry has the clone, the PR number and url, `attention` (failing
+Each entry has the clone, the PR number, url and `state` (open, merged,
+closed), `attention` (failing
 checks by job name, review asking for changes, unresolved review threads,
 merge conflicts; null when all is well) and the agent session linked to the
 clone. When you work on a clone's PR, run it before you say the PR is ready
@@ -114,7 +115,10 @@ service fetches every minute, so a push shows within a minute or two.
 Claude Code and Pi are told on their own: on the next prompt or tool call
 after something changes, a line like "clove: PR #42 for this clone needs
 attention: CI failing in rust-linux" lands in the context. Fix what it
-names, or tell the user why not.
+names, or tell the user why not. Clones your session made with `clove new`
+count too, wherever you work from. When such a PR is merged or closed you
+are told once ("clove: PR #42 for clone feat-x was merged"), even after
+clove removed the clone: stop asking anyone to merge it.
 
 ## Merged PRs and missing clones
 

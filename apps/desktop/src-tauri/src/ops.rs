@@ -221,6 +221,7 @@ pub fn run(op: &OpRequest, r: &dyn clove_core::Reporter) -> anyhow::Result<serde
                 detach: *detach,
                 no_setup: *no_setup,
                 fetch: None,
+                ..Default::default()
             };
             let c = Clove::open(root)?;
             let info = c.new_clone(&opts, r)?;

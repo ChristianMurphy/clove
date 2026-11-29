@@ -28,7 +28,7 @@ clove ps feat-login --stop       # stop them, asking first (--pid N: just one, -
 clove sessions                   # agent sessions linked to this clone: made it, ran in it, on its branch (--all: every clone)
 clove sessions show 7d1c2a40     # print one's conversation (--last N items, --full results)
 clove sessions resume 7d1c2a40   # rejoin it: its agent's resume command, in the folder it ran in (--dry-run prints it)
-clove prs                        # open PRs of this repo's clones: failing checks, review, conflicts, linked session (--all: every repo)
+clove prs                        # PRs of this repo's clones: failing checks, review, conflicts, merged, linked session (--all: every repo)
 
 # clean up
 clove rm feat-login              # unmount, move it to the trash, and delete the branch unless it has unpushed work (--keep-branch keeps it)
@@ -107,27 +107,42 @@ Everything stays on the machine and clove only reads the agents' folders. Its in
 
 ## PRs that need attention
 
-`clove prs` lists the open PRs of a repo's clones and flags those that need someone: checks failing (by job name), a review asking for changes, unresolved review threads, merge conflicts. Each row names the agent session most tied to the clone (the strongest link, made over worked in over the rest, then the latest), with ● when it runs now. A ● before the reason means you haven't seen it in `clove prs` yet; `--json` reports `new` but never marks it seen.
+`clove prs` lists the PRs of a repo's clones (open, merged or closed; `state` in `--json`) and flags the open ones that need someone: checks failing (by job name), a review asking for changes, unresolved review threads, merge conflicts. Each row names the agent session most tied to the clone (the strongest link, made over worked in over the rest, then the latest), with ● when it runs now. A ● before the reason means you haven't seen it in `clove prs` yet; `--json` reports `new` but never marks it seen.
 
 ```
 CLONE       PR     NEEDS                                              AGENT
 feat-login  #42    ● CI failing in rust-linux; review requests changes  ✻ claude 7d1c2a40 ●
 fix-race    #43    -                                                  -
+feat-cache  #40    merged                                             ✻ claude 2be0917c
 ```
 
 The TUI shows `#42!` in red at the front of the clone's CHANGES cell (hover for the reasons) and a `pr` line in its details. The app shows the same rose `#42!` in the clone list and on the map's label, a rose PR badge at the clone's shoulder on the map (hover for the reasons), and the reasons next to the PR in its details.
 
 Coding agents hear about it too, once per change:
 
-- **Claude Code:** `clove agents install` adds `UserPromptSubmit` and `PostToolUse` hooks running `clove hook attention`. When the session's folder is in a clone whose PR needs attention, and that is new since this agent was last told for the clone, it prints the hook JSON `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "clove: PR #42 for this clone needs attention: CI failing in rust-linux; review requests changes. ..."}}` ([Claude Code hooks](https://code.claude.com/docs/en/hooks), "Add context for Claude"). Otherwise it prints nothing.
-- **Pi:** the extension does the same from `before_agent_start`, as a message in the session.
+- **Claude Code:** `clove agents install` adds `UserPromptSubmit` and `PostToolUse` hooks running `clove hook attention`. When the session's folder is in a clone whose PR needs attention, or the session made the clone, and that is new since this agent was last told for the clone, it prints the hook JSON `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "clove: PR #42 for this clone needs attention: CI failing in rust-linux; review requests changes. ..."}}` ([Claude Code hooks](https://code.claude.com/docs/en/hooks), "Add context for Claude"). Otherwise it prints nothing.
+- **Pi:** the extension does the same from `before_agent_start`, as a message in the session, passing its session id with `--session`.
 - **Codex and OpenCode:** their instructions tell them to run `clove prs --json` when working on a PR.
 
 A running session gets it on its next tool call or prompt. An idle open session gets it when you next write to it. Nothing wakes or resumes a session.
 
-"New" is kept per viewer and clone in `attention-seen.json` in the repo's state folder: what you saw in `clove prs`, and what each agent was told. A reason that appears is new; a failing check is new again after a push that fails again; a reason that goes away and comes back is new.
+**Merged and closed.** Once per session, an agent also hears that the PR was merged or closed, so it stops asking you to merge it:
 
-Cost: nothing extra per call. The fields ride on the PR watcher's one GraphQL request per repo (checks of the PR's last commit, review decision, review threads, mergeability). GitHub prices that request at 5 points for 30 clones instead of 1, once a minute while the service watches PRs (of 5,000 an hour). The hook and the UIs only read the cache; the hook ignores a check older than an hour.
+| When | It says |
+|---|---|
+| merged, `prune.auto` on | `` clove: PR #42 for this clone was merged. Nothing left to do on it; clove removes the clone on its own once git has been quiet in it for an hour (`clove log` lists removed clones). `` |
+| merged, `prune.auto` off | `` ... was merged. Nothing left to do on it; `clove rm feat-x` removes the clone. `` |
+| merged, work after it | `` ... was merged, but clove keeps the clone (2 commits after it); `clove rm feat-x` removes it once that is no longer needed. `` |
+| closed | `` ... was closed without merging. `clove rm feat-x` removes the clone if the work is dropped. `` |
+| removed since | `` clove: PR #42 for clone feat-x was merged, and the clone is gone (auto-pruned; `clove log` lists it). Nothing left to do on it. `` |
+
+"Auto-prune on" means the service's PR watcher ran in the last three minutes with `prune.auto` set. After clove removes a clone, its entry in `clove log` keeps the PR and the sessions that made it, so a session still hears it on its next call, for three days.
+
+**Which sessions.** The hook matches the session's folder to a clone, and also the session itself to the clones it made. `clove new` and `clove fork` record the session from the environment each agent gives its commands (`CLAUDE_CODE_SESSION_ID` for Claude Code, subagents included, `PI_SESSION_ID` for Pi; the Pi extension's `clove_new` tool passes it itself), and Claude Code's `WorktreeCreate` hook records the hook's `session_id`. The hook then compares that with the `session_id` in its input, or `--session`. So an agent that makes clones with `clove new`, works on them by path and waits for review still hears about each one. Clones made before this, or from the TUI or the app, match by folder only.
+
+"New" is kept per viewer and clone in `attention-seen.json` in the repo's state folder: what you saw in `clove prs`, and what each agent was told (merged and closed notices per session, for 30 days). A reason that appears is new; a failing check is new again after a push that fails again; a reason that goes away and comes back is new.
+
+Cost: nothing extra per call. The fields ride on the PR watcher's one GraphQL request per repo (checks of the PR's last commit, review decision, review threads, mergeability; merged and closed come from the PR's state, which it always asked for). GitHub prices that request at 5 points for 30 clones instead of 1, once a minute while the service watches PRs (of 5,000 an hour). The hook and the UIs only read the cache; the hook ignores a check older than an hour for attention, not for merged or closed. Per call the hook reads each clone's `meta.json`, and only with a session id or outside any clone, the removal log's lines that name a PR.
 
 ## Updating a clone
 
