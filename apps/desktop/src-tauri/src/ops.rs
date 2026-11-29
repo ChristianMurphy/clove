@@ -248,7 +248,17 @@ pub fn run(op: &OpRequest, r: &dyn clove_core::Reporter) -> anyhow::Result<serde
             };
             let c = Clove::open(root)?;
             match c.remove_or_defer(name, &opts, r)? {
-                clove_core::Removal::Removed => serde_json::Value::Null,
+                clove_core::Removal::Removed => {
+                    // Undo restores this entry; none when the trash is off.
+                    match c
+                        .last_removal(name)
+                        .and_then(|e| e.trash)
+                        .filter(|id| c.in_trash(id))
+                    {
+                        Some(id) => serde_json::json!({ "trash": id }),
+                        None => serde_json::Value::Null,
+                    }
+                }
                 clove_core::Removal::WhenFree(users) => {
                     // The app stays up, so it waits itself; a later clove
                     // command picks the removal up if the app quits first.

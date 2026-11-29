@@ -31,11 +31,15 @@ clove sessions resume 7d1c2a40   # rejoin it: its agent's resume command, in the
 clove prs                        # open PRs of this repo's clones: failing checks, review, conflicts, linked session (--all: every repo)
 
 # clean up
-clove rm feat-login              # unmount, delete, and delete the branch unless it has unpushed work (--keep-branch keeps it)
+clove rm feat-login              # unmount, move it to the trash, and delete the branch unless it has unpushed work (--keep-branch keeps it)
+                                 # --purge deletes for good instead of moving it to the trash
                                  # with forks: --with-forks removes them too (deepest first), --keep-forks leaves them; a terminal asks
                                  # runs the steps' teardown first: --strict-teardown keeps the clone if one fails, --no-teardown skips them
 clove prune                      # remove clones whose PR is merged, and their branches
-clove log                        # what clove removed, when, why, and how to get the branch back
+clove restore feat-login         # bring it back from the trash, files as they were (--as <name> when the name is taken)
+clove trash                      # removed clones that can come back: age, disk held, how they went
+clove trash empty                # delete them for good (--older-than 2d, or name entries)
+clove log                        # what clove removed, when, why, and how to get it (or the branch) back
 clove stats                      # how fast clones come: median, p90, where the time goes, reruns
 
 # checkpoints and forks (see docs/design/checkpoints.md)

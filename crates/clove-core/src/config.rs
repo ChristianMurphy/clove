@@ -44,6 +44,9 @@ pub struct FileConfig {
     /// Whether the service removes merged clones on its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prune: Option<PruneFile>,
+    /// How long removed clones stay in the trash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trash: Option<TrashFile>,
     /// How `clove update` brings a clone up to the base.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update: Option<UpdateFile>,
@@ -74,6 +77,13 @@ pub struct RefreshFile {
 pub struct PruneFile {
     /// The service removes clones whose PR merged, once they are clean and idle.
     pub auto: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TrashFile {
+    /// Removed clones stay restorable this long, e.g. "7d"; "0" deletes at once.
+    pub keep: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -276,6 +286,14 @@ pub const FIELDS: &[Field] = &[
         "the service removes clones whose PR merged, once clean and idle for an hour; clove log lists them",
     ),
     field(
+        "trash.keep",
+        "keep in trash",
+        "cleanup",
+        Kind::Duration,
+        Is("7d"),
+        "removed clones stay in the trash this long, restorable with clove restore; 0 deletes them at once",
+    ),
+    field(
         "update.strategy",
         "update by",
         "clones",
@@ -371,6 +389,13 @@ pub struct RefreshPolicy {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct PrunePolicy {
     pub auto: bool,
+}
+
+/// Resolved trash policy.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct TrashPolicy {
+    /// 0: removals delete at once.
+    pub keep_secs: u64,
 }
 
 /// Resolved `clove update` policy.
@@ -481,6 +506,7 @@ pub struct Config {
     pub copy: Option<Vec<String>>,
     pub refresh: RefreshPolicy,
     pub prune: PrunePolicy,
+    pub trash: TrashPolicy,
     pub update: UpdatePolicy,
     pub sources: Vec<PathBuf>,
 }
@@ -527,6 +553,9 @@ pub const TEMPLATE: &str = "\
 
 # [prune]
 # auto = true   # the service removes merged, clean, idle clones; `clove log` lists them
+
+# [trash]
+# keep = \"7d\"   # removed clones stay restorable (`clove restore`) this long; \"0\" deletes at once
 
 # [[add_step]]
 # name = \"build-deps\"
@@ -636,6 +665,12 @@ impl Config {
             },
             prune: PrunePolicy {
                 auto: pick(&layers, |l| l.prune.as_ref().and_then(|p| p.auto)).unwrap_or(false),
+            },
+            trash: TrashPolicy {
+                keep_secs: match pick(&layers, |l| l.trash.as_ref().and_then(|t| t.keep.clone())) {
+                    Some(d) => parse_duration(&d)?,
+                    None => 7 * 86_400,
+                },
             },
             update: UpdatePolicy {
                 strategy: pick(&layers, |l| l.update.as_ref().and_then(|u| u.strategy)).unwrap_or_default(),
@@ -798,6 +833,9 @@ mod schema_tests {
             }),
             nested_installs: Some(4),
             prune: Some(PruneFile { auto: Some(true) }),
+            trash: Some(TrashFile {
+                keep: Some("7d".into()),
+            }),
             update: Some(UpdateFile {
                 strategy: Some(crate::update::Strategy::Merge),
                 resolver: Some("claude".into()),

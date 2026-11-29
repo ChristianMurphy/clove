@@ -510,10 +510,48 @@ impl App {
             kind,
             text,
             born_ms: self.now_ms,
+            undo: None,
         });
         if self.toasts.len() > 4 {
             self.toasts.remove(0);
         }
+    }
+
+    /// A toast whose `z` brings removed clones back from the trash.
+    pub fn toast_undo(&mut self, text: String, undo: Undo) {
+        self.toast(ToastKind::Ok, text.clone());
+        if let Some(t) = self.toasts.iter_mut().rev().find(|t| t.text == text) {
+            t.undo = Some(undo);
+        }
+    }
+
+    pub fn undo_offer(&self) -> Option<&Undo> {
+        self.toasts.iter().rev().find_map(|t| t.undo.as_ref())
+    }
+
+    /// `z`: restores what the newest undo toast removed.
+    pub(crate) fn undo(&mut self) -> Vec<Effect> {
+        let Some(i) = self.toasts.iter().rposition(|t| t.undo.is_some()) else {
+            return vec![];
+        };
+        let Some(u) = self.toasts.remove(i).undo else {
+            return vec![];
+        };
+        let mut fx = vec![];
+        for query in u.names {
+            fx.extend(self.spawn_at(
+                Some(u.root.clone()),
+                u.repo.clone(),
+                Task::Restore { query },
+                After::Nothing,
+            ));
+        }
+        fx
+    }
+
+    /// Whether removals in the current repo go to the trash.
+    pub fn trash_on(&self) -> bool {
+        self.current().is_some_and(|d| d.config.trash.keep_secs > 0)
     }
 
     /// Advances animations and expires toasts. Returns true while anything moves.
@@ -603,6 +641,7 @@ impl App {
             (Some(Modal::Settings(v)), Some(x)) => v.scroll = x,
             (Some(Modal::Doctor(v)), Some(x)) => v.scroll = x,
             (Some(Modal::Removals(v) | Modal::Stats(v)), Some(x)) => v.scroll = x,
+            (Some(Modal::Trash(v)), Some(x)) => v.scroll = x,
             _ => {}
         }
         self.drawn = drawn;
@@ -846,6 +885,7 @@ impl App {
             Modal::Gc(g) => self.gc_key(g, k),
             Modal::Doctor(d) => self.doctor_key(d, k),
             Modal::Removals(v) => self.removals_key(v, k),
+            Modal::Trash(v) => self.trash_key(v, k),
             Modal::Stats(v) => self.stats_key(v, k),
             Modal::ResolveOffer(o) => self.resolve_offer_key(o, k),
             Modal::Settings(v) => self.settings_key(v, k),

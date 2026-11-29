@@ -10,6 +10,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { bytes, tildify } from "@/lib/format";
 import { keys, useHistory, useRepos } from "@/lib/queries";
+import { restoreFromTrash } from "@/lib/restore";
+import { justTrashed } from "@/lib/trash";
 import type { Cleanup, MergeCheck, RepoSummary, WorktreeCheck } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { RemovalList } from "@/routes/history";
@@ -114,8 +116,13 @@ function RecentlyRemoved() {
 function RepoCleanup({ repo, data }: { repo: RepoSummary; data: Cleanup }) {
   const qc = useQueryClient();
   const apply = useMutation({
-    mutationFn: () => api.cleanup(repo.root, true),
-    onSuccess: (done) => {
+    mutationFn: async () => {
+      const since = Math.floor(Date.now() / 1000) - 5;
+      const done = await api.cleanup(repo.root, true);
+      const trashed = done.removed.length ? justTrashed(await api.trash(), repo.root, done.removed, since) : [];
+      return { ...done, trashed };
+    },
+    onSuccess: ({ trashed, ...done }) => {
       qc.setQueryData(keys.cleanup(repo.root), done);
       const parts = [];
       if (done.removed.length)
@@ -129,7 +136,18 @@ function RepoCleanup({ repo, data }: { repo: RepoSummary; data: Cleanup }) {
       if (done.leftovers.length)
         parts.push(`${done.leftovers.length} leftover${done.leftovers.length === 1 ? "" : "s"}`);
       toast.success(`Cleaned up ${repo.name}`, {
-        description: parts.length ? `Removed ${parts.join(" and ")}` : "Nothing left to remove",
+        description:
+          (parts.length ? `Removed ${parts.join(" and ")}` : "Nothing left to remove") +
+          (trashed.length ? `. The clones are in the trash until it expires.` : ""),
+        duration: trashed.length ? 15_000 : undefined,
+        action: trashed.length
+          ? {
+              label: "Undo",
+              onClick: () => {
+                for (const t of trashed) void restoreFromTrash(qc, t.root, t.id, t.name);
+              },
+            }
+          : undefined,
       });
       for (const k of done.kept) toast.warning("Kept a merged one", { description: k });
     },

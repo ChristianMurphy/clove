@@ -31,6 +31,7 @@ export const keys = {
   service: ["service"] as const,
   agents: ["agents"] as const,
   history: ["history"] as const,
+  trash: ["trash"] as const,
   stats: ["stats"] as const,
   shell: ["shell"] as const,
   apps: ["apps"] as const,
@@ -378,6 +379,10 @@ export function useAgentsToggle() {
 }
 
 /** What clove removed in every repo, newest first. */
+export function useTrash() {
+  return useQuery({ queryKey: keys.trash, queryFn: () => api.trash(), refetchInterval: POLL_MS });
+}
+
 export function useHistory() {
   return useQuery({ queryKey: keys.history, queryFn: () => api.history(50), refetchInterval: POLL_MS });
 }

@@ -259,6 +259,7 @@ impl Clove {
                 ticked_at: now_unix(),
             },
         );
+        self.expire_trash();
         if self.config.prune.auto {
             return self.auto_prune(r);
         }
@@ -485,6 +486,7 @@ pub fn prune_options(by: By, reason: &str) -> crate::ops::RemoveOptions {
         by,
         reason: Some(reason.to_string()),
         teardown: Default::default(),
+        purge: false,
     }
 }
 

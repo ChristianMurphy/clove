@@ -9,6 +9,7 @@ import { api } from "./api";
 import { listen } from "./bridge";
 import { ms } from "./format";
 import { getPrefs } from "./prefs";
+import { restoreFromTrash } from "./restore";
 import type { CloneInfo, ErrorKind, OpEvent, OpFinished, OpRequest, OpStarted, Rewound, UpdateResult } from "./types";
 
 export type StepState = {
@@ -213,6 +214,7 @@ export function wireOps(qc: QueryClient, hooks: Hooks) {
     if (!hooks.toasts) return;
     const took = ms(e.at - op.startedAt);
     const later = (op.result as { when_free?: string[] } | null)?.when_free;
+    const trashed = op.req.kind === "remove" ? trashId(op.result) : null;
     const upd = op.req.kind === "update" ? (op.result as UpdateResult | null) : null;
     if (op.status === "ok" && upd?.result === "conflict" && op.req.kind === "update") {
       const { root, name } = op.req;
@@ -250,6 +252,15 @@ export function wireOps(qc: QueryClient, hooks: Hooks) {
         id: `${op.id}:note`,
         description: `By ${later.join(", ")}. clove removes it as soon as ${later.length === 1 ? "it exits" : "they exit"}.`,
       });
+    } else if (op.status === "ok" && trashed && op.req.kind === "remove") {
+      // Even with op cards: the toast carries the Undo.
+      const { root, name } = op.req;
+      toast.success(`Moved ${name} to the trash`, {
+        id: `${op.id}:note`,
+        duration: 15_000,
+        description: "Its files stay restorable, uncommitted ones too, until the trash expires.",
+        action: { label: "Undo", onClick: () => void restoreFromTrash(qc, root, trashed, name) },
+      });
     } else if (hooks.opCards) {
       // The op's own card turns into the done (or failed) message.
       return;
@@ -265,6 +276,12 @@ export function wireOps(qc: QueryClient, hooks: Hooks) {
       toast.error(`${op.title} failed`, { id: op.id, description: op.error, duration: 10_000 });
     }
   });
+}
+
+/** The trash entry a removal made, when it went to the trash. */
+export function trashId(result: unknown): string | null {
+  const id = (result as { trash?: unknown } | null)?.trash;
+  return typeof id === "string" ? id : null;
 }
 
 /** Who a busy refusal names; core says the same when lsof named nobody. */
@@ -296,6 +313,7 @@ export function doneTitle(op: Op): string {
       return `Clone ${c?.name ?? op.subject} is ready`;
     }
     case "remove":
+      return trashId(op.result) ? `Moved ${op.subject} to the trash` : `Removed ${op.subject}`;
     case "remove_worktree":
       return `Removed ${op.subject}`;
     case "adopt": {

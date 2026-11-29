@@ -21,6 +21,7 @@ mod sessions;
 mod shell_init;
 mod stats;
 mod status;
+mod trash;
 mod update;
 
 use crate::args::Cmd;
@@ -44,6 +45,8 @@ pub fn run(ctx: &Ctx, cmd: Option<&Cmd>) -> Result<()> {
         Cmd::Adopt(a) => new::adopt(ctx, a),
         Cmd::Remove(a) => remove::remove(ctx, a),
         Cmd::Rename(a) => rename::rename(ctx, a),
+        Cmd::Restore(a) => trash::restore(ctx, a),
+        Cmd::Trash(a) => trash::trash(ctx, a),
         Cmd::Cd(a) => goto::cd(ctx, a),
         Cmd::Path(a) => goto::path(ctx, a),
         Cmd::Env(a) => goto::env(ctx, a),

@@ -8,7 +8,7 @@ use crate::keys::Hint;
 use crate::layout::{Cells, Cols, columns, empty_state, key_hit, kv, line_width, panel, put, row, scrollbar};
 use crate::modals::{
     adopt, doctor, fork, gc, help, job, log, new, procs, remove, rename, resolve, rewind, sessions, settings,
-    stats,
+    stats, trash,
 };
 use crate::model::*;
 use crate::theme::*;
@@ -2082,7 +2082,8 @@ pub(crate) fn hints(app: &App) -> Vec<Hint> {
         Some(Modal::Gc(g)) => gc::hints(g),
         Some(Modal::Diff(_)) => crate::diffview::hints(app.diff_prefs),
         Some(Modal::Doctor(_)) => doctor::hints(),
-        Some(Modal::Removals(_)) => log::hints(),
+        Some(Modal::Removals(_)) => log::hints(app),
+        Some(Modal::Trash(v)) => trash::hints(app, v),
         Some(Modal::Stats(_)) => stats::hints(),
         Some(Modal::Settings(sv)) => settings::hints(app, sv),
         Some(Modal::Help) => help::hints(),
@@ -2227,7 +2228,11 @@ fn draw_toasts(f: &mut Frame, app: &App, out: &mut Drawn, body: Rect) {
             ToastKind::Warn => ("!", AMBER),
             ToastKind::Err => ("✗", RED),
         };
-        let all = fmt::wrap(&t.text, maxw.saturating_sub(6));
+        let text = match &t.undo {
+            Some(_) => format!("{} · z undo", t.text),
+            None => t.text.clone(),
+        };
+        let all = fmt::wrap(&text, maxw.saturating_sub(6));
         let cut_off = all.len() > 3 || all.iter().any(|l| l.ends_with('…'));
         let lines: Vec<String> = all.into_iter().take(3).collect();
         let tw = lines.iter().map(|l| width(l)).max().unwrap_or(0) + 6;
@@ -2294,6 +2299,7 @@ fn draw_modal(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, s: &Screen)
         Modal::Gc(g) => gc::draw(f, app, out, area, g),
         Modal::Doctor(d) => doctor::draw(f, app, out, area, d),
         Modal::Removals(v) => log::draw(f, app, out, area, v),
+        Modal::Trash(v) => trash::draw(f, app, out, area, v),
         Modal::Stats(v) => stats::draw(f, app, out, area, v),
         Modal::Settings(v) => settings::draw(f, app, out, area, v),
         Modal::Diff(v) => crate::diffview::draw(f, app, out, area, v, s.diff.as_ref()),

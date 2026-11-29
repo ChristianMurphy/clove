@@ -47,6 +47,12 @@ export const api = {
   agentsStatus: () => invoke("agents_status"),
   agentsSet: (install: boolean) => invoke("agents_set", { install }),
   history: (limit: number) => invoke("history", { limit }),
+  trash: () => invoke("trash"),
+  /** `query` is a trash entry id or a clone name; `asName` restores under another name. */
+  restoreTrash: (root: string, query: string, asName: string | null = null) =>
+    invoke("trash_restore", { root, query, asName }),
+  purgeTrash: (root: string, id: string) => invoke("trash_purge", { root, id }),
+  emptyTrash: (root: string, olderThan: number | null = null) => invoke("trash_empty", { root, olderThan }),
   stats: (limit: number) => invoke("stats", { limit }),
   prs: (root: string) => invoke("prs", { root }),
   checkPrs: (root: string, force = false) => invoke("check_prs", { root, force }),

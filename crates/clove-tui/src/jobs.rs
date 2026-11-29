@@ -14,6 +14,8 @@ use std::path::PathBuf;
 pub struct Finish {
     pub toasts: Vec<(ToastKind, String)>,
     pub effects: Vec<Effect>,
+    /// A toast offering to undo a removal: what it says and what it restores.
+    pub undo: Option<(String, Undo)>,
 }
 
 impl Finish {
@@ -178,6 +180,9 @@ impl App {
                 self.toast(k, t);
             }
         }
+        if let Some((text, undo)) = fin.undo {
+            self.toast_undo(text, undo);
+        }
         if self.repo().is_some_and(|r| r.root == repo) && !task.global() {
             fin.effects.push(Effect::Load);
         }
@@ -235,6 +240,8 @@ impl App {
                 skipped_foreign,
             } => self.agents_done(state, install, opencode_skipped, skipped_foreign, fin),
             Outcome::Upgraded(u) => self.upgraded(u, fin),
+            Outcome::Restored(d) => crate::modals::trash::restored(*d, fin),
+            Outcome::Purged(items) => crate::modals::trash::purged(items, fin),
         }
     }
 
@@ -359,6 +366,8 @@ fn job_title(t: &Task) -> String {
         Task::Mount { name } => format!("mount {name}"),
         Task::Unmount { name } => format!("unmount {name}"),
         Task::Gc { .. } => "gc".into(),
+        Task::Restore { query } => format!("restore {query}"),
+        Task::PurgeTrash { .. } => "trash".into(),
         Task::Doctor => "doctor".into(),
         Task::Service { .. } => "service".into(),
         Task::Agents { .. } => "agents".into(),

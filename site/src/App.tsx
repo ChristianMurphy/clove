@@ -200,9 +200,9 @@ function Features() {
       </Feature>
       <Feature
         flip
-        kicker="clove prune · clove log"
+        kicker="clove prune · clove restore"
         title={<>Merged pull requests, {em("cleaned up.")}</>}
-        copy="Clones whose pull request merged, squash merges included, are removed by hand or automatically. A history keeps every removal, so any branch can come back."
+        copy="Clones whose pull request merged, squash merges included, are removed by hand or automatically. Removed clones wait in a trash for a week, so clove restore brings one back with its uncommitted files, and a history keeps every removal."
       >
         <Window
           title="clove · history"

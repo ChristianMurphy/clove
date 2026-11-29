@@ -17,3 +17,4 @@ pub mod rewind;
 pub mod sessions;
 pub mod settings;
 pub mod stats;
+pub mod trash;

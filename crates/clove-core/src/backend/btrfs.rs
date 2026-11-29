@@ -4,6 +4,7 @@
 //!   .clove-gens/gen-N       read-only snapshot of .clove-golden per generation
 //!   <clone>/<repo>          a clone: writable snapshot of a generation
 //!   .clove-checkpoints/<clone>/<id>   read-only snapshot of a clone (checkpoint)
+//!   .clove-trash/<id>       a removed clone's subvolume, until restored or purged
 //!
 //! Mounting, in order: an /etc/fstab line (`user` mount at clone_root, no
 //! sudo, works over SSH), udisks (desktop sessions; it picks /run/media/...,
@@ -27,6 +28,8 @@ const GOLDEN: &str = ".clove-golden";
 const GENS: &str = ".clove-gens";
 /// `.clove-checkpoints/<clone>/<id>`: read-only snapshots of a clone.
 const CHECKPOINTS: &str = ".clove-checkpoints";
+/// `.clove-trash/<id>`: removed clones' subvolumes, renamed, kept for restore.
+const TRASH: &str = ".clove-trash";
 const FSTAB_OPTS: &str = "loop,user,noauto,exec,user_subvol_rm_allowed";
 
 pub(super) fn detect() -> Result<Backend> {
@@ -485,6 +488,10 @@ impl Pool {
         }
     }
 
+    fn trashed(l: &Layout, id: &str) -> PathBuf {
+        l.clone_root().join(TRASH).join(id)
+    }
+
     fn checkpoint(l: &Layout, name: &str, id: &str) -> PathBuf {
         l.clone_root().join(CHECKPOINTS).join(name).join(id)
     }
@@ -571,7 +578,14 @@ impl Store for Pool {
             .iter()
             .filter_map(|n| qgroup_bytes(&l.clone_mount(n)).map(|(_, own)| own))
             .sum();
-        used.saturating_sub(clones)
+        let trash: u64 = std::fs::read_dir(root.join(TRASH))
+            .map(|rd| {
+                rd.flatten()
+                    .filter_map(|e| qgroup_bytes(&e.path()).map(|(_, own)| own))
+                    .sum()
+            })
+            .unwrap_or(0);
+        used.saturating_sub(clones + trash)
     }
 
     fn clone_create(&self, l: &Layout, g: u32, _name: &str, mount: &Path) -> Result<()> {
@@ -627,6 +641,53 @@ impl Store for Pool {
 
     fn clone_bytes(&self, _l: &Layout, _name: &str, mount: &Path) -> (u64, u64) {
         qgroup_bytes(mount).unwrap_or((0, 0))
+    }
+
+    // A rename inside the one btrfs volume: O(1), the subvolume keeps its data.
+    fn clone_trash(&self, l: &Layout, mount: &Path, id: &str) -> Result<()> {
+        Self::attach(l)?;
+        if !is_subvolume(mount) {
+            // Nothing to keep: a clone whose subvolume is already gone.
+            if crate::rename::is_empty_or_missing(mount) {
+                return Ok(());
+            }
+            bail!("{} is not a subvolume", mount.display());
+        }
+        let to = Self::trashed(l, id);
+        std::fs::create_dir_all(to.parent().context("trash dir")?)?;
+        std::fs::rename(mount, &to).with_context(|| format!("move {} to the trash", mount.display()))
+    }
+
+    fn clone_untrash(&self, l: &Layout, id: &str, mount: &Path) -> Result<()> {
+        Self::attach(l)?;
+        let from = Self::trashed(l, id);
+        if !is_subvolume(&from) {
+            bail!("{} is missing from the repo's volume", from.display());
+        }
+        if mount.is_dir() {
+            std::fs::remove_dir(mount).with_context(|| format!("{} is not empty", mount.display()))?;
+        }
+        std::fs::rename(&from, mount).with_context(|| format!("move {} back", from.display()))
+    }
+
+    fn trash_holds(&self, l: &Layout, id: &str) -> bool {
+        is_mounted(&l.clone_root()) && is_subvolume(&Self::trashed(l, id))
+    }
+
+    fn trash_delete(&self, l: &Layout, id: &str) -> Result<()> {
+        if image_path(l).exists() {
+            Self::attach(l)?;
+        }
+        let path = Self::trashed(l, id);
+        Self::delete_if_present(&path)?;
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::remove_dir(dir);
+        }
+        Ok(())
+    }
+
+    fn trash_bytes(&self, l: &Layout, id: &str) -> u64 {
+        qgroup_bytes(&Self::trashed(l, id)).map_or(0, |(_, own)| own)
     }
 
     fn checkpoint_create(&self, l: &Layout, name: &str, mount: &Path, id: &str) -> Result<()> {

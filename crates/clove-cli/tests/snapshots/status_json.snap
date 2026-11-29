@@ -84,6 +84,12 @@ exit: 0
   },
   "copy": [
     ".env"
-  ]
+  ],
+  "trash": {
+    "entries": 0,
+    "bytes": [N],
+    "keep_secs": [N],
+    "disk_low": false
+  }
 }
 --- stderr

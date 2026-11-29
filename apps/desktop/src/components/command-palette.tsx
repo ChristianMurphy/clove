@@ -19,6 +19,7 @@ import {
   Settings2,
   SquareTerminal,
   Stethoscope,
+  Trash2,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -192,6 +193,12 @@ function RootPage({ go, close }: { go: (p: Page) => void; close: () => void }) {
           onSelect={run(() => void navigate({ to: "/history" }))}
         >
           <History /> What clove removed
+        </CommandItem>
+        <CommandItem
+          value="trash restore undo removed clone deleted files empty"
+          onSelect={run(() => void navigate({ to: "/trash" }))}
+        >
+          <Trash2 /> Trash: restore a removed clone
         </CommandItem>
         <CommandItem
           value="service background refresh launchd systemd toggle"

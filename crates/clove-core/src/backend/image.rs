@@ -174,6 +174,10 @@ impl Store for Image {
         (allocated_bytes(&image), private_bytes(&image))
     }
 
+    fn trash_bytes(&self, l: &Layout, id: &str) -> u64 {
+        private_bytes(&l.trash_entry(id).join("clone").join(self.0.file_name()))
+    }
+
     fn checkpoint_create(&self, l: &Layout, name: &str, mount: &Path, id: &str) -> Result<()> {
         let live = self.settled_clone_image(l, name, mount)?;
         clonefile(&live, &self.checkpoint_image(l, name, id))

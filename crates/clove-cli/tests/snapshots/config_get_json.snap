@@ -293,6 +293,25 @@ exit: 0
     "source": null
   },
   {
+    "key": "trash.keep",
+    "label": "keep in trash",
+    "section": "cleanup",
+    "kind": {
+      "type": "duration"
+    },
+    "help": "removed clones stay in the trash this long, restorable with clove restore; 0 deletes them at once",
+    "default": {
+      "value": "[T]"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "[T]",
+    "source": null
+  },
+  {
     "key": "update.strategy",
     "label": "update by",
     "section": "clones",

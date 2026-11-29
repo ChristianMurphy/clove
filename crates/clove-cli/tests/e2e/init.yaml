@@ -45,6 +45,11 @@ steps:
   - run: clove status --json
     capture: { state: state }
   - run: clove rm after-refresh --json
+  - name: a trash holding clones keeps deinit from deleting them
+    run: clove deinit --json
+    expect: { exit: 1, json: { error: "~clove trash empty" } }
+  - run: clove trash empty --json
+    expect: { json: [{ name: after-refresh }] }
   - run: clove deinit --json
     expect: { json: { deinit: app }, absent: ["${state}", "${clones}"], exist: [.clove.toml, .env, lock.txt] }
   - run: clove status --json

@@ -407,8 +407,16 @@ impl Clove {
         if !self.clone_names()?.is_empty() {
             bail!("remove the clones first (`clove ls`), or `clove rm --all`");
         }
+        let trashed = self.trash().len();
+        if trashed > 0 {
+            bail!(
+                "the trash holds {trashed} removed clone{}; `clove trash empty` deletes them for good",
+                if trashed == 1 { "" } else { "s" }
+            );
+        }
         let mut t = vec![];
         let store = self.store()?;
+        self.drop_trash_git();
         timed(r, &mut t, "delete golden", || {
             // A mounted spare lives in the state folder, which goes next.
             self.discard_spare(false)?;

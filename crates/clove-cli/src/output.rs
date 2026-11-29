@@ -54,6 +54,8 @@ pub struct RemoveOut {
     pub removed: Vec<String>,
     /// Clones busy now, removed once these processes exit.
     pub when_free: BTreeMap<String, Vec<String>>,
+    /// Removed clones that went to the trash (`clove restore <name>`).
+    pub trashed: Vec<String>,
     pub removed_worktrees: Vec<PathBuf>,
     /// What went wrong without stopping the removal: a failed teardown, a kept branch.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -133,6 +135,17 @@ pub struct LogEntry<'a> {
     pub repo: &'a str,
     /// The command that brings the branch back.
     pub restore: Option<String>,
+    /// `clove restore <name>` while the clone is still in the trash.
+    pub restore_clone: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct TrashOut<'a> {
+    pub entries: &'a [clove_core::TrashItem],
+    pub bytes: u64,
+    /// 0: the trash is off.
+    pub keep_secs: u64,
+    pub disk_low: bool,
 }
 
 #[derive(Serialize)]
@@ -324,12 +337,14 @@ mod tests {
         let v = RemoveOut {
             removed: vec!["a".into()],
             when_free: when_free.clone(),
+            trashed: vec!["a".into()],
             removed_worktrees: vec![PathBuf::from("/w/plain")],
             warnings: vec![],
         };
         let old = json!({
             "removed": ["a"],
             "when_free": when_free,
+            "trashed": ["a"],
             "removed_worktrees": [PathBuf::from("/w/plain")],
         });
         insta::assert_snapshot!(same(&v, old));
@@ -459,10 +474,12 @@ mod tests {
             removed: &e,
             repo: "app",
             restore: e.restore(),
+            restore_clone: None,
         };
         let mut old = serde_json::to_value(&e).unwrap();
         old["repo"] = "app".into();
         old["restore"] = e.restore().into();
+        old["restore_clone"] = serde_json::Value::Null;
         insta::assert_snapshot!(same(&typed, old));
     }
 

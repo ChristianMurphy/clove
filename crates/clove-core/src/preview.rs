@@ -166,6 +166,7 @@ mod tests {
                     max_behind: 100,
                 },
                 prune: Default::default(),
+                trash: Default::default(),
                 update: Default::default(),
                 sources: vec![],
             },

@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { bytes } from "@/lib/format";
 import { startOp } from "@/lib/ops";
 import { useStatus } from "@/lib/queries";
+import { keepFor } from "@/lib/trash";
 import type { OpRequest } from "@/lib/types";
 import { setUi, useUi } from "@/lib/ui";
 
@@ -27,6 +28,14 @@ export async function startEach(reqs: OpRequest[], label: (r: OpRequest) => stri
       toast.error(`Could not remove ${label(r)}`, { description: String(e) });
     }
   }
+}
+
+/** What a removal does with the clone's storage: to the trash, or deleted when the trash is off. */
+function removalText(many: boolean, keepSecs: number, freed: string): string {
+  const it = many ? "them" : "it";
+  if (keepSecs > 0)
+    return `Unmounts ${it} and moves ${it} to the trash, files and all, for ${keepFor(keepSecs)}: restore from the Trash page or the Undo after. Holds ${freed} until then.`;
+  return `Unmounts the ${many ? "volumes" : "volume"}, deletes the ${many ? "images" : "image"} (frees ${freed}) and the git worktree registration.`;
 }
 
 /** Says what happens to branches: deleted unless they hold work the base lacks. */
@@ -75,8 +84,7 @@ export function RemoveCloneDialog() {
             )}
           </AlertDialogTitle>
           <AlertDialogDescription className="text-[13px] leading-relaxed">
-            Unmounts the {many ? "volumes" : "volume"}, deletes the {many ? "images" : "image"} (frees {bytes(freed)})
-            and the git worktree registration.
+            {removalText(many, status?.trash?.keep_secs ?? 0, bytes(freed))}
           </AlertDialogDescription>
         </AlertDialogHeader>
 

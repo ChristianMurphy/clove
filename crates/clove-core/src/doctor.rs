@@ -32,6 +32,29 @@ fn check(name: &str, level: Level, detail: impl Into<String>, fix: Option<String
     }
 }
 
+fn trash(c: &Clove) -> Check {
+    let t = c.trash_summary();
+    let keep = match t.keep_secs {
+        0 => "off: removals delete at once".to_string(),
+        s => format!("kept {}", crate::util::human_age(s)),
+    };
+    let held = format!(
+        "{} removed clone{}, {} ({keep})",
+        t.entries,
+        if t.entries == 1 { "" } else { "s" },
+        crate::util::human_bytes(t.bytes)
+    );
+    if t.disk_low && t.entries > 0 {
+        return check(
+            "trash",
+            Level::Warn,
+            format!("{held}; the disk is low, so the oldest go first"),
+            Some("clove trash empty".into()),
+        );
+    }
+    check("trash", Level::Ok, held, None)
+}
+
 /// Disk images and the volume they live on.
 #[cfg(target_os = "macos")]
 fn storage() -> Vec<Check> {
@@ -411,6 +434,7 @@ pub fn repo(c: &Clove) -> Vec<Check> {
             Some("clove gc --apply".into()),
         ));
     }
+    out.push(trash(c));
     out
 }
 

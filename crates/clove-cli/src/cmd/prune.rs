@@ -202,6 +202,7 @@ pub fn log(ctx: &Ctx, a: &LogArgs) -> Result<()> {
                 removed: e,
                 repo,
                 restore: e.restore(),
+                restore_clone: restore_clone(&repos, repo, e),
             })
             .collect();
         return output::emit(&v);
@@ -211,7 +212,7 @@ pub fn log(ctx: &Ctx, a: &LogArgs) -> Result<()> {
         return Ok(());
     }
     let now = clove_core::util::now_unix();
-    let mut head = vec!["WHEN", "WHAT", "NAME", "BRANCH", "WHY", "BRANCH BACK"];
+    let mut head = vec!["WHEN", "WHAT", "NAME", "BRANCH", "WHY", "GET IT BACK"];
     if a.all_repos {
         head.insert(2, "REPO");
     }
@@ -231,16 +232,19 @@ pub fn log(ctx: &Ctx, a: &LogArgs) -> Result<()> {
             styled(BOLD, name),
             styled(MAGENTA, e.branch.clone().unwrap_or_else(|| "(detached)".into())),
             cell(e.reason.clone().unwrap_or_default()),
-            styled(
-                DIM,
-                e.restore().unwrap_or_else(|| {
-                    if e.branch_deleted || e.branch.is_none() {
-                        String::new()
-                    } else {
-                        "kept".into()
-                    }
-                }),
-            ),
+            match restore_clone(&repos, repo, e) {
+                Some(cmd) => styled(GREEN, cmd),
+                None => styled(
+                    DIM,
+                    e.restore().unwrap_or_else(|| {
+                        if e.branch_deleted || e.branch.is_none() {
+                            String::new()
+                        } else {
+                            "branch kept".into()
+                        }
+                    }),
+                ),
+            },
         ];
         if a.all_repos {
             row.insert(2, cell(repo.clone()));
@@ -249,6 +253,26 @@ pub fn log(ctx: &Ctx, a: &LogArgs) -> Result<()> {
     }
     t.print();
     Ok(())
+}
+
+/// `clove restore <name>` while the clone is still in the trash: by name
+/// for its newest entry, else by entry id.
+fn restore_clone(repos: &[Clove], repo: &str, e: &clove_core::history::Removed) -> Option<String> {
+    let id = e.trash.as_deref()?;
+    let c = repos.iter().find(|c| c.name == repo)?;
+    if !c.in_trash(id) {
+        return None;
+    }
+    let newest = c.find_trashed(&e.name).is_ok_and(|t| t.id == id);
+    let mut cmd = format!("clove restore {}", if newest { &e.name } else { id });
+    if repos.len() > 1 {
+        cmd = format!(
+            "clove -C {} restore {}",
+            tilde(&c.root),
+            &cmd["clove restore ".len()..]
+        );
+    }
+    Some(cmd)
 }
 
 pub fn watch_prs(ctx: &Ctx, a: &WatchPrsArgs) -> Result<()> {

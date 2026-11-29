@@ -61,6 +61,7 @@ impl Clove {
                 self.recover_rename_locked()?;
             }
         }
+        actions.extend(self.recover_trash(apply));
         let names = self.clone_names()?;
         let store = self.store()?;
         for n in &names {
@@ -234,6 +235,19 @@ impl Clove {
                     }
                 }
             }
+        }
+        let due = self.trash_due();
+        for p in &due {
+            actions.push(format!(
+                "delete {} from the trash ({}): {}",
+                p.item.entry.name,
+                crate::util::human_bytes(p.item.bytes),
+                p.why.label()
+            ));
+        }
+        if apply && !due.is_empty() {
+            drop(_lock);
+            self.expire_trash();
         }
         Ok(actions)
     }

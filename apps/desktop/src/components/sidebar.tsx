@@ -1,5 +1,5 @@
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
-import { Activity, BrushCleaning, History, Loader, Plus, Settings, Settings2, Stethoscope } from "lucide-react";
+import { Activity, BrushCleaning, History, Loader, Plus, Settings, Settings2, Stethoscope, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   DropdownMenu,
@@ -10,10 +10,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { bytes } from "@/lib/format";
 import { useOps } from "@/lib/ops";
 import { MOD } from "@/lib/platform";
 import { APP_LABELS, EDITORS, setPrefs, TERMINALS, usePrefs } from "@/lib/prefs";
-import { useHistory, useInstalledApps, useRepoList, useRepos, useService } from "@/lib/queries";
+import { useHistory, useInstalledApps, useRepoList, useRepos, useService, useTrash } from "@/lib/queries";
+import { totalBytes } from "@/lib/trash";
 import type { RepoRef, RepoSummary } from "@/lib/types";
 import { getUi, setUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
@@ -41,6 +43,7 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
   const running = ops.filter((o) => o.status === "running");
   const prunable = repos?.reduce((a, r) => a + r.prunable, 0) ?? 0;
   const { data: history } = useHistory();
+  const { data: trash = [] } = useTrash();
   const autoPruned = history?.filter((e) => e.by === "auto-prune" && Date.now() / 1000 - e.at < 86_400).length ?? 0;
   const { data: serviceOn } = useService();
   const prefs = usePrefs();
@@ -195,6 +198,25 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
         />
         <Item
           compact={compact}
+          active={path === "/trash"}
+          link={{ to: "/trash" }}
+          icon={<Trash2 />}
+          count={trash.length}
+          label="Trash"
+          tip={trash.length ? `Trash · ${trash.length} · ${bytes(totalBytes(trash))}` : "Trash"}
+          right={
+            trash.length > 0 ? (
+              <span
+                title="Held by removed clones until they expire"
+                className="rounded-full bg-foreground/[0.06] px-1.5 font-mono text-[10.5px] leading-[18px] text-muted-foreground"
+              >
+                {bytes(totalBytes(trash))}
+              </span>
+            ) : null
+          }
+        />
+        <Item
+          compact={compact}
           onClick={() => setUi({ activity: !getUi().activity })}
           icon={<Activity />}
           label="Activity"
@@ -234,7 +256,7 @@ const ITEM =
 
 type LinkTarget =
   | { to: "/repo/$repoId"; params: { repoId: string } }
-  | { to: "/doctor" | "/cleanup" | "/history" }
+  | { to: "/doctor" | "/cleanup" | "/history" | "/trash" }
   | { to: "/settings"; search: { repo?: string } };
 
 /**
@@ -251,6 +273,7 @@ function Item({
   label,
   right,
   dot,
+  count = 0,
   spinning = false,
   big = false,
   tip,
@@ -266,6 +289,8 @@ function Item({
   right?: ReactNode;
   /** A status dot on the icon, shown only when collapsed. */
   dot?: string | null;
+  /** A number on the icon's corner, open or collapsed. */
+  count?: number;
   spinning?: boolean;
   /** Repo tiles grow more than line icons. */
   big?: boolean;
@@ -306,6 +331,11 @@ function Item({
                 compact ? "opacity-100" : "opacity-0",
               )}
             />
+          )}
+          {count > 0 && (
+            <span className="absolute -top-1.5 -right-2 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-muted-foreground px-[3px] font-mono text-[9px] leading-none font-medium text-sidebar ring-[1.5px] ring-sidebar">
+              {count > 99 ? "99+" : count}
+            </span>
           )}
           {dot && (
             <span

@@ -83,6 +83,7 @@ pub fn hook(a: &HookArgs) -> Result<()> {
                 by: clove_core::history::By::ClaudeHook,
                 reason: None,
                 teardown: Default::default(),
+                purge: false,
             };
             c.remove(&name, &opts, &r)?;
         }

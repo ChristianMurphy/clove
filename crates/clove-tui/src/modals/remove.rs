@@ -429,11 +429,36 @@ impl App {
         let Some(job) = self.job(id) else {
             return String::new();
         };
-        fin.ok(match job.forks().len() {
-            0 => format!("removed {}", job.subject()),
-            1 => format!("removed {} and its fork", job.subject()),
-            n => format!("removed {} and its {n} forks", job.subject()),
-        })
+        let what = match job.forks().len() {
+            0 => job.subject().to_string(),
+            1 => format!("{} and its fork", job.subject()),
+            n => format!("{} and its {n} forks", job.subject()),
+        };
+        let trashed = match &job.task {
+            Task::Remove { opts, .. } | Task::RemoveTree { opts, .. } => {
+                !opts.purge
+                    && self
+                        .data
+                        .get(&job.repo)
+                        .is_some_and(|d| d.config.trash.keep_secs > 0)
+            }
+            _ => false,
+        };
+        if !trashed {
+            return fin.ok(format!("removed {what}"));
+        }
+        let s = format!("moved {what} to the trash");
+        let mut names = vec![job.subject().to_string()];
+        names.extend(job.forks().iter().cloned());
+        fin.undo = Some((
+            s.clone(),
+            Undo {
+                root: job.repo.clone(),
+                repo: job.repo_name.clone(),
+                names,
+            },
+        ));
+        s
     }
 
     /// In use: it goes as soon as nothing uses it.

@@ -548,6 +548,8 @@ pub struct HistoryEntry {
     pub removed: clove_core::history::Removed,
     /// The command that brings the branch back, when it was deleted.
     pub restore: Option<String>,
+    /// The clone is still in the trash: `trash_restore` brings it back.
+    pub in_trash: bool,
 }
 
 /// What clove removed, newest first, in every repo (`clove log --all-repos`).
@@ -562,6 +564,7 @@ pub async fn history(limit: usize) -> CmdResult<Vec<HistoryEntry>> {
                     repo: c.name.clone(),
                     root: c.root.clone(),
                     restore: e.restore(),
+                    in_trash: e.trash.as_deref().is_some_and(|id| c.in_trash(id)),
                     removed: e,
                 })
             })
@@ -571,6 +574,61 @@ pub async fn history(limit: usize) -> CmdResult<Vec<HistoryEntry>> {
         Ok(v)
     })
     .await
+}
+
+#[derive(Serialize)]
+pub struct TrashRow {
+    pub repo: String,
+    pub root: PathBuf,
+    #[serde(flatten)]
+    pub item: clove_core::TrashItem,
+}
+
+/// Removed clones that can come back, in every repo, newest first (`clove trash`).
+#[tauri::command]
+pub async fn trash() -> CmdResult<Vec<TrashRow>> {
+    block(|| {
+        let mut v: Vec<TrashRow> = known_repos()
+            .into_iter()
+            .filter_map(|r| Clove::open(&r.root).ok())
+            .flat_map(|c| {
+                c.trash().into_iter().map(move |item| TrashRow {
+                    repo: c.name.clone(),
+                    root: c.root.clone(),
+                    item,
+                })
+            })
+            .collect();
+        v.sort_by_key(|r| std::cmp::Reverse(r.item.entry.at));
+        Ok(v)
+    })
+    .await
+}
+
+/// Brings a trashed clone back, under `as_name` when given (`clove restore`).
+#[tauri::command]
+pub async fn trash_restore(
+    root: PathBuf,
+    query: String,
+    as_name: Option<String>,
+) -> CmdResult<clove_core::Restored> {
+    block(move || {
+        let as_name = as_name.filter(|n| !n.trim().is_empty());
+        Clove::open(&root)?.restore(&query, as_name.as_deref(), &clove_core::Silent)
+    })
+    .await
+}
+
+/// Deletes one trash entry for good (`clove trash empty <id>`).
+#[tauri::command]
+pub async fn trash_purge(root: PathBuf, id: String) -> CmdResult<Vec<clove_core::TrashItem>> {
+    block(move || Clove::open(&root)?.purge_trash(&[id])).await
+}
+
+/// Empties a repo's trash, or only entries older than `older_than` seconds.
+#[tauri::command]
+pub async fn trash_empty(root: PathBuf, older_than: Option<u64>) -> CmdResult<Vec<clove_core::TrashItem>> {
+    block(move || Clove::open(&root)?.empty_trash(older_than)).await
 }
 
 #[derive(Serialize)]

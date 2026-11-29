@@ -1,6 +1,6 @@
 //! `rm`: removal now, deferred until nothing uses the clone, or the
 //! rollback of a canceled `new`. Every removal runs the teardown commands
-//! first, then unmounts and deletes.
+//! first, then unmounts and moves the clone to the trash (or deletes it).
 
 use super::mount::stop_daemons;
 use super::registration::{drop_admin_registration, remove_reservation_dir};
@@ -40,6 +40,8 @@ pub struct RemoveOptions {
     pub by: crate::history::By,
     pub reason: Option<String>,
     pub teardown: Teardown,
+    /// Delete for good instead of moving to the trash.
+    pub purge: bool,
 }
 
 impl Clove {
@@ -87,17 +89,28 @@ impl Clove {
         timed(r, &mut timings, "unmount", || {
             store.clone_detach(&self.layout(), name, &meta.mount, opts.force)
         })?;
-        let _lock = match lock {
+        let lock = match lock {
             Some(lock) => lock,
             None => self.lock()?,
         };
-        timed(r, &mut timings, "delete image", || {
+        let trash = !opts.purge && self.trash_enabled();
+        let label = if trash { "move to trash" } else { "delete image" };
+        let trashed = timed(r, &mut timings, label, || {
+            if trash {
+                let input = crate::trash::TrashEntryInput {
+                    branch: branch.clone(),
+                    head: head.clone(),
+                    by: opts.by,
+                    reason: opts.reason.clone(),
+                };
+                return self.move_to_trash(&meta, input).map(Some);
+            }
             drop_admin_registration(&self.clone_admin(name), &meta.path)?;
             self.forget_checkpoints(name);
             store.clone_delete(&self.layout(), name, &meta.mount)?;
             std::fs::remove_dir_all(self.clone_dir(name))?;
             let _ = std::fs::remove_dir(&meta.mount);
-            Ok(())
+            Ok(None)
         })?;
         let mut branch_deleted = false;
         if opts.delete_branch
@@ -115,6 +128,9 @@ impl Clove {
                 }),
             }
         }
+        if branch_deleted && let Some(id) = &trashed {
+            self.set_branch_deleted(id);
+        }
         self.record_removal(crate::history::Removed {
             at: 0,
             kind: crate::history::Kind::Clone,
@@ -125,7 +141,16 @@ impl Clove {
             by: opts.by,
             reason: opts.reason.clone(),
             branch_deleted,
+            trash: trashed.clone(),
         });
+        drop(lock);
+        if trashed.is_some() {
+            for p in self.expire_trash() {
+                r.event(Event::Info {
+                    message: format!("deleted {} from the trash: {}", p.item.entry.name, p.why.label()),
+                });
+            }
+        }
         Ok(())
     }
 
@@ -250,6 +275,7 @@ impl Clove {
                     "branch_merged": opts.branch_merged,
                     "by": opts.by,
                     "reason": opts.reason,
+                    "purge": opts.purge,
                     "asked_at": now_unix(),
                 });
                 write_json(&self.clone_dir(name).join(PENDING_FILE), &pending)?;
@@ -292,6 +318,7 @@ impl Clove {
                 reason: opts["reason"].as_str().map(str::to_string),
                 // It ran when the removal was asked.
                 teardown: Teardown::Skip,
+                purge: opts["purge"].as_bool().unwrap_or(false),
             };
             let attached = self
                 .store()

@@ -27,6 +27,7 @@ On the monorepo above: ~1.1s and ~6 MB of disk per clone. `clove init` took ~1m2
   golden/current -> gen-N        the golden image, HEAD and index snapshot, meta.json
   clones/<name>/                 each clone's image and meta.json
   spare/                         the spare's image and spare.json (macOS)
+  trash/<id>/                    a removed clone: entry.json, and its state folder (and image) as clone/
   history.jsonl                  what clove removed (clove log)
 <repo parent>/<repo>.clove/<name>/<repo>   where a clone is mounted
 ```
@@ -36,14 +37,19 @@ On the monorepo above: ~1.1s and ~6 MB of disk per clone. `clove init` took ~1m2
   - `.clove-golden/` is the golden worktree
   - `.clove-gens/gen-N` are its read-only snapshots
   - `<name>/<repo>` is each clone
+  - `.clove-trash/<id>` is a removed clone's subvolume, renamed there until it is restored or purged
 
 ## Locks
 
 Every lock is an advisory `flock(2)` on a file under `~/.clove`, so a process that dies lets go of its locks.
 
-- **`lock`**: which clones exist and which golden generation is current. Held only for the change itself, never across a checkout or setup steps: by `new` and `fork` while they reserve the name and copy the image, `rm` while it deletes, `rename`, checkpoints and rewind, `gc`, the spare fill, and the refresh's generation swap.
+- **`lock`**: which clones exist and which golden generation is current. Held only for the change itself, never across a checkout or setup steps: by `new` and `fork` while they reserve the name and copy the image, `rm` while it moves the clone to the trash or deletes it, `restore` and trash purges, `rename`, checkpoints and rewind, `gc`, the spare fill, and the refresh's generation swap.
 - **`refresh.lock`**: the golden image while `init`, `refresh` or `deinit` rebuilds or drops it, held for the whole run. Never waited for while holding `lock`. `gc` resets a stuck golden mount only if it can take this one.
 - **`clones/<name>/creating.lock`**: a clone being made. `new` and `fork` take it under `lock` when they reserve the name and hold it until `meta.json` is written. `gc` leaves a clone folder alone while it is held; a folder with no `meta.json` and this lock free is a leftover.
 - **`spare/fill.lock`**: one spare fill at a time.
 - **`remove-pending.lock`**: one waiter per repo for clones `rm` marked to go once free.
 - **`~/.clove/service-sync.lock`**: one `clove service sync` at a time.
+
+## The trash
+
+A trash entry's pieces move in a fixed order, each step checking what is where: the git registration (to `.git/clove-trash/<id>`), then the storage (Linux: the subvolume to `.clove-trash/<id>`), then the state folder (to `trash/<id>/clone`). Moving the state folder commits the removal; a restore moves them back the other way, with the state folder last again, after marking the entry `restoring`. A failure puts back what moved; a process killed midway is finished or undone by the next restore or `clove gc --apply`. Purging deletes only the entry's own folder, registration, subvolume and ref.

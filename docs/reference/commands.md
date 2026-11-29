@@ -20,7 +20,9 @@ Global options, accepted by every command:
 | [`new`](#clove-new) | Create a clone on a branch (new, local, or from origin) |
 | [`list`](#clove-list) | List clones, then the repo's other git worktrees (ones clove didn't make) |
 | [`adopt`](#clove-adopt) | Turn a plain git worktree into a clone on the same branch. Uncommitted changes move with it; the worktree is removed (`git worktree remove`) once the clone exists. A locked one is refused |
-| [`remove`](#clove-remove) | Remove clones: unmount, delete the image and the git registration. A plain git worktree (path or folder name) goes with `git worktree remove`; with uncommitted changes only when --force (they're listed). Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch; one holding unpushed commits the base lacks stays, with a warning |
+| [`remove`](#clove-remove) | Remove clones: unmount, move them to the trash (`clove restore` brings one back until `trash.keep` passes) and drop the git registration; --purge deletes at once. A plain git worktree (path or folder name) goes with `git worktree remove`; with uncommitted changes only when --force (they're listed). Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch; one holding unpushed commits the base lacks stays, with a warning |
+| [`restore`](#clove-restore) | Bring a removed clone back from the trash at its path, files as they were (uncommitted and ignored ones too), registered with git again, its branch recreated if it was deleted. Refuses when the name is taken |
+| [`trash`](#clove-trash) | Removed clones that `clove restore` can bring back: name, age, the disk each holds, and how it went. `clove trash empty` deletes them |
 | [`rename`](#clove-rename) | Rename a clone: its folder, mount point and git registration move to the new name. The branch follows when it was named after the clone and never pushed. Refuses while processes use the clone (they would lose their working directory), unless --force |
 | [`cd`](#clove-cd) | Change directory to a clone (needs shell integration). No argument: the main checkout |
 | [`path`](#clove-path) | Print a clone's worktree path, mounting it if needed |
@@ -125,7 +127,7 @@ clove adopt [OPTIONS] <WORKTREE>
 
 Alias: `rm`
 
-Remove clones: unmount, delete the image and the git registration. A plain git worktree (path or folder name) goes with `git worktree remove`; with uncommitted changes only when --force (they're listed). Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch; one holding unpushed commits the base lacks stays, with a warning
+Remove clones: unmount, move them to the trash (`clove restore` brings one back until `trash.keep` passes) and drop the git registration; --purge deletes at once. A plain git worktree (path or folder name) goes with `git worktree remove`; with uncommitted changes only when --force (they're listed). Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch; one holding unpushed commits the base lacks stays, with a warning
 
 ```
 clove remove [OPTIONS] [CLONES]...
@@ -142,6 +144,42 @@ clove remove [OPTIONS] [CLONES]...
 | `--keep-forks` | A clone with forks: remove only it; its forks stay, as clones of the image |
 | `--no-teardown` | Skip the steps' teardown commands |
 | `--strict-teardown` | Keep the clone when a teardown command fails (by default it warns and the removal goes on) |
+| `--purge` | Delete for good instead of moving to the trash |
+
+## clove restore
+
+Bring a removed clone back from the trash at its path, files as they were (uncommitted and ignored ones too), registered with git again, its branch recreated if it was deleted. Refuses when the name is taken
+
+```
+clove restore [OPTIONS] <CLONE>
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` | Clone name (its newest entry), branch or trash entry id |
+| `--as <NAME>` | Come back under this name, when the old one is taken now |
+
+## clove trash
+
+Removed clones that `clove restore` can bring back: name, age, the disk each holds, and how it went. `clove trash empty` deletes them
+
+```
+clove trash [OPTIONS]
+clove trash <COMMAND>
+```
+
+## clove trash empty
+
+Delete removed clones for good: these entries (names or ids), else every one, or those older than --older-than
+
+```
+clove trash empty [OPTIONS] [ENTRIES]...
+```
+
+| Argument | Description |
+|---|---|
+| `<ENTRIES>...` |  |
+| `--older-than <AGE>` | Only entries removed longer ago than this, e.g. 2d, 12h |
 
 ## clove rename
 
@@ -517,7 +555,7 @@ clove config get [OPTIONS] [KEY]
 
 | Argument | Description |
 |---|---|
-| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `update.strategy`, `update.resolver` |
+| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `trash.keep`, `update.strategy`, `update.resolver` |
 
 ## clove config set
 
@@ -529,7 +567,7 @@ clove config set [OPTIONS] <KEY> <VALUE>
 
 | Argument | Description |
 |---|---|
-| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `update.strategy`, `update.resolver` |
+| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `trash.keep`, `update.strategy`, `update.resolver` |
 | `<VALUE>` |  |
 | `--layer <LAYER>` | Which file: you (this repo, only you), team (.clove.toml) or all (every repo, only you). Default: `you`. One of `all`, `team`, `you` |
 
@@ -543,7 +581,7 @@ clove config unset [OPTIONS] <KEY>
 
 | Argument | Description |
 |---|---|
-| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `update.strategy`, `update.resolver` |
+| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `trash.keep`, `update.strategy`, `update.resolver` |
 | `--layer <LAYER>` | Default: `you`. One of `all`, `team`, `you` |
 
 ## clove repos

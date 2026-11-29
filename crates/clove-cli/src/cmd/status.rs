@@ -100,6 +100,24 @@ pub fn status(ctx: &Ctx) -> Result<()> {
         s.mounted,
         paint(DIM, tilde(&s.clone_root))
     );
+    let t = &s.trash;
+    if t.keep_secs == 0 {
+        println!("  trash   {}", paint(DIM, "off (trash.keep = 0)"));
+    } else if t.entries > 0 || t.disk_low {
+        let low = if t.disk_low {
+            paint(YELLOW, " · disk low, oldest go first")
+        } else {
+            String::new()
+        };
+        println!(
+            "  trash   {} removed clone{} · {} · kept {}{low} {}",
+            t.entries,
+            plural(t.entries),
+            clove_core::util::human_bytes(t.bytes),
+            clove_core::util::human_age(t.keep_secs),
+            paint(DIM, "(clove trash)")
+        );
+    }
     Ok(())
 }
 

@@ -28,6 +28,8 @@ import type {
   RepoRef,
   RepoStatus,
   RepoSummary,
+  TrashItem,
+  TrashRow,
   UpgradeState,
 } from "@/lib/types";
 import { MOCK_ATTRS, MOCK_PACKAGES, MOCK_PATCH } from "./diff";
@@ -292,13 +294,50 @@ function get(root: string): MockRepo {
 
 function status(r: MockRepo): RepoStatus {
   const g = r.status.golden;
+  const held = trash.filter((t) => t.root === r.status.root);
   return {
     ...r.status,
     golden: g ? { ...g, age_secs: now() - g.created_at } : null,
     clones: r.clones.length,
     mounted: r.clones.filter((c) => c.mounted).length,
+    trash: {
+      entries: held.length,
+      bytes: held.reduce((n, t) => n + t.bytes, 0),
+      keep_secs: KEEP,
+      disk_low: false,
+    },
   };
 }
+
+/** `trash.keep`: 7 days. */
+const KEEP = 7 * 86_400;
+/** Removed clones with what brings them back (`clove trash`). */
+const trash: (TrashRow & { clone: CloneInfo })[] = [];
+
+function toTrash(r: MockRepo, c: CloneInfo, by: TrashRow["by"], reason: string | null): string {
+  const at = now();
+  const id = `${c.name}-${at}`;
+  trash.unshift({
+    repo: r.status.name,
+    root: r.status.root,
+    id,
+    name: c.name,
+    path: c.path,
+    branch: c.branch,
+    head: c.head,
+    branch_deleted: false,
+    slot: null,
+    at,
+    by,
+    reason,
+    bytes: c.own_bytes ?? c.image_bytes,
+    expires_at: at + KEEP,
+    clone: c,
+  });
+  return id;
+}
+
+const item = ({ repo: _r, root: _o, clone: _c, ...t }: TrashRow & { clone: CloneInfo }): TrashItem => t;
 
 function sanitize(branch: string) {
   return branch.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[-.]+|[-.]+$/g, "");
@@ -416,11 +455,11 @@ async function runOp(id: string, op: OpRequest): Promise<unknown> {
       }
       await play(id, [
         { step: "unmount", ms: c.mounted ? 420 : 30 },
-        { step: "delete image", ms: 160 },
+        { step: "move to trash", ms: 60 },
       ]);
       r.clones = r.clones.filter((x) => x.name !== op.name);
       if (op.delete_branch && c.branch) dropBranch(id, r, c.branch, !c.ahead, r.status.base);
-      return null;
+      return { trash: toTrash(r, c, "hand", null) };
     }
     case "remove_worktree": {
       const r = get(op.root);
@@ -937,8 +976,51 @@ const commands: CommandHandlers = {
       reason: "PR #1423 merged",
       branch_deleted: true,
       restore: "git branch fix/login-redirect 4be2c19d0a77",
+      in_trash: false,
     },
+    ...trash.map((t) => ({
+      repo: t.repo,
+      root: t.root,
+      at: t.at,
+      kind: "clone" as const,
+      name: t.name,
+      path: t.path,
+      branch: t.branch,
+      head: t.head,
+      by: t.by,
+      reason: t.reason,
+      branch_deleted: t.branch_deleted,
+      restore: null,
+      trash: t.id,
+      in_trash: true,
+    })),
   ],
+  trash: () => trash.map(({ clone: _c, ...t }) => t),
+  trash_restore: (a) => {
+    const t = trash.find((x) => x.root === a.root && (x.id === a.query || x.name === a.query));
+    if (!t) throw new Error(`nothing named \`${a.query}\` in the trash`);
+    const r = get(a.root);
+    const name = a.asName ?? t.name;
+    if (r.clones.some((c) => c.name === name))
+      throw new Error(
+        `can't restore \`${t.name}\` as \`${name}\`: a clone named \`${name}\` exists; \`clove restore ${t.id} --as <new-name>\` brings it back under another name`,
+      );
+    trash.splice(trash.indexOf(t), 1);
+    const clone = { ...t.clone, name, mounted: true };
+    r.clones.unshift(clone);
+    return { id: t.id, from: t.name, branch_created: false, note: null, clone };
+  },
+  trash_purge: (a) => {
+    const t = trash.find((x) => x.root === a.root && x.id === a.id);
+    if (!t) throw new Error(`nothing named \`${a.id}\` in the trash`);
+    trash.splice(trash.indexOf(t), 1);
+    return [item(t)];
+  },
+  trash_empty: (a) => {
+    const old = trash.filter((t) => t.root === a.root && (a.olderThan === null || now() - t.at >= a.olderThan));
+    for (const t of old) trash.splice(trash.indexOf(t), 1);
+    return old.map(item);
+  },
   resolve_in_terminal: () => null,
   service_status: () => serviceOn,
   service_set: (a) => {
@@ -971,6 +1053,8 @@ const commands: CommandHandlers = {
     if (a.apply) {
       r.gc = [];
       for (const m of checks.filter((m) => m.verdict === "prune")) {
+        const c = r.clones.find((x) => x.name === m.clone);
+        if (c) toTrash(r, c, "prune", m.reason);
         r.clones = r.clones.filter((c) => c.name !== m.clone);
         removed.push(m.clone);
       }

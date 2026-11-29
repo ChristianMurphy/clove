@@ -76,6 +76,7 @@ pub struct RepoStatus {
     pub freshness: Option<Freshness>,
     /// Files clove copies from the main checkout into the golden image and clones.
     pub copy: Vec<String>,
+    pub trash: crate::trash::TrashSummary,
 }
 
 impl Clove {
@@ -504,6 +505,7 @@ impl Clove {
             steps_detected: self.config.steps_detected,
             freshness: self.freshness()?,
             copy: self.golden_meta()?.map(|g| g.copied).unwrap_or_default(),
+            trash: self.trash_summary(),
         })
     }
 }

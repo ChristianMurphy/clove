@@ -80,13 +80,17 @@ terminal; as an agent, resolve them yourself.
 
 ## Remove it
 
-    clove rm <clone>               # unmount and delete; branch too, unless unpushed
+    clove rm <clone>               # unmount it into the trash; branch too, unless unpushed
     clove rm --keep-branch <clone> # keep the branch either way
+    clove restore <clone>          # bring it back from the trash, files as they were
+    clove trash                    # what the trash holds; `clove trash empty` deletes it
 
 Only remove clones you made in this session. Others may belong to the user
 or to another agent. `clove rm` refuses uncommitted changes; if a process
 still uses the clone it is removed as soon as nothing does. Don't pass
-`--force` unless the user asked to discard changes.
+`--force` unless the user asked to discard changes. A removed clone stays in
+the trash for `trash.keep` (7 days by default); don't `--purge` or empty
+the trash unless the user asked.
 
 `clove sessions <clone>` lists the agent sessions (Claude Code, Codex, pi,
 Antigravity) that made a clone, ran in it or on its branch: a quick way to
