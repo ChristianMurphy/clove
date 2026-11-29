@@ -87,32 +87,33 @@ prep() {
       clove new feat/login --no-cd
       work feat-login src/login.js "Validate the login form"
       echo "// wip" >>"$HOME/code/acme-web.clove/feat-login/acme-web/src/server.js"
-      clove new fix/nav-overflow --no-cd
-      work fix-nav-overflow src/server.js "Fix the nav overflow"
-      work fix-nav-overflow test.js "Cover the nav"
+      clove new fix/nav --no-cd
+      work fix-nav src/server.js "Fix the nav overflow"
+      work fix-nav test.js "Cover the nav"
       clove new try/zod-4 --no-cd
-      (clove run feat-login -- npm run dev >/dev/null 2>&1 &)
+      (clove run feat-login -- node src/server.js >/dev/null 2>&1 &)
       sleep 2 ;;
   esac
 }
 
 { seed_repo && prep; } >"$log" 2>&1 || { cat "$log" >&2; exit 1; }
+stty size >>"$log" 2>&1 || true
 cd "$repo"
 eval "$(clove shell-init bash)"
 
 prompt() { printf '\e[34m%s\e[0m \e[2m$\e[0m ' "${PWD/#$HOME/\~}"; }
 type_out() {
   local s=$1 i
-  for ((i = 0; i < ${#s}; i++)); do printf '%s' "${s:i:1}"; sleep 0.05; done
+  for ((i = 0; i < ${#s}; i++)); do printf '%s' "${s:i:1}"; sleep 0.04; done
 }
 # run <command> [seconds to hold the output]
 run() {
-  prompt; sleep 0.5
-  type_out "$1"; sleep 0.6; printf '\n'
+  prompt; sleep 0.4
+  type_out "$1"; sleep 0.4; printf '\n'
   eval "$1" || true
   cd "$PWD" 2>/dev/null || true
   __clove_env
-  sleep "${2:-2.5}"
+  sleep "${2:-2}"
 }
 finish() {
   prompt
@@ -126,21 +127,21 @@ sleep 1
 case $clip in
   new)
     run "clove new feat/login" 3.5
-    run "npm test" 3 ;;
+    run "npm test" 1.5 ;;
   checkpoint)
-    run "clove checkpoint feat-login" 2
-    run "clove run feat-login -- rm -rf src" 1
-    run "clove run feat-login -- ls" 2
-    run "clove rewind feat-login" 2.5
-    run "clove run feat-login -- ls src" 3 ;;
+    run "clove checkpoint feat-login" 1.5
+    run "clove run feat-login -- rm -rf src" 0.3
+    run "clove run feat-login -- ls" 1.5
+    run "clove rewind feat-login" 2
+    run "clove run feat-login -- ls src" 1 ;;
   trash)
-    run "clove rm feat-login" 2.5
-    run "clove trash" 2.5
-    run "clove restore feat-login" 2.5
-    run "clove ls" 3 ;;
+    run "clove rm feat-login" 2
+    run "clove trash" 2
+    run "clove restore feat-login" 1.5
+    run "clove ls" 1 ;;
   ls)
-    run "clove ls" 4
-    run "clove ps --all" 4 ;;
+    run "clove ls" 3
+    run "clove ps --all" 1.5 ;;
   *) echo "unknown clip: $clip" >&2; exit 1 ;;
 esac
 finish

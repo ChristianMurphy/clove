@@ -11,7 +11,7 @@ clips=("$@")
 for c in "${clips[@]}"; do
   echo "== $c: gif"
   DEMO_ROOT=/tmp/clove-demo-gif vhs "scripts/recordings/$c.tape"
-  gifsicle -O3 --lossy=40 --colors 128 -b "$out/$c.gif"
+  gifsicle -O3 -b "$out/$c.gif"
   pkill -f src/server.js || true
 
   echo "== $c: cast"
