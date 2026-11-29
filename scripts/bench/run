@@ -111,7 +111,7 @@ exec python3 scripts/bench/run bench --target local --machine {shlex.quote(args.
 def target_ci(args):
     ref = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=ROOT, text=True,
                          capture_output=True).stdout.strip()
-    cmd = ["gh", "workflow", "run", "bench-suite.yml", "--ref", ref, "-f", f"repos={','.join(args.repos)}",
+    cmd = ["gh", "workflow", "run", "bench-repos.yml", "--ref", ref, "-f", f"repos={','.join(args.repos)}",
            "-f", f"tools={','.join(args.tools)}", "-f", f"os={args.ci_os}"]
     if args.runs:
         cmd += ["-f", f"runs={args.runs}"]

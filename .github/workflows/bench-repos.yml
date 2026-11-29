@@ -1,4 +1,4 @@
-name: bench-suite
+name: bench-repos
 # The benchmark suite (scripts/bench/run) on GitHub's runners, one job per repo
 # and OS. Run by hand. Results are uploaded as artifacts; copy them into
 # scripts/bench/results/ and run `scripts/bench/run site`. See docs/benchmarks.md.
@@ -89,6 +89,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench-suite-${{ matrix.repo }}-${{ matrix.os }}
+          name: bench-repos-${{ matrix.repo }}-${{ matrix.os }}
           path: bench-results/
           if-no-files-found: ignore
