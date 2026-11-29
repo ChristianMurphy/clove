@@ -1904,6 +1904,19 @@ fn draw_detail(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
             ],
         ));
     }
+    if let Some(id) = &c.id {
+        tips.add(
+            lines.len(),
+            1,
+            Some(Tip::new(format!(
+                "CLOVE_ID={id}: unlike the name it survives renames and the trash, so name containers after it (docker compose -p clove-$CLOVE_ID)."
+            ))),
+        );
+        lines.push(kv(
+            "id",
+            vec![Span::raw(id.clone()), sep(), Span::styled("CLOVE_ID", muted())],
+        ));
+    }
     // Lineage and checkpoints, only when there are some.
     if let Some(p) = &c.forked_from {
         let (p, t) = cut(p, vw.saturating_sub(5));

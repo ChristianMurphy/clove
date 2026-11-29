@@ -353,7 +353,7 @@ fn clones_get_their_identity_and_the_lowest_free_port_slot() {
     let (t, mut c) = repo();
     let log = t.path().join("env.log");
     let print = format!(
-        "echo \"$CLOVE_CLONE|$CLOVE_REPO|$CLOVE_BRANCH|$CLOVE_PORT_OFFSET|$CLOVE_PATH\" >> {}",
+        "echo \"$CLOVE_CLONE|$CLOVE_REPO|$CLOVE_BRANCH|$CLOVE_PORT_OFFSET|$CLOVE_PATH|${{#CLOVE_ID}}\" >> {}",
         log.display()
     );
     c.config.exec = crate::Exec::None;
@@ -364,7 +364,7 @@ fn clones_get_their_identity_and_the_lowest_free_port_slot() {
     c.refresh(&Silent).unwrap();
     assert_eq!(
         lines(&log),
-        [format!("|app|||{}", c.golden_worktree().display())],
+        [format!("|app|||{}|0", c.golden_worktree().display())],
         "warm steps get no clone's identity"
     );
     std::fs::remove_file(&log).unwrap();
@@ -376,9 +376,9 @@ fn clones_get_their_identity_and_the_lowest_free_port_slot() {
     assert_eq!(
         lines(&log),
         [
-            format!("feat-a|app|feat/a|10|{}", wt("feat-a")),
-            format!("feat-b|app|feat/b|20|{}", wt("feat-b")),
-            format!("feat-c|app|feat/c|30|{}", wt("feat-c")),
+            format!("feat-a|app|feat/a|10|{}|8", wt("feat-a")),
+            format!("feat-b|app|feat/b|20|{}|8", wt("feat-b")),
+            format!("feat-c|app|feat/c|30|{}|8", wt("feat-c")),
         ]
     );
     assert_eq!(c.info("feat-b", false).unwrap().port_offset, Some(20));
@@ -405,6 +405,47 @@ fn clones_get_their_identity_and_the_lowest_free_port_slot() {
         !env.contains("CLOVE_BRANCH"),
         "a loaded shell would keep a stale branch: {env}"
     );
+}
+
+#[test]
+fn the_clone_id_survives_renames_the_trash_and_restore_as() {
+    let (_t, c) = repo();
+    let first = new(&c, "feat/x").id.expect("made at creation");
+    assert!(
+        first.len() == 8 && first.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{first}"
+    );
+    let other = new(&c, "feat/y").id.unwrap();
+    assert_ne!(first, other);
+
+    c.rename("feat-x", "renamed", &RenameOptions::default(), &Silent)
+        .unwrap();
+    assert_eq!(c.clone_id("renamed").unwrap(), first);
+    let env = std::fs::read_to_string(c.clone_mount("renamed").join(".clove-env")).unwrap();
+    assert!(env.contains(&format!("CLOVE_ID={first}\n")), "{env}");
+
+    force_rm(&c, "renamed");
+    assert_eq!(
+        c.restore("renamed", None, &Silent).unwrap().clone.id,
+        Some(first.clone())
+    );
+
+    force_rm(&c, "renamed");
+    let back = c.restore("renamed", Some("again"), &Silent).unwrap();
+    assert_eq!(back.clone.id, Some(first.clone()));
+    assert_eq!(c.identity("again").unwrap().id, first);
+    assert_eq!(c.clone_id("feat-y").unwrap(), other);
+}
+
+#[test]
+fn clones_without_an_id_get_one_on_next_use() {
+    let (_t, c) = repo();
+    new(&c, "feat/x");
+    std::fs::remove_file(c.clone_dir("feat-x").join("id")).unwrap();
+    assert_eq!(c.info("feat-x", false).unwrap().id, None);
+    let id = c.clone_env(&c.clone_worktree("feat-x"), "feat-x")["CLOVE_ID"].clone();
+    assert_eq!(c.info("feat-x", false).unwrap().id, Some(id.clone()));
+    assert_eq!(c.clone_id("feat-x").unwrap(), id);
 }
 
 #[test]

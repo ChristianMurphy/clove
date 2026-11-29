@@ -270,19 +270,20 @@ function Features() {
         flip
         kicker="clove env · teardown"
         title={<>Every clone {em("on its own ports.")}</>}
-        copy="Setup steps, clove run and your shell know which clone they're in: CLOVE_CLONE, CLOVE_BRANCH, and a port offset no other clone has. A step's teardown stops what its setup started before the clone goes."
+        copy="Setup steps, clove run and your shell know which clone they're in: CLOVE_CLONE, CLOVE_BRANCH, a port offset no other clone has, and a CLOVE_ID that survives renames. A step's teardown stops what its setup started before the clone goes."
       >
         <Term title="~/src/mono.clove/feat-login/mono">
           <L>
             <Prompt cmd="clove" args="env" />
           </L>
           <L at={250}>{"export CLOVE_CLONE='feat-login'"}</L>
+          <L at={300}>{"export CLOVE_ID='3fa2c91b'"}</L>
           <L at={350}>{"export CLOVE_PORT_OFFSET='20'"}</L>
           <L at={600}>
             <Prompt cmd="clove" args="rm feat-login" />
           </L>
           <L at={850} c="var(--muted)">
-            {"  teardown services  docker compose -p clove-feat-login down -v"}
+            {"  teardown services  docker compose -p clove-3fa2c91b down -v"}
           </L>
           <L at={1050} c="var(--bottle)">
             ✓ removed feat-login

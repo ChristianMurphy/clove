@@ -192,6 +192,7 @@ export function seed(): Map<string, MockRepo> {
         head: "8f3c2a1e9b7d",
         checkpoints: 2,
         port_offset: 10,
+        id: "3fa2c91b",
       }),
       // A fork of the one above (`clove fork`), trying another approach.
       clone("mono", {

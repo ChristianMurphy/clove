@@ -1194,6 +1194,7 @@ const commands: CommandHandlers = {
     const vars = {
       CLOVE_BRANCH: c.branch ?? "",
       CLOVE_CLONE: c.name,
+      CLOVE_ID: c.id ?? "",
       CLOVE_PATH: c.path,
       CLOVE_PORT_OFFSET: String(c.port_offset ?? 0),
       CLOVE_REPO: get(a.root).status.name,

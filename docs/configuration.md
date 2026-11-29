@@ -100,12 +100,14 @@ Every command clove runs in a clone (setup and teardown steps, `clove run`) gets
 | Variable | Value |
 |---|---|
 | `CLOVE_CLONE` | the clone's name, e.g. `feat-login` |
+| `CLOVE_ID` | a random 8-hex id, e.g. `3fa2c91b`, that never changes |
 | `CLOVE_PATH` | its worktree |
 | `CLOVE_REPO` | the repo's name |
 | `CLOVE_BRANCH` | its branch; empty when detached |
 | `CLOVE_PORT_OFFSET` | its slot times 10: `10`, `20`, ... |
 
 - **The port offset** comes from a slot each clone gets when it's made: the lowest one free among the repo's clones, from 1, so the main checkout keeps offset 0. It stays with the clone, renames included, and frees up when the clone is removed. Add it to your dev servers' ports: `PORT=$((3000 + CLOVE_PORT_OFFSET))`.
+- **The id** is made with the clone and kept for its whole life: `clove rename`, the trash and `clove restore` (`--as` too) don't change it, while `CLOVE_CLONE` follows the name. Clones made before it existed get one the next time clove uses them. Name anything that has to outlive a rename after the id, not the name.
 - **Warm steps** run in the golden image, not a clone: they get `CLOVE_PATH` and `CLOVE_REPO` only.
 - **In your shell:** the shell integration loads them on `cd` (all but `CLOVE_BRANCH`, which a checkout can change). Elsewhere, or for the branch, `eval "$(clove env)"` inside a clone, or `clove env <clone> --json`.
 
@@ -114,9 +116,11 @@ A step's `teardown` runs in the clone before it's removed, by `clove rm`, prune,
 ```toml
 [[add_step]]
 name = "services"
-setup = "docker compose -p clove-$CLOVE_CLONE up -d"
-teardown = "docker compose -p clove-$CLOVE_CLONE down -v"
+setup = "docker compose -p clove-$CLOVE_ID up -d"
+teardown = "docker compose -p clove-$CLOVE_ID down -v"
 ```
+
+The project is named after `CLOVE_ID` rather than `CLOVE_CLONE`: after `clove rename feat-login login`, a `-p clove-$CLOVE_CLONE` teardown would look for `clove-login`, miss the `clove-feat-login` containers and leave them running.
 
 - Teardowns run last step first, with the clone mounted and its environment set; output streams and lands in `~/.clove/repos/<id>/logs/<clone>-teardown-<step>.log`.
 - They run before clove waits on processes using the clone, since a container with it bind-mounted may be one of them.
