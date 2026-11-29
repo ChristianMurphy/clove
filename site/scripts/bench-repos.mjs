@@ -2,8 +2,10 @@
 // the JSON files the bench-repos workflow uploads (scripts/bench_repos.py).
 //
 //   gh run download <run id> -D runs/
-//   node scripts/bench-repos.mjs runs/
+//   node scripts/bench-repos.mjs [--clove "<label>"] runs/
 //
+// --clove names the clove build when the binary's own version is the
+// Cargo.toml placeholder (a run from a branch, not a release).
 // Takes files or directories. A repo and OS already in the data file is
 // replaced; the others stay, so a run of one repo updates only its rows.
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -25,6 +27,20 @@ function machine(m) {
   return [m.runner, m.cpu, `${m.cpus} vCPU`, mem].filter(Boolean).join(", ");
 }
 
+/** The setup as one line: the command for a single step, else the steps by tool. */
+function setup(r) {
+  if (r.setup) return r.setup;
+  const steps = r.steps ?? [];
+  if (steps.length === 1) return steps[0].warm;
+  const count = new Map();
+  for (const s of steps) {
+    const k = s.tool ?? s.name;
+    count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  const tools = [...count].map(([k, n]) => (n > 1 ? `${k} ×${n}` : k));
+  return `${steps.length} steps: ${tools.join(", ")}`;
+}
+
 function row(r) {
   const b = r.baseline.median;
   const cold = r.clove.cold.median;
@@ -36,11 +52,11 @@ function row(r) {
     os: os(r.machine),
     runner: r.machine.runner || null,
     machine: machine(r.machine),
-    clove_version: r.clove_version.replace(/^clove /, ""),
+    clove_version: label ?? r.clove_version.replace(/^clove /, ""),
     clove_commit: r.clove_commit ? r.clove_commit.slice(0, 7) : null,
     iterations: r.iterations,
     tracked_files: r.tracked_files,
-    setup: r.setup,
+    setup: setup(r),
     after_new: r.after_new ?? null,
     worktree_s: b.total_s,
     worktree_bytes: b.disk_bytes,
@@ -51,7 +67,10 @@ function row(r) {
   };
 }
 
-const paths = process.argv.slice(2);
+const args = process.argv.slice(2);
+const at = args.indexOf("--clove");
+const label = at >= 0 ? args.splice(at, 2)[1] : null;
+const paths = args;
 if (!paths.length) {
   console.error("usage: bench-repos.mjs <bench_repos.py json files or dirs>...");
   process.exit(1);

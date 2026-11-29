@@ -48,8 +48,10 @@ const rank = (r: string) => (ORDER.includes(r) ? ORDER.indexOf(r) : ORDER.length
 /** Where clove gains little, said next to the row. Derived from the data, so it can't drift. */
 function weakNote(r: RepoRow): string | null {
   const ratio = r.worktree_s / r.clove_s;
+  if (r.after_new && r.os === "macos")
+    return `The clove side includes "${r.after_new}" in the clone. cargo rebuilds about 130 crates there: their build outputs point into the golden image, which macOS unmounts after init. A clove limitation, not a benchmark setting.`;
   if (r.after_new)
-    return `The clove side includes "${r.after_new}" in the clone: cargo rebuilds there, so a clone is ${seconds(r.clove_s)} from a build, not seconds.`;
+    return `The clove side includes "${r.after_new}" in the clone, which relinks the zed binary: ${seconds(r.clove_s)} from a build.`;
   if (ratio < 4)
     return `The baseline is already cheap here: the package manager links from its cache. ${seconds(r.worktree_s)} for a worktree against ${seconds(r.clove_s)} cold.`;
   return null;
@@ -416,9 +418,11 @@ export function Benchmarks() {
           title="Time and new disk per worktree"
           copy={
             <>
-              Baseline: {code("git worktree add")} plus the project's own install, from a warm
-              package cache. clove: {code("clove new")} from the golden image. Disk is the drop in
-              free space. Medians, clove {versions}.
+              Both sides run the same setup: the steps {code("clove init")} detects, plus the builds
+              each project's contributing guide runs before you can work. Baseline:{" "}
+              {code("git worktree add")} then that setup, from warm package caches. clove:{" "}
+              {code("clove new")} from the golden image. Disk is the drop in free space. Medians,
+              clove {versions}.
             </>
           }
         >
@@ -460,9 +464,9 @@ export function Benchmarks() {
               Each install runs from a warm pnpm store, yarn cache, uv cache or cargo registry. A
               lockfile change would add downloads this doesn't time.
             </Item>
-            <Item title="Setup is the install only.">
-              Codegen, builds (other than zed's) and dev shells are left out. They add to every
-              worktree and to {code("clove init")}, not to {code("clove new")}.
+            <Item title="Ready to work, not ready to serve.">
+              Setup stops at installs and builds. Anything that needs Docker or a database, like
+              cal.com's {code("yarn dx")}, is left out on both sides.
             </Item>
             <Item title="clove init costs more than one worktree.">
               It installs into a fresh volume, where pnpm and uv copy instead of linking. It runs
