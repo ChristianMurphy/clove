@@ -6,6 +6,7 @@ import { api } from "./api";
 import { listen } from "./bridge";
 import { startOp } from "./ops";
 import { APP_LABELS, getPrefs } from "./prefs";
+import { arrange } from "./repo-order";
 import type { AppId, CloneProcess, Layer, Removed, RepoRef } from "./types";
 import { setUi } from "./ui";
 
@@ -191,6 +192,28 @@ export function useRepos() {
  */
 export function useRepoList() {
   return useQuery({ queryKey: keys.repoList, queryFn: api.repoList, refetchInterval: POLL_MS });
+}
+
+/** Reorders the repos; the cached lists move at once, then reload. */
+export function useSetRepoOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (roots: string[]) => api.setRepoOrder(roots),
+    onMutate: async (roots) => {
+      await qc.cancelQueries({ queryKey: keys.repos });
+      const lists = [keys.repos, keys.repoList] as const;
+      const before = lists.map((k) => qc.getQueryData<{ root: string }[]>(k));
+      for (const k of lists) qc.setQueryData<{ root: string }[]>(k, (v) => v && arrange(v, roots));
+      return { before };
+    },
+    onError: (e, _roots, ctx) => {
+      [keys.repos, keys.repoList].forEach((k, i) => {
+        qc.setQueryData(k, ctx?.before[i]);
+      });
+      toast.error("Could not save the repo order", { description: String(e) });
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.repos }),
+  });
 }
 
 /** The repo for a route id: from the repos list, or the quick list until that loads. */

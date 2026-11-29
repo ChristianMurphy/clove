@@ -204,6 +204,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::repos,
             commands::repo_list,
+            commands::set_repo_order,
             commands::repo_status,
             commands::forget_cache,
             commands::clones,

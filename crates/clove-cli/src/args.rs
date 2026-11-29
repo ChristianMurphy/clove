@@ -154,6 +154,7 @@ pub enum Cmd {
     #[command(args_conflicts_with_subcommands = true)]
     Config(ConfigArgs),
     /// Every repo clove manages: clones, golden image state, merged clones.
+    #[command(args_conflicts_with_subcommands = true)]
     Repos(ReposArgs),
     /// Refresh the PR cache `clove ls` shows (run in the background by ls).
     #[command(hide = true)]
@@ -746,10 +747,25 @@ pub struct ConfigArgs {
 
 #[derive(Args)]
 pub struct ReposArgs {
+    #[command(subcommand)]
+    pub action: Option<ReposAction>,
     /// Instead, git repos on this machine clove doesn't manage yet, most
     /// recently used first (looks in the usual code folders).
     #[arg(long)]
     pub candidates: bool,
+}
+
+#[derive(Subcommand)]
+pub enum ReposAction {
+    /// Move a repo in the list every surface shows (CLI, TUI, app).
+    Move {
+        /// Its name, or a path in it.
+        #[arg(add = ArgValueCompleter::new(complete::repos))]
+        repo: String,
+        /// Where it goes: 1 is first; past the end is last.
+        #[arg(value_parser = clap::value_parser!(u32).range(1..))]
+        position: u32,
+    },
 }
 
 #[derive(Args)]

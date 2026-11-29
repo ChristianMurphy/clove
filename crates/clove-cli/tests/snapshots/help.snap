@@ -962,6 +962,11 @@ exit: 0
 Every repo clove manages: clones, golden image state, merged clones
 
 Usage: clove repos [OPTIONS]
+       clove repos <COMMAND>
+
+Commands:
+  move  Move a repo in the list every surface shows (CLI, TUI, app)
+  help  Print this message or the help of the given subcommand(s)
 
 Options:
   -C <DIR>          Run as if started in <DIR>
@@ -970,6 +975,23 @@ Options:
       --json        Machine-readable output on stdout
   -v, --verbose     Show every line of step output
   -h, --help        Print help
+--- stderr
+$ clove repos move --help
+exit: 0
+--- stdout
+Move a repo in the list every surface shows (CLI, TUI, app)
+
+Usage: clove repos move [OPTIONS] <REPO> <POSITION>
+
+Arguments:
+  <REPO>      Its name, or a path in it
+  <POSITION>  Where it goes: 1 is first; past the end is last
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
 --- stderr
 $ clove deinit --help
 exit: 0

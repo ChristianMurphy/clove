@@ -13,6 +13,8 @@ export function normStep(s: Partial<Step> & { name: string }): Step {
 export const api = {
   repos: () => invoke("repos"),
   repoList: () => invoke("repo_list"),
+  /** Saves the order every surface lists repos in; repos left out keep theirs, after. */
+  setRepoOrder: (roots: string[]) => invoke("set_repo_order", { roots }),
   forgetCache: () => invoke("forget_cache"),
   status: (root: string) => invoke("repo_status", { root }).then((s) => ({ ...s, steps: s.steps.map(normStep) })),
   clones: (root: string, status: boolean) => invoke("clones", { root, status }),

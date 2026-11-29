@@ -94,6 +94,12 @@ pub async fn repo_list() -> CmdResult<Vec<RepoRef>> {
     .await
 }
 
+/// Saves the order every surface lists repos in: `roots` first, the rest after.
+#[tauri::command]
+pub async fn set_repo_order(roots: Vec<PathBuf>) -> CmdResult<()> {
+    block(move || clove_core::repo_order::set(&roots).map(|_| ())).await
+}
+
 /// One thread per repo: each costs a few git calls, and a cold disk made
 /// them add up to seconds at startup.
 #[tauri::command]

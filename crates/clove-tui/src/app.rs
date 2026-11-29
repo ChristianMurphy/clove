@@ -40,6 +40,8 @@ pub enum Effect {
     SetConfig(ConfigWrite),
     /// Persist panel sizes.
     SaveLayout,
+    /// Persist the order of the repos (`clove_core::repo_order`).
+    SaveRepoOrder(Vec<PathBuf>),
     /// Look for git repos clove doesn't manage yet.
     FindRepos,
     /// Work out what `init` would do for this path.
@@ -792,18 +794,26 @@ impl App {
         }
     }
 
-    /// Adds repos clove learned about (e.g. after an init) without reordering,
-    /// and takes their fresh summaries.
+    /// Takes the repos in clove's order (another surface may have moved one)
+    /// with their fresh summaries, and stays on the same repo. A repo clove
+    /// doesn't list yet (opened from inside it, before init) stays first.
     fn merge_repos(&mut self, repos: Vec<RepoTab>) {
-        for r in repos {
-            match self.repos.iter_mut().find(|x| x.root == r.root) {
-                Some(x) => {
-                    if r.summary.is_some() {
-                        x.summary = r.summary;
-                    }
+        let current = self.root();
+        let mut old = std::mem::take(&mut self.repos);
+        let mut merged = Vec::with_capacity(repos.len());
+        for mut r in repos {
+            if let Some(i) = old.iter().position(|x| x.root == r.root) {
+                let x = old.remove(i);
+                if r.summary.is_none() {
+                    r.summary = x.summary;
                 }
-                None => self.repos.push(r),
             }
+            merged.push(r);
+        }
+        old.extend(merged);
+        self.repos = old;
+        if let Some(i) = current.and_then(|c| self.repos.iter().position(|r| r.root == c)) {
+            self.repo_idx = i;
         }
     }
 

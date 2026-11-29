@@ -590,11 +590,25 @@ Every repo clove manages: clones, golden image state, merged clones
 
 ```
 clove repos [OPTIONS]
+clove repos <COMMAND>
 ```
 
 | Argument | Description |
 |---|---|
 | `--candidates` | Instead, git repos on this machine clove doesn't manage yet, most recently used first (looks in the usual code folders) |
+
+## clove repos move
+
+Move a repo in the list every surface shows (CLI, TUI, app)
+
+```
+clove repos move [OPTIONS] <REPO> <POSITION>
+```
+
+| Argument | Description |
+|---|---|
+| `<REPO>` | Its name, or a path in it |
+| `<POSITION>` | Where it goes: 1 is first; past the end is last |
 
 ## clove deinit
 
