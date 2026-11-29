@@ -36,6 +36,22 @@ Installs `skills/clove/SKILL.md` and `extensions/clove.js` in `~/.pi/agent`, or 
 
 Pi's `ExtensionAPI` has no native `WorktreeCreate` or `WorktreeRemove` hooks. The extension uses `before_agent_start` to add a repo-aware prompt guideline in repos clove manages, and registers the same `clove_new`, `clove_list` and `clove_remove` tools as the OpenCode plugin when a session starts in one. It leaves other repos alone. A second `before_agent_start` handler runs `clove hook attention --agent pi` and, when the clone's PR needs attention and that changed since Pi was last told, adds it as a message, so Pi hears it when you next prompt.
 
+## After an upgrade
+
+What `clove agents install` writes belongs to the clove version that wrote it, so new hooks and instructions would otherwise wait for you to run it again. Instead, the first run of a newer clove refreshes it: any CLI command, the TUI, the app, or the service's next tick. The CLI says so on stderr, once:
+
+```
+clove: updated the agent setup for clove 0.1.34 (Claude Code skill, Claude Code hooks); restart running agent sessions to pick it up
+```
+
+The TUI and the app show it as a notice. When the service did it, the next CLI command, TUI or app start tells you. `--json` runs, hooks and the service stay quiet and leave the notice for later.
+
+Only pieces clove wrote and nobody changed since are rewritten. `~/.clove/agents.json` keeps the version that last wrote the setup and a hash of clove's part of each file. A piece that is missing (never installed, or taken out by `clove agents remove` or by hand) stays missing, and one you edited (a hook taken out of `settings.json`, say) stays as you left it; `clove doctor` and `clove agents status` still call it outdated, and `clove agents install` puts it back. An older clove (the app and the CLI at different versions) never rewrites what a newer one wrote.
+
+When clove's version hasn't changed, the check reads that one small file and nothing else.
+
+To turn it off, set `auto_update = false` under `[agents]` in `~/.config/clove/config.toml` (`clove config set agents.auto_update false --layer all` in any managed repo, or the app's Settings with "all repos"), or set `CLOVE_NO_AGENT_UPDATE=1`. `CLOVE_NO_AGENT_HOOKS=1` turns it off too, along with every other write to agents' files.
+
 ## Their sessions
 
 clove also reads the agents' own logs, locally, to link each session to the clone it made or worked in: `clove sessions`, `J` in the TUI, and the app's sessions page, where a session reads as a conversation and a live one follows as the agent writes. → [Agent sessions](commands.md#agent-sessions)
@@ -48,4 +64,4 @@ clove also reads the agents' own logs, locally, to link each session to the clon
 - `clove hook attention` is the PR attention hook (Claude Code JSON on stdin; `--agent pi --dir <path>` for plain text).
 - `clove agents status` shows what's installed.
 - `clove agents remove` takes the integration out.
-- `clove doctor` flags missing or outdated integrations.
+- `clove doctor` flags missing or outdated integrations, including pieces an upgrade left alone because you changed them.

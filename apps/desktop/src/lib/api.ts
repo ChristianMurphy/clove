@@ -46,6 +46,8 @@ export const api = {
   serviceSet: (install: boolean) => invoke("service_set", { install }),
   agentsStatus: () => invoke("agents_status"),
   agentsSet: (install: boolean) => invoke("agents_set", { install }),
+  /** Refreshes an outdated agent setup after an upgrade; what changed, once. */
+  agentsUpdate: () => invoke("agents_update"),
   history: (limit: number) => invoke("history", { limit }),
   trash: () => invoke("trash"),
   /** `query` is a trash entry id or a clone name; `asName` restores under another name. */

@@ -30,6 +30,7 @@ export const keys = {
   prs: (root: string) => ["prs", root] as const,
   service: ["service"] as const,
   agents: ["agents"] as const,
+  agentsUpdate: ["agents-update"] as const,
   history: ["history"] as const,
   trash: ["trash"] as const,
   stats: ["stats"] as const,
@@ -376,6 +377,28 @@ export function useAgentsToggle() {
     onError: (e) => toast.error("Could not change agent instructions", { description: String(e) }),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.agents }),
   });
+}
+
+/**
+ * Keeps the agent setup current after an upgrade, as the CLI does on start,
+ * and says once what it refreshed (here or in the service).
+ */
+export function useAgentsUpdateToasts() {
+  const qc = useQueryClient();
+  const { data } = useQuery({
+    queryKey: keys.agentsUpdate,
+    queryFn: api.agentsUpdate,
+    refetchInterval: 10 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  useEffect(() => {
+    if (!data) return;
+    toast.info(`Agent setup updated for clove ${data.version}`, {
+      description: `${data.what.join(", ")}. Restart running agent sessions to pick it up.`,
+    });
+    void qc.invalidateQueries({ queryKey: keys.agents });
+  }, [data, qc]);
 }
 
 /** What clove removed in every repo, newest first. */

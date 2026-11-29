@@ -21,6 +21,11 @@ fn main() {
     clap_complete::CompleteEnv::with_factory(Cli::command).complete();
     let cli = Cli::parse();
     let hint = wants_upgrade_hint(&cli);
+    if let Some(seen) = agent_update_mode(&cli)
+        && let Some(u) = clove_core::agent_update::check(seen)
+    {
+        eprintln!("clove: {}", u.message());
+    }
     // The context (its reporter's live line) is gone before anything else prints.
     let res = cmd::run(&Ctx::new(&cli), cli.cmd.as_ref());
     if let Err(e) = res {
@@ -41,6 +46,29 @@ fn main() {
             paint(DIM, format!("clove v{v} is available: clove upgrade"))
         );
     }
+}
+
+/// Whether to keep the agent setup current first, and whether a person sees
+/// it: not for the service's and hooks' runs, nor `--json` and `guide` ones
+/// agents make.
+/// The TUI does its own; `agents` and `upgrade` are about this very setup.
+fn agent_update_mode(cli: &Cli) -> Option<bool> {
+    let background = match &cli.cmd {
+        None | Some(Cmd::Tui | Cmd::Agents(_) | Cmd::Upgrade(_)) => return None,
+        Some(Cmd::Refresh(a)) => a.all_repos,
+        Some(Cmd::Mount(a)) => a.all_repos,
+        Some(
+            Cmd::Hook(_)
+            | Cmd::WatchPrs(_)
+            | Cmd::CheckPrs
+            | Cmd::RemovePending
+            | Cmd::Spare(_)
+            | Cmd::ShellInit(_)
+            | Cmd::Guide,
+        ) => true,
+        Some(_) => false,
+    };
+    Some(!background && !cli.json)
 }
 
 /// Commands a person typed in a terminal get the "new version" hint; ones

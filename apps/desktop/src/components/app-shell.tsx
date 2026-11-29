@@ -6,7 +6,15 @@ import { useHotkey } from "@/hooks/use-hotkey";
 import { cycleAppearance } from "@/hooks/use-theme";
 import { listen } from "@/lib/bridge";
 import { setPrefs, usePrefs } from "@/lib/prefs";
-import { keys, useAutoPruneToasts, useCheckUpgradeNow, useRepoChanges, useRepoList, useUpgrade } from "@/lib/queries";
+import {
+  keys,
+  useAgentsUpdateToasts,
+  useAutoPruneToasts,
+  useCheckUpgradeNow,
+  useRepoChanges,
+  useRepoList,
+  useUpgrade,
+} from "@/lib/queries";
 import { getUi, setUi } from "@/lib/ui";
 import { AddRepoDialog } from "./add-repo-dialog";
 import { CommandPalette } from "./command-palette";
@@ -25,6 +33,7 @@ export function AppShell() {
   const navigate = useNavigate();
   useRepoChanges();
   useAutoPruneToasts();
+  useAgentsUpdateToasts();
   useUpgradeWatch();
   const { data: repos } = useRepoList();
   const params = useParams({ strict: false }) as { repoId?: string };

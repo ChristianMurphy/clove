@@ -79,6 +79,7 @@ pub fn run(start_dir: &Path) -> Result<()> {
         .ok()
     };
     app.poll.watching = watcher.is_some();
+    worker::check_agents(tx.clone());
 
     while app.exit.is_none() {
         app.now_ms = start.elapsed().as_millis() as u64;

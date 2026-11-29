@@ -22,4 +22,5 @@ prune.auto  false  default
 trash.keep  [T]  default
 update.strategy  rebase  default
 update.resolver  claude  default
+agents.auto_update  true  default
 --- stderr

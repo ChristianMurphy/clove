@@ -2328,6 +2328,20 @@ fn agents_install_warns_about_skips_without_claiming_removal() {
 }
 
 #[test]
+fn an_agent_setup_refresh_shows_a_toast_and_reloads() {
+    let mut app = app();
+    app.poll.loaded_ms = Some(1);
+    app.on_msg(Msg::AgentsUpdated(clove_core::agent_update::Updated {
+        version: "0.2.0".into(),
+        what: vec!["Claude Code hooks".into()],
+    }));
+    assert!(app.toasts.iter().any(|t| t.kind == ToastKind::Info
+        && t.text
+            == "updated the agent setup for clove 0.2.0 (Claude Code hooks); restart running agent sessions to pick it up"));
+    assert_eq!(app.poll.loaded_ms, None);
+}
+
+#[test]
 fn l_lists_what_clove_removed_and_how_to_get_it_back() {
     use clove_core::history::{By, Kind, Removed};
     let mut app = app_with(true, vec![]);

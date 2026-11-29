@@ -555,7 +555,7 @@ clove config get [OPTIONS] [KEY]
 
 | Argument | Description |
 |---|---|
-| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `trash.keep`, `update.strategy`, `update.resolver` |
+| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `trash.keep`, `update.strategy`, `update.resolver`, `agents.auto_update` |
 
 ## clove config set
 
@@ -567,7 +567,7 @@ clove config set [OPTIONS] <KEY> <VALUE>
 
 | Argument | Description |
 |---|---|
-| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `trash.keep`, `update.strategy`, `update.resolver` |
+| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `trash.keep`, `update.strategy`, `update.resolver`, `agents.auto_update` |
 | `<VALUE>` |  |
 | `--layer <LAYER>` | Which file: you (this repo, only you), team (.clove.toml) or all (every repo, only you). Default: `you`. One of `all`, `team`, `you` |
 
@@ -581,7 +581,7 @@ clove config unset [OPTIONS] <KEY>
 
 | Argument | Description |
 |---|---|
-| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `trash.keep`, `update.strategy`, `update.resolver` |
+| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `trash.keep`, `update.strategy`, `update.resolver`, `agents.auto_update` |
 | `--layer <LAYER>` | Default: `you`. One of `all`, `team`, `you` |
 
 ## clove repos

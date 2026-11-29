@@ -218,6 +218,7 @@ const FIELDS: [string, string, string, FieldKind, string | null, string][] = [
   ["refresh.max_age", "max age", "freshness", { type: "duration" }, "24h", "stale after this long, e.g. 12h, 2d"],
   ["refresh.max_behind", "max behind", "freshness", { type: "int" }, "100", "stale this many commits behind"],
   ["prune.auto", "auto prune", "cleanup", { type: "bool" }, "false", "the service removes merged, clean, idle clones"],
+  ["agents.auto_update", "update agents", "agents", { type: "bool" }, "true", "refresh agent setup on upgrade"],
 ];
 const LAYER_IDS: Layer[] = ["all", "team", "you"];
 const settings = new Map<string, Record<string, string>[]>();
@@ -958,6 +959,7 @@ const commands: CommandHandlers = {
     return null;
   },
   agents_status: () => agentsState,
+  agents_update: () => null,
   agents_set: (a) => {
     agentsState = a.install ? "installed" : "missing";
     return { state: agentsState, opencode_skipped: false, skipped_foreign: 0 } satisfies AgentsSetResult;
