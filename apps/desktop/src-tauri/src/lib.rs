@@ -239,6 +239,7 @@ pub fn run() {
             commands::clone_diff,
             commands::clone_file,
             commands::list_checkpoints,
+            commands::clone_env,
             commands::checkpoint_clone,
             commands::drop_checkpoint,
             commands::clone_processes,

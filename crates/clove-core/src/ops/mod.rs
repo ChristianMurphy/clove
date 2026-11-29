@@ -1,6 +1,6 @@
 //! The operations on a repo and its clones, one module per verb:
 //! `golden` (init, refresh, fetch, deinit), `create` (new), `setup`,
-//! `registration` (git worktree admin dirs), `remove`, `mount`, `status`
+//! `registration` (git worktree admin dirs), `teardown`, `remove`, `mount`, `status`
 //! (info, list, freshness) and `gc`. Fork, rewind and rename live in
 //! `checkpoint` and `rename`; the spare in `spare`.
 //!
@@ -25,6 +25,7 @@ mod registration;
 mod remove;
 mod setup;
 mod status;
+mod teardown;
 #[cfg(test)]
 mod tests;
 
@@ -36,6 +37,7 @@ pub(crate) use registration::{admin_registration_matches, drop_admin_registratio
 pub(crate) use remove::kept_branch;
 pub use remove::{PENDING_FILE, Removal, RemoveOptions};
 pub use status::{BranchCandidate, Freshness, GoldenStatus, RepoStatus, RepoSummary};
+pub use teardown::Teardown;
 
 impl Clove {
     pub(crate) fn lock(&self) -> Result<FileLock> {

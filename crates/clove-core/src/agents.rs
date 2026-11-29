@@ -42,6 +42,7 @@ are named after the branch, with `/` turned into `-`.
 
     clove path <clone>             # its path, mounting it if needed
     clove run <clone> -- <cmd>     # run a command there, in its dev environment
+    clove env [clone] --json       # CLOVE_CLONE, CLOVE_PORT_OFFSET (dev server ports), ...
     clove setup                    # after a pull/rebase changed lockfiles: reinstall what changed
     clove ls --json                # clones with branch, changes, PR state
     clove stats --json             # how long clones take, and which step took it

@@ -325,3 +325,131 @@ fn deinit_only_without_clones() {
     assert!(!c.state.exists());
     assert!(!c.config.clone_root.exists());
 }
+
+fn step(name: &str, f: impl FnOnce(&mut crate::Step)) -> crate::Step {
+    let mut s = crate::Step {
+        name: name.into(),
+        wrap: false,
+        ..Default::default()
+    };
+    f(&mut s);
+    s
+}
+
+fn lines(p: &Path) -> Vec<String> {
+    std::fs::read_to_string(p)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn clones_get_their_identity_and_the_lowest_free_port_slot() {
+    let (t, mut c) = repo();
+    let log = t.path().join("env.log");
+    let print = format!(
+        "echo \"$CLOVE_CLONE|$CLOVE_REPO|$CLOVE_BRANCH|$CLOVE_PORT_OFFSET|$CLOVE_PATH\" >> {}",
+        log.display()
+    );
+    c.config.exec = crate::Exec::None;
+    c.config.steps = vec![step("print", |s| {
+        s.warm = Some(print.clone());
+        s.setup = Some(print.clone());
+    })];
+    c.refresh(&Silent).unwrap();
+    assert_eq!(
+        lines(&log),
+        [format!("|app|||{}", c.golden_worktree().display())],
+        "warm steps get no clone's identity"
+    );
+    std::fs::remove_file(&log).unwrap();
+
+    for b in ["feat/a", "feat/b", "feat/c"] {
+        new(&c, b);
+    }
+    let wt = |n: &str| c.clone_worktree(n).display().to_string();
+    assert_eq!(
+        lines(&log),
+        [
+            format!("feat-a|app|feat/a|10|{}", wt("feat-a")),
+            format!("feat-b|app|feat/b|20|{}", wt("feat-b")),
+            format!("feat-c|app|feat/c|30|{}", wt("feat-c")),
+        ]
+    );
+    assert_eq!(c.info("feat-b", false).unwrap().port_offset, Some(20));
+
+    c.remove("feat-b", &RemoveOptions::default(), &Silent).unwrap();
+    assert_eq!(
+        new(&c, "feat/d").port_offset,
+        Some(20),
+        "the freed slot is reused"
+    );
+    assert_eq!(c.port_slot("feat-a").unwrap(), 1, "a slot stays with its clone");
+
+    let id = c.identity("feat-d").unwrap();
+    assert_eq!(
+        (id.slot, id.port_offset, id.branch.as_deref()),
+        (2, 20, Some("feat/d"))
+    );
+    let env = std::fs::read_to_string(c.clone_mount("feat-d").join(".clove-env")).unwrap();
+    assert!(
+        env.contains("CLOVE_CLONE=feat-d\n") && env.contains("CLOVE_PORT_OFFSET=20\n"),
+        "{env}"
+    );
+    assert!(
+        !env.contains("CLOVE_BRANCH"),
+        "a loaded shell would keep a stale branch: {env}"
+    );
+}
+
+#[test]
+fn teardown_runs_last_step_first_and_a_failure_warns_unless_strict() {
+    let (t, mut c) = repo();
+    let log = t.path().join("teardown.log");
+    let say = |w: &str| {
+        format!(
+            "echo \"{w} $CLOVE_CLONE $(basename \"$PWD\")\" >> {}",
+            log.display()
+        )
+    };
+    c.config.exec = crate::Exec::None;
+    c.config.steps = vec![
+        step("db", |s| s.teardown = Some(say("db"))),
+        step("web", |s| s.teardown = Some(format!("{}; exit 3", say("web")))),
+    ];
+    new(&c, "one");
+    let warnings = std::sync::Mutex::new(vec![]);
+    let r = |e: crate::Event| {
+        if let crate::Event::Warn { message } = e {
+            warnings.lock().unwrap().push(message);
+        }
+    };
+    c.remove("one", &RemoveOptions::default(), &r).unwrap();
+    assert_eq!(lines(&log), ["web one app", "db one app"]);
+    assert!(
+        c.clone_meta("one").unwrap().is_none(),
+        "a failed teardown doesn't stop the removal"
+    );
+    let w = warnings.into_inner().unwrap();
+    assert!(w.len() == 1 && w[0].contains("teardown web failed"), "{w:?}");
+
+    std::fs::remove_file(&log).unwrap();
+    new(&c, "two");
+    let strict = RemoveOptions {
+        teardown: crate::Teardown::Strict,
+        ..Default::default()
+    };
+    let err = c.remove_or_defer("two", &strict, &Silent).unwrap_err();
+    assert!(format!("{err:#}").contains("`two` is kept"), "{err:#}");
+    assert!(c.info("two", false).unwrap().mounted, "nothing was removed");
+
+    std::fs::remove_file(&log).unwrap();
+    let skip = RemoveOptions {
+        teardown: crate::Teardown::Skip,
+        ..Default::default()
+    };
+    c.remove_or_defer("two", &skip, &Silent).unwrap();
+    assert!(!log.exists());
+    assert!(c.clone_meta("two").unwrap().is_none());
+}

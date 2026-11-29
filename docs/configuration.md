@@ -89,3 +89,33 @@ warm = "pnpm run build-deps"
 setup = "pnpm run build-deps"
 watch = ["common/javascript", "packages/inkwell", "pnpm-lock.yaml"]
 ```
+
+## Clone identity and teardown
+
+Every command clove runs in a clone (setup and teardown steps, `clove run`) gets:
+
+| Variable | Value |
+|---|---|
+| `CLOVE_CLONE` | the clone's name, e.g. `feat-login` |
+| `CLOVE_PATH` | its worktree |
+| `CLOVE_REPO` | the repo's name |
+| `CLOVE_BRANCH` | its branch; empty when detached |
+| `CLOVE_PORT_OFFSET` | its slot times 10: `10`, `20`, ... |
+
+- **The port offset** comes from a slot each clone gets when it's made: the lowest one free among the repo's clones, from 1, so the main checkout keeps offset 0. It stays with the clone, renames included, and frees up when the clone is removed. Add it to your dev servers' ports: `PORT=$((3000 + CLOVE_PORT_OFFSET))`.
+- **Warm steps** run in the golden image, not a clone: they get `CLOVE_PATH` and `CLOVE_REPO` only.
+- **In your shell:** the shell integration loads them on `cd` (all but `CLOVE_BRANCH`, which a checkout can change). Elsewhere, or for the branch, `eval "$(clove env)"` inside a clone, or `clove env <clone> --json`.
+
+A step's `teardown` runs in the clone before it's removed, by `clove rm`, prune, cleanup, the service's auto-prune, the terminal UI or the app. Pair it with the `setup` that started what it stops:
+
+```toml
+[[add_step]]
+name = "services"
+setup = "docker compose -p clove-$CLOVE_CLONE up -d"
+teardown = "docker compose -p clove-$CLOVE_CLONE down -v"
+```
+
+- Teardowns run last step first, with the clone mounted and its environment set; output streams and lands in `~/.clove/repos/<id>/logs/<clone>-teardown-<step>.log`.
+- They run before clove waits on processes using the clone, since a container with it bind-mounted may be one of them.
+- A failing teardown is a warning, and the removal goes on. `clove rm --strict-teardown` keeps the clone instead (every teardown has still run); `--no-teardown`, or unticking it in the terminal UI or the app, skips them.
+- A teardown change doesn't make the golden image stale.

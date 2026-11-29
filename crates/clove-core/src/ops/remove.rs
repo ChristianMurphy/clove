@@ -1,8 +1,10 @@
 //! `rm`: removal now, deferred until nothing uses the clone, or the
-//! rollback of a canceled `new`.
+//! rollback of a canceled `new`. Every removal runs the teardown commands
+//! first, then unmounts and deletes.
 
 use super::mount::stop_daemons;
 use super::registration::{drop_admin_registration, remove_reservation_dir};
+use super::teardown::Teardown;
 use crate::backend;
 use crate::events::{Event, Reporter, timed};
 use crate::git;
@@ -37,6 +39,7 @@ pub struct RemoveOptions {
     /// Who asked, and why, for the removal history.
     pub by: crate::history::By,
     pub reason: Option<String>,
+    pub teardown: Teardown,
 }
 
 impl Clove {
@@ -63,6 +66,7 @@ impl Clove {
         lock: Option<FileLock>,
     ) -> Result<()> {
         let meta = self.clone_meta(name)?.ok_or_else(|| self.no_clone(name))?;
+        self.teardown_for_removal(name, opts.teardown, r)?;
         let mut timings = vec![];
         let store = self.store()?;
         let branch = git::current_branch(&meta.path).or(meta.branch.clone());
@@ -230,6 +234,13 @@ impl Clove {
         // nothing can be using one that was unmounted.
         let attached = self.store()?.clone_attached(&self.layout(), name, &meta.mount);
         self.ensure_removable(name, opts)?;
+        // Before waiting on users: what setup started (a container with the
+        // clone bind-mounted) may be what holds it.
+        self.teardown_for_removal(name, opts.teardown, r)?;
+        let opts = &RemoveOptions {
+            teardown: Teardown::Skip,
+            ..opts.clone()
+        };
         if !opts.force && attached {
             stop_daemons(&meta.path, &meta.mount);
             let users = backend::users(&meta.mount);
@@ -279,6 +290,8 @@ impl Clove {
                 unlock: false,
                 by: serde_json::from_value(opts["by"].clone()).unwrap_or_default(),
                 reason: opts["reason"].as_str().map(str::to_string),
+                // It ran when the removal was asked.
+                teardown: Teardown::Skip,
             };
             let attached = self
                 .store()

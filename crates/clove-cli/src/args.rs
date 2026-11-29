@@ -69,6 +69,9 @@ pub enum Cmd {
     Cd(CdArgs),
     /// Print a clone's worktree path, mounting it if needed.
     Path(PathArgs),
+    /// Print the environment clove's commands get in a clone (CLOVE_CLONE,
+    /// CLOVE_PORT_OFFSET, ...) as `export` lines: `eval "$(clove env)"`.
+    Env(EnvArgs),
     /// A clone's changes against its base: committed, staged, unstaged and
     /// untracked. Pages the patch in a terminal; `--stat` counts per file.
     Diff(DiffArgs),
@@ -360,6 +363,13 @@ pub struct RemoveArgs {
     /// A clone with forks: remove only it; its forks stay, as clones of the image.
     #[arg(long)]
     pub keep_forks: bool,
+    /// Skip the steps' teardown commands.
+    #[arg(long)]
+    pub no_teardown: bool,
+    /// Keep the clone when a teardown command fails (by default it warns
+    /// and the removal goes on).
+    #[arg(long, conflicts_with = "no_teardown")]
+    pub strict_teardown: bool,
 }
 
 #[derive(Args)]
@@ -426,6 +436,13 @@ pub struct CdArgs {
 pub struct PathArgs {
     #[arg(add = ArgValueCompleter::new(complete::clones))]
     pub clone: String,
+}
+
+#[derive(Args)]
+pub struct EnvArgs {
+    /// Default: the clone the current directory is in.
+    #[arg(add = ArgValueCompleter::new(complete::clones))]
+    pub clone: Option<String>,
 }
 
 #[derive(Args)]

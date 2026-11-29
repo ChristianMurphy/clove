@@ -55,6 +55,17 @@ pub struct RemoveOut {
     /// Clones busy now, removed once these processes exit.
     pub when_free: BTreeMap<String, Vec<String>>,
     pub removed_worktrees: Vec<PathBuf>,
+    /// What went wrong without stopping the removal: a failed teardown, a kept branch.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+/// `env`: the clone's identity and every variable its commands get.
+#[derive(Serialize)]
+pub struct EnvOut {
+    #[serde(flatten)]
+    pub identity: clove_core::Identity,
+    pub env: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -314,6 +325,7 @@ mod tests {
             removed: vec!["a".into()],
             when_free: when_free.clone(),
             removed_worktrees: vec![PathBuf::from("/w/plain")],
+            warnings: vec![],
         };
         let old = json!({
             "removed": ["a"],

@@ -24,6 +24,7 @@ Global options, accepted by every command:
 | [`rename`](#clove-rename) | Rename a clone: its folder, mount point and git registration move to the new name. The branch follows when it was named after the clone and never pushed. Refuses while processes use the clone (they would lose their working directory), unless --force |
 | [`cd`](#clove-cd) | Change directory to a clone (needs shell integration). No argument: the main checkout |
 | [`path`](#clove-path) | Print a clone's worktree path, mounting it if needed |
+| [`env`](#clove-env) | Print the environment clove's commands get in a clone (CLOVE_CLONE, CLOVE_PORT_OFFSET, ...) as `export` lines: `eval "$(clove env)"` |
 | [`diff`](#clove-diff) | A clone's changes against its base: committed, staged, unstaged and untracked. Pages the patch in a terminal; `--stat` counts per file |
 | [`run`](#clove-run) | Run a command inside a clone, in its dev environment (direnv/mise) |
 | [`refresh`](#clove-refresh) | Update the golden image to the latest base. Existing clones are untouched |
@@ -139,6 +140,8 @@ clove remove [OPTIONS] [CLONES]...
 | `--unlock` | Plain git worktrees: lift a `git worktree lock` to remove it (the lock goes back if removal fails) |
 | `--with-forks` | A clone with forks: remove its forks too (deepest first). Without this or --keep-forks, a terminal asks; a script or --json is refused |
 | `--keep-forks` | A clone with forks: remove only it; its forks stay, as clones of the image |
+| `--no-teardown` | Skip the steps' teardown commands |
+| `--strict-teardown` | Keep the clone when a teardown command fails (by default it warns and the removal goes on) |
 
 ## clove rename
 
@@ -181,6 +184,18 @@ clove path [OPTIONS] <CLONE>
 | Argument | Description |
 |---|---|
 | `<CLONE>` |  |
+
+## clove env
+
+Print the environment clove's commands get in a clone (CLOVE_CLONE, CLOVE_PORT_OFFSET, ...) as `export` lines: `eval "$(clove env)"`
+
+```
+clove env [OPTIONS] [CLONE]
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` | Default: the clone the current directory is in |
 
 ## clove diff
 

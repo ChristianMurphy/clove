@@ -316,6 +316,7 @@ impl Clove {
             status_pending,
             forked_from: meta.forked_from,
             checkpoints: self.checkpoint_count(name),
+            port_offset: self.saved_slot(name).map(|s| s * crate::identity::PORT_STRIDE),
         })
     }
 

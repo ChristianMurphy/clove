@@ -1,4 +1,4 @@
-//! Runs warm/setup step commands, streaming their output as events and to a log.
+//! Runs warm, setup and teardown step commands, streaming their output as events and to a log.
 
 use crate::config::{Exec, Step};
 use crate::detect::wrap;
@@ -34,7 +34,11 @@ pub fn run_step(r: &dyn Reporter, run: StepRun<'_>) -> Result<()> {
     let log = Mutex::new(std::fs::File::create(run.log)?);
     writeln!(log.lock().unwrap(), "$ {}", run.command)?;
 
-    let mut child = Command::new(&argv[0])
+    let mut cmd = Command::new(&argv[0]);
+    for k in crate::identity::CLONE_VARS {
+        cmd.env_remove(k);
+    }
+    let mut child = cmd
         .args(&argv[1..])
         .current_dir(run.cwd)
         .envs(run.env)

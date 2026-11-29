@@ -52,6 +52,7 @@ Keys of `~/.config/clove/config.toml`, `.clove.toml` and `~/.config/clove/repos/
 | `name` | string | required | names the step in output, stats and `clove doctor` |
 | `warm` | string | none | command run in the golden image on init and refresh; may be slow |
 | `setup` | string | none | command run in each new clone when a watch path changed; should be incremental |
+| `teardown` | string | none | command run in a clone before it is removed, last step first; a failure warns unless `clove rm --strict-teardown` |
 | `watch` | list of strings | empty | pathspecs compared between the golden commit and the clone's HEAD; empty means setup always runs |
 | `wrap` | bool | `true` | run inside the exec environment (direnv/mise); off for steps that set it up |
 | `env` | table of strings | empty | extra environment for this step only |
