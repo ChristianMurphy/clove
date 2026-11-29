@@ -26,6 +26,8 @@ Commands:
                [alias: mv]
   cd           Change directory to a clone (needs shell integration). No argument: the main checkout
   path         Print a clone's worktree path, mounting it if needed
+  env          Print the environment clove's commands get in a clone (CLOVE_CLONE,
+               CLOVE_PORT_OFFSET, ...) as `export` lines: `eval "$(clove env)"`
   diff         A clone's changes against its base: committed, staged, unstaged and untracked. Pages
                the patch in a terminal; `--stat` counts per file
   run          Run a command inside a clone, in its dev environment (direnv/mise) [alias: exec]
@@ -195,19 +197,22 @@ Arguments:
   [CLONES]...  
 
 Options:
-      --all          Every clone of this repo
-  -C <DIR>           Run as if started in <DIR>
-  -f, --force        Discard uncommitted changes and force-unmount busy volumes
-      --json         Machine-readable output on stdout
-      --keep-branch  Keep the branch. By default it goes, unless it holds commits that are neither
-                     in the base nor pushed: then it stays, with a warning
-  -v, --verbose      Show every line of step output
-      --unlock       Plain git worktrees: lift a `git worktree lock` to remove it (the lock goes
-                     back if removal fails)
-      --with-forks   A clone with forks: remove its forks too (deepest first). Without this or
-                     --keep-forks, a terminal asks; a script or --json is refused
-      --keep-forks   A clone with forks: remove only it; its forks stay, as clones of the image
-  -h, --help         Print help
+      --all              Every clone of this repo
+  -C <DIR>               Run as if started in <DIR>
+  -f, --force            Discard uncommitted changes and force-unmount busy volumes
+      --json             Machine-readable output on stdout
+      --keep-branch      Keep the branch. By default it goes, unless it holds commits that are
+                         neither in the base nor pushed: then it stays, with a warning
+  -v, --verbose          Show every line of step output
+      --unlock           Plain git worktrees: lift a `git worktree lock` to remove it (the lock goes
+                         back if removal fails)
+      --with-forks       A clone with forks: remove its forks too (deepest first). Without this or
+                         --keep-forks, a terminal asks; a script or --json is refused
+      --keep-forks       A clone with forks: remove only it; its forks stay, as clones of the image
+      --no-teardown      Skip the steps' teardown commands
+      --strict-teardown  Keep the clone when a teardown command fails (by default it warns and the
+                         removal goes on)
+  -h, --help             Print help
 --- stderr
 $ clove rename --help
 exit: 0
@@ -256,6 +261,23 @@ Usage: clove path [OPTIONS] <CLONE>
 
 Arguments:
   <CLONE>  
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove env --help
+exit: 0
+--- stdout
+Print the environment clove's commands get in a clone (CLOVE_CLONE, CLOVE_PORT_OFFSET, ...) as
+`export` lines: `eval "$(clove env)"`
+
+Usage: clove env [OPTIONS] [CLONE]
+
+Arguments:
+  [CLONE]  Default: the clone the current directory is in
 
 Options:
   -C <DIR>       Run as if started in <DIR>

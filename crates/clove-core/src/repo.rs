@@ -127,6 +127,9 @@ pub struct CloneInfo {
     /// How many checkpoints it has (`before-rewind` included).
     #[serde(default)]
     pub checkpoints: u32,
+    /// `CLOVE_PORT_OFFSET`; none until the clone first gets its slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port_offset: Option<u32>,
 }
 
 pub struct Clove {

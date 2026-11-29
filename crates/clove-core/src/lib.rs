@@ -22,6 +22,7 @@ pub(crate) mod error;
 pub(crate) mod events;
 pub mod git;
 pub mod history;
+pub mod identity;
 mod layout;
 #[cfg(test)]
 mod lifecycle_tests;
@@ -61,10 +62,11 @@ pub use config::{Config, Exec, Step};
 pub use diff::CloneDiff;
 pub use error::Refusal;
 pub use events::{Event, Reporter, Silent, Timing};
+pub use identity::Identity;
 pub use lineage::{Forest, TreeRow};
 pub use ops::{
     BranchCandidate, Freshness, GoldenStatus, NewOptions, RefreshOptions, Removal, RemoveOptions, RepoStatus,
-    RepoSummary,
+    RepoSummary, Teardown,
 };
 pub use preview::{InitPreview, PreviewStep};
 pub use procs::{CloneProcess, Refused, Stopped};

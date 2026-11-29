@@ -12,7 +12,7 @@ use crate::model::*;
 use crate::theme::*;
 use crate::tooltip::{SpanTips, cut, cut_left};
 use crate::ui::Drawn;
-use clove_core::{CloneInfo, OtherWorktree, RemoveOptions};
+use clove_core::{CloneInfo, OtherWorktree, RemoveOptions, Teardown};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode::*;
 use ratatui::crossterm::event::KeyEvent;
@@ -59,12 +59,16 @@ pub struct RemoveForm {
     pub forks: Vec<String>,
     /// Remove those forks first; off, they stay as clones of their own.
     pub remove_forks: bool,
+    /// Steps with a teardown command, in the order they run (clones only).
+    pub teardown: Vec<String>,
+    pub run_teardown: bool,
 }
 
 /// The focusable rows of the remove dialog, top to bottom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoveItem {
     Forks,
+    Teardown,
     DeleteBranch,
     Unlock,
     Force,
@@ -92,6 +96,9 @@ impl RemoveForm {
             if b.iter().any(|f| f.branch.is_some()) {
                 v.push(RemoveItem::DeleteBranch);
             }
+            if b.iter().any(|f| !f.worktree) && !self.teardown.is_empty() {
+                v.push(RemoveItem::Teardown);
+            }
             if b.iter().any(|f| f.worktree && f.forceable && f.locked) {
                 v.push(RemoveItem::Unlock);
             }
@@ -108,6 +115,9 @@ impl RemoveForm {
         }
         if self.branch.is_some() {
             v.push(RemoveItem::DeleteBranch);
+        }
+        if !self.worktree && !self.teardown.is_empty() {
+            v.push(RemoveItem::Teardown);
         }
         if self.worktree && self.forceable && self.locked {
             v.push(RemoveItem::Unlock);
@@ -137,6 +147,7 @@ impl RemoveForm {
             RemoveItem::Force => self.force = !self.force,
             RemoveItem::Unlock => self.unlock = !self.unlock,
             RemoveItem::Forks => self.remove_forks = !self.remove_forks,
+            RemoveItem::Teardown => self.run_teardown = !self.run_teardown,
             _ => return false,
         }
         true
@@ -169,6 +180,8 @@ impl App {
             batch: vec![],
             forks: vec![],
             remove_forks: false,
+            teardown: vec![],
+            run_teardown: false,
         }
     }
 
@@ -187,8 +200,22 @@ impl App {
             inside: c.path.parent().is_some_and(|m| self.start_dir.starts_with(m)),
             forks: self.forks_of(&c.name),
             remove_forks: true,
+            teardown: self.teardown_names(),
+            run_teardown: true,
             ..Default::default()
         }
+    }
+
+    fn teardown_names(&self) -> Vec<String> {
+        self.current().map_or(vec![], |d| {
+            d.status
+                .steps
+                .iter()
+                .rev()
+                .filter(|s| s.teardown.is_some())
+                .map(|s| s.name.clone())
+                .collect()
+        })
     }
 
     /// Forms for the marked rows that still exist and aren't busy, in list order.
@@ -225,6 +252,8 @@ impl App {
                 base,
                 delete_branch: true,
                 batch,
+                teardown: self.teardown_names(),
+                run_teardown: true,
                 ..Default::default()
             };
             f.focus_on(RemoveItem::Remove);
@@ -318,6 +347,9 @@ impl App {
                     if !f.delete_branch {
                         args.push("--keep-branch".into());
                     }
+                    if !f.run_teardown {
+                        args.push("--no-teardown".into());
+                    }
                     if f.force {
                         args.push("--force".into());
                     }
@@ -355,6 +387,11 @@ impl App {
                             delete_branch: f.delete_branch,
                             branch_merged: false,
                             unlock: false,
+                            teardown: if f.run_teardown {
+                                Teardown::Run
+                            } else {
+                                Teardown::Skip
+                            },
                             ..Default::default()
                         };
                         if t.remove_forks && !t.forks.is_empty() {
@@ -458,7 +495,11 @@ pub fn hints(f: &RemoveForm) -> Vec<Hint> {
     let mut v = vec![hint(KEYS, RemoveKey::Focus(1))];
     if matches!(
         f.focused(),
-        RemoveItem::Forks | RemoveItem::DeleteBranch | RemoveItem::Unlock | RemoveItem::Force
+        RemoveItem::Forks
+            | RemoveItem::Teardown
+            | RemoveItem::DeleteBranch
+            | RemoveItem::Unlock
+            | RemoveItem::Force
     ) {
         v.push(hint(KEYS, RemoveKey::Toggle));
     }
@@ -663,6 +704,16 @@ pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
             vec![Span::styled(b, fg(PLUM))],
         ));
     }
+    if !r.worktree && !r.teardown.is_empty() {
+        toggles.push((lines.len(), RemoveItem::Teardown));
+        lines.push(teardown_box(
+            focused == RemoveItem::Teardown,
+            r,
+            iw,
+            &mut tips,
+            lines.len(),
+        ));
+    }
     if r.worktree && r.forceable && r.locked {
         toggles.push((lines.len(), RemoveItem::Unlock));
         lines.push(checkbox(
@@ -712,6 +763,18 @@ pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
         out.hits.push((row(inner, i as u16), Hit::RemoveRow(item)));
     }
     btns.place(inner, &mut out.hits);
+}
+
+/// "run teardown first: db, services", the steps cut to fit.
+fn teardown_box(focused: bool, r: &RemoveForm, iw: usize, tips: &mut SpanTips, row: usize) -> Line<'static> {
+    let (names, t) = cut(&r.teardown.join(", "), iw.saturating_sub(26));
+    tips.add(row, 3, t);
+    checkbox(
+        focused,
+        r.run_teardown,
+        "run teardown first: ",
+        vec![Span::styled(names, muted())],
+    )
 }
 
 /// The remove dialog for marked rows: their names, then toggles for all.
@@ -797,6 +860,11 @@ fn draw_remove_many(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) 
     for item in r.items() {
         let (on, label) = match item {
             RemoveItem::DeleteBranch => (r.delete_branch, "also delete their branches"),
+            RemoveItem::Teardown => {
+                toggles.push((lines.len(), item));
+                lines.push(teardown_box(focused == item, r, iw, &mut tips, lines.len()));
+                continue;
+            }
             RemoveItem::Unlock => (r.unlock, "unlock locked worktrees"),
             RemoveItem::Force => (r.force, "force: discard changes, eject if busy"),
             _ => continue,

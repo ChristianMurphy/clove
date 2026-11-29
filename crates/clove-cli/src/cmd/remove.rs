@@ -5,11 +5,25 @@ use crate::render::*;
 use crate::shell;
 use anstream::eprintln;
 use anyhow::{Result, bail};
-use clove_core::{Clove, RemoveOptions};
+use clove_core::{Clove, Event, RemoveOptions, Reporter, Teardown};
 
 pub fn remove(ctx: &Ctx, a: &RemoveArgs) -> Result<()> {
     let c = ctx.repo()?;
-    let r = ctx.reporter();
+    let warnings = std::sync::Mutex::new(vec![]);
+    let forward = |e: Event| {
+        if let Event::Warn { message } = &e {
+            warnings.lock().unwrap().push(message.clone());
+        }
+        ctx.reporter().event(e);
+    };
+    let r: &dyn Reporter = &forward;
+    let teardown = if a.no_teardown {
+        Teardown::Skip
+    } else if a.strict_teardown {
+        Teardown::Strict
+    } else {
+        Teardown::Run
+    };
     // Clones first; what isn't one may be a plain git worktree.
     let mut plain = vec![];
     let names = if a.all {
@@ -80,6 +94,12 @@ pub fn remove(ctx: &Ctx, a: &RemoveArgs) -> Result<()> {
             if a.keep_branch {
                 args.push("--keep-branch".into());
             }
+            if a.no_teardown {
+                args.push("--no-teardown".into());
+            }
+            if a.strict_teardown {
+                args.push("--strict-teardown".into());
+            }
             // Its forks were decided above (gone already, or staying).
             args.push("--keep-forks".into());
             args.push(n.clone());
@@ -103,6 +123,7 @@ pub fn remove(ctx: &Ctx, a: &RemoveArgs) -> Result<()> {
             delete_branch: !a.keep_branch,
             branch_merged: false,
             unlock: false,
+            teardown,
             ..Default::default()
         };
         match c.remove_or_defer(n, &opts, r)? {
@@ -139,6 +160,7 @@ pub fn remove(ctx: &Ctx, a: &RemoveArgs) -> Result<()> {
             removed,
             when_free,
             removed_worktrees,
+            warnings: warnings.into_inner().unwrap(),
         });
     }
     Ok(())

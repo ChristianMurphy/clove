@@ -78,6 +78,7 @@ export type Commands = {
   clone_diff: { args: Clone; result: CloneDiff };
   clone_file: { args: Clone & { rev: string | null; path: string }; result: string };
   list_checkpoints: { args: Clone; result: Checkpoint[] };
+  clone_env: { args: Clone; result: string };
   checkpoint_clone: { args: Clone & { label: string | null }; result: Checkpoint };
   drop_checkpoint: { args: Clone & { id: string }; result: null };
   clone_processes: { args: Root; result: CloneProcesses };

@@ -57,6 +57,8 @@ export const api = {
   cloneFile: (root: string, name: string, rev: string | null, path: string) =>
     invoke("clone_file", { root, name, rev, path }),
   checkpoints: (root: string, name: string) => invoke("list_checkpoints", { root, name }),
+  /** `export` lines for every variable clove's commands get in the clone (`clove env`). */
+  cloneEnv: (root: string, name: string) => invoke("clone_env", { root, name }),
   /** Freezes a clone now; label null: cp-N. */
   checkpoint: (root: string, name: string, label: string | null = null) =>
     invoke("checkpoint_clone", { root, name, label }),

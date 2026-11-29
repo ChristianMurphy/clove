@@ -1105,6 +1105,19 @@ const commands: CommandHandlers = {
       own_bytes: cp.own_bytes || Math.round(((now() - cp.created_at) / 60) * 0.4 * MB),
     }));
   },
+  clone_env: (a) => {
+    const c = cloneOf(a.root, a.name);
+    const vars = {
+      CLOVE_BRANCH: c.branch ?? "",
+      CLOVE_CLONE: c.name,
+      CLOVE_PATH: c.path,
+      CLOVE_PORT_OFFSET: String(c.port_offset ?? 0),
+      CLOVE_REPO: get(a.root).status.name,
+    };
+    return Object.entries(vars)
+      .map(([k, v]) => `export ${k}='${v}'\n`)
+      .join("");
+  },
   checkpoint_clone: (a) => mockCheckpoint(a.root, a.name, a.label),
   drop_checkpoint: (a) => {
     const root = a.root;

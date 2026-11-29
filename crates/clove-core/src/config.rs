@@ -328,6 +328,12 @@ pub const STEP_FIELDS: &[StepField] = &[
         help: "command run in each new clone when a watch path changed; should be incremental",
     },
     StepField {
+        key: "teardown",
+        kind: Kind::Text,
+        default: "none",
+        help: "command run in a clone before it is removed, last step first; a failure warns unless `clove rm --strict-teardown`",
+    },
+    StepField {
         key: "watch",
         kind: Kind::List,
         default: "empty",
@@ -407,7 +413,8 @@ pub enum Exec {
 /// `warm` runs in the golden image on `init` and `refresh`, where it is allowed
 /// to be slow. `setup` runs in each new clone and should be incremental; it is
 /// skipped when none of the `watch` paths differ between the golden commit and
-/// the clone's HEAD.
+/// the clone's HEAD. `teardown` runs in a clone before it is removed, last
+/// step first.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Step {
@@ -416,6 +423,10 @@ pub struct Step {
     pub warm: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub setup: Option<String>,
+    /// Runs in a clone before it is removed (`rm`, prune, cleanup), e.g.
+    /// `docker compose -p clove-$CLOVE_CLONE down -v`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub teardown: Option<String>,
     /// Pathspecs; empty means setup always runs.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub watch: Vec<String>,
@@ -438,6 +449,7 @@ impl Default for Step {
             name: String::new(),
             warm: None,
             setup: None,
+            teardown: None,
             watch: vec![],
             wrap: true,
             env: BTreeMap::new(),
@@ -521,6 +533,11 @@ pub const TEMPLATE: &str = "\
 # warm = \"pnpm run build-deps\"
 # setup = \"pnpm run build-deps\"
 # watch = [\"packages/shared\", \"pnpm-lock.yaml\"]
+
+# [[add_step]]
+# name = \"services\"
+# setup = \"docker compose -p clove-$CLOVE_CLONE up -d\"
+# teardown = \"docker compose -p clove-$CLOVE_CLONE down -v\"   # before the clone is removed
 ";
 
 /// Creates a missing config file from [`TEMPLATE`] so an editor opens on
@@ -812,6 +829,7 @@ mod schema_tests {
             name: "n".into(),
             warm: Some("w".into()),
             setup: Some("s".into()),
+            teardown: Some("t".into()),
             watch: vec!["x".into()],
             wrap: false,
             env: [("A".to_string(), "1".to_string())].into(),

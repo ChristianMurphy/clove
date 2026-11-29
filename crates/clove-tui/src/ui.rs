@@ -1886,6 +1886,24 @@ fn draw_detail(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
         ));
     }
     lines.push(kv("from", golden));
+    if let Some(o) = c.port_offset {
+        tips.add(
+            lines.len(),
+            1,
+            Some(Tip::new(format!(
+                "CLOVE_PORT_OFFSET={o}: add it to your dev servers' ports so clones don't clash. `clove env {}` prints every CLOVE_ variable.",
+                c.name
+            ))),
+        );
+        lines.push(kv(
+            "ports",
+            vec![
+                Span::raw(format!("+{o}")),
+                sep(),
+                Span::styled("CLOVE_PORT_OFFSET", muted()),
+            ],
+        ));
+    }
     // Lineage and checkpoints, only when there are some.
     if let Some(p) = &c.forked_from {
         let (p, t) = cut(p, vw.saturating_sub(5));

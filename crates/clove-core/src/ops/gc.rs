@@ -132,6 +132,9 @@ impl Clove {
                     actions.push(format!("kept clone {n}: {e:#}"));
                     continue;
                 }
+                for f in self.teardown(n, &crate::events::Silent) {
+                    actions.push(format!("teardown of clone {n}: {f}"));
+                }
                 let _ = store.clone_detach(&self.layout(), n, &meta.mount, true);
                 let _ = std::fs::remove_dir_all(self.clone_admin(n));
                 self.forget_checkpoints(n);

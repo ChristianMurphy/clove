@@ -46,6 +46,7 @@ pub fn run(ctx: &Ctx, cmd: Option<&Cmd>) -> Result<()> {
         Cmd::Rename(a) => rename::rename(ctx, a),
         Cmd::Cd(a) => goto::cd(ctx, a),
         Cmd::Path(a) => goto::path(ctx, a),
+        Cmd::Env(a) => goto::env(ctx, a),
         Cmd::Diff(a) => diff::diff(ctx, a),
         Cmd::Run(a) => goto::run(ctx, a),
         Cmd::Refresh(a) => refresh::refresh(ctx, a),

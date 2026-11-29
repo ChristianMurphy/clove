@@ -7,6 +7,7 @@ import { SessionsSection } from "@/components/sessions";
 import { Button } from "@/components/ui/button";
 import { barsFromTimings, Waterfall } from "@/components/waterfall";
 import { useOpenDiff } from "@/hooks/use-clone-actions";
+import { api } from "@/lib/api";
 import { attentionOf } from "@/lib/attention";
 import { ago, bytes, ms, shortSha, since } from "@/lib/format";
 import { copyText, useCheckpoints, useCloneDiff, usePrs } from "@/lib/queries";
@@ -331,6 +332,22 @@ function CloneDetails({ status, clone: c, clones }: { status: RepoStatus; clone:
         <Row label="Path">
           <CopyPath path={c.path} />
         </Row>
+        {c.port_offset !== undefined && (
+          <Row label="Ports">
+            <span className="font-mono tabular-nums" title="CLOVE_PORT_OFFSET: add it to dev server ports">
+              +{c.port_offset}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-5 gap-1 px-1.5 text-[11.5px] text-muted-foreground"
+              aria-label="Copy the clone's environment"
+              onClick={() => void api.cloneEnv(status.root, c.name).then((env) => copyText(env, "Environment copied"))}
+            >
+              <Copy className="size-3" /> env
+            </Button>
+          </Row>
+        )}
       </Col>
       <div className="col-span-full">
         <SessionsSection root={status.root} name={c.name} />

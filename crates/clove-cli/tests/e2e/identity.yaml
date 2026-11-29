@@ -1,0 +1,52 @@
+about: clones get CLOVE_* identity variables and a port offset; clove env prints them; teardown runs before rm and a failing one warns.
+fixture: basic
+steps:
+  - write:
+      path: ${home}/.config/clove/repos/app.toml
+      content: |
+        [[add_step]]
+        name = "services"
+        setup = "echo \"up $CLOVE_CLONE $CLOVE_PORT_OFFSET $CLOVE_BRANCH\" >> ${tmp}/services.log"
+        teardown = "echo \"down $CLOVE_CLONE $CLOVE_PORT_OFFSET\" >> ${tmp}/services.log"
+        [[add_step]]
+        name = "flaky"
+        teardown = "echo flaky failed >&2; exit 2"
+  - run: clove init --yes --json
+
+  - run: clove new feat/a --json
+    expect: { json: { name: feat-a, port_offset: 10 } }
+    capture: { a: path }
+  - run: clove new feat/b --json
+    expect: { json: { name: feat-b, port_offset: 20 } }
+  - sh: cat ${tmp}/services.log
+    expect: { stdout: ["up feat-a 10 feat/a", "up feat-b 20 feat/b"] }
+
+  - name: clove env, from inside the clone
+    run: clove env
+    in: ${a}
+    expect: { stdout: ["export CLOVE_CLONE='feat-a'", "export CLOVE_PORT_OFFSET='10'", "export CLOVE_BRANCH='feat/a'", "export CLOVE_REPO='app'"] }
+  - sh: eval "$(clove env feat-b)" && echo "$CLOVE_CLONE:$CLOVE_PORT_OFFSET"
+    expect: { stdout: ["feat-b:20"] }
+  - run: clove env feat-a --json
+    expect: { json: { clone: feat-a, repo: app, branch: feat/a, slot: 1, port_offset: 10, env: { CLOVE_CLONE: feat-a, CLOVE_PORT_OFFSET: "10" } } }
+  - run: clove run feat-b -- sh -c 'echo "run:$CLOVE_CLONE:$CLOVE_PORT_OFFSET"'
+    expect: { stdout: ["run:feat-b:20"] }
+
+  - name: --strict-teardown keeps the clone when a teardown fails
+    run: clove rm feat-a --strict-teardown --json
+    expect: { exit: 1, json: { error: "~teardown flaky failed" }, exist: ["${a}"] }
+
+  - name: by default a failed teardown warns and the clone goes
+    run: clove rm feat-a --json
+    expect: { json: { removed: [feat-a], warnings: ["~teardown flaky failed"] }, absent: ["${clones}/feat-a"] }
+  - sh: cat ${tmp}/services.log
+    expect: { stdout: ["down feat-a 10"] }
+
+  - name: the freed slot goes to the next clone
+    run: clove new feat/c --json
+    expect: { json: { name: feat-c, port_offset: 10 } }
+
+  - run: clove rm feat-b --no-teardown --json
+    expect: { json: { removed: [feat-b] }, not_json: { warnings: "*" } }
+  - sh: cat ${tmp}/services.log
+    expect: { not_stdout: ["down feat-b"] }

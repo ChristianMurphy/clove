@@ -17,6 +17,7 @@ clove adopt ../old-worktree      # turn a plain git worktree into a clone on its
 clove ls                         # clones, branch, dirty/ahead/behind, own disk; forks as a tree (--flat: one list)
 clove cd feat-login              # jump to a clone; `clove cd` alone goes back to the main checkout
 clove run feat-login -- pnpm test   # run inside the clone's dev environment
+eval "$(clove env)"              # in a clone: CLOVE_CLONE, CLOVE_PORT_OFFSET, ... (--json; see configuration.md)
 clove diff                       # in a clone: its changes against the base, committed or not
 clove diff feat-login --packages # changed lines per package (--stat: per file)
 clove rename swift-basil login   # rename a clone; its branch follows if named after it and unpushed
@@ -32,6 +33,7 @@ clove prs                        # open PRs of this repo's clones: failing check
 # clean up
 clove rm feat-login              # unmount, delete, and delete the branch unless it has unpushed work (--keep-branch keeps it)
                                  # with forks: --with-forks removes them too (deepest first), --keep-forks leaves them; a terminal asks
+                                 # runs the steps' teardown first: --strict-teardown keeps the clone if one fails, --no-teardown skips them
 clove prune                      # remove clones whose PR is merged, and their branches
 clove log                        # what clove removed, when, why, and how to get the branch back
 clove stats                      # how fast clones come: median, p90, where the time goes, reruns
@@ -154,7 +156,7 @@ Cost: nothing extra per call. The fields ride on the PR watcher's one GraphQL re
 - lets `clove new`, `clove cd` and the terminal UI change your directory
 - completes clone and branch names
 - gives your shell each clone's environment while you're in it:
-  - clove writes a `.clove-env` next to the clone's worktree, outside git, with the variables its steps use (pnpm's store, your config's `env`)
+  - clove writes a `.clove-env` next to the clone's worktree, outside git, with the variables its steps use (pnpm's store, your config's `env`, `CLOVE_CLONE`, `CLOVE_PORT_OFFSET`)
   - the shell loads it on `cd` and restores your variables on the way out
   - without it, a plain `pnpm i` in a clone would start an empty store and rebuild `node_modules`
   - only files clove wrote are loaded: each carries a per-user token, so a repo can't ship one

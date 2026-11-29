@@ -25,6 +25,8 @@ export type Step = {
   name: string;
   warm?: string | null;
   setup?: string | null;
+  /** Runs in a clone before it is removed. */
+  teardown?: string | null;
   watch: string[];
   wrap: boolean;
   env: Record<string, string>;
@@ -90,6 +92,8 @@ export type CloneInfo = {
   forked_from?: string;
   /** How many checkpoints it has, `before-rewind` included. Missing in old mocks. */
   checkpoints?: number;
+  /** `CLOVE_PORT_OFFSET`: missing until the clone first gets its slot. */
+  port_offset?: number;
 };
 
 /** A process using a clone (`clove_core::CloneProcess`). */
@@ -345,7 +349,7 @@ export type OpRequest =
       no_setup?: boolean;
       detach?: boolean;
     }
-  | { kind: "remove"; root: string; name: string; force?: boolean; delete_branch?: boolean }
+  | { kind: "remove"; root: string; name: string; force?: boolean; delete_branch?: boolean; no_teardown?: boolean }
   | { kind: "remove_worktree"; root: string; path: string; delete_branch?: boolean; force?: boolean; unlock?: boolean }
   | { kind: "adopt"; root: string; path: string; name?: string | null }
   | { kind: "deinit"; root: string }

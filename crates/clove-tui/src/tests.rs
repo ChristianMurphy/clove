@@ -63,6 +63,7 @@ fn clone(name: &str, branch: Option<&str>, mounted: bool) -> CloneInfo {
         status_pending: false,
         forked_from: None,
         checkpoints: 0,
+        port_offset: None,
     }
 }
 
@@ -1052,6 +1053,43 @@ fn new_refuses_existing_clone_name() {
     assert!(fx.is_empty());
     assert!(matches!(app.modal, Some(Modal::New(_))));
     assert!(app.toasts.iter().any(|t| t.text.contains("already exists")));
+}
+
+#[test]
+fn teardown_shows_in_details_and_can_be_skipped_on_remove() {
+    let mut cs = clones();
+    cs[0].port_offset = Some(30);
+    let mut st = status(true, cs.len());
+    st.steps = vec![Step {
+        name: "services".into(),
+        teardown: Some("docker compose down -v".into()),
+        ..Default::default()
+    }];
+    let mut app = App::new(repos(), 0);
+    app.now_unix = NOW;
+    app.now_ms = 10_000;
+    app.poll.loaded_ms = Some(10_000);
+    app.apply_data(data("/work/app", st, cs));
+    let (s, _) = render(&mut app, 160, 30);
+    assert!(s.contains("ports   +30 · CLOVE_PORT_OFFSET"), "{s}");
+
+    key(&mut app, KeyCode::Char('d'));
+    let (s, _) = render(&mut app, 120, 30);
+    assert!(s.contains("run teardown first: services"), "{s}");
+    let Some(Modal::Remove(f)) = &mut app.modal else {
+        panic!()
+    };
+    assert!(f.run_teardown);
+    f.focus = f.items().iter().position(|i| *i == RemoveItem::Teardown).unwrap();
+    key(&mut app, KeyCode::Char(' '));
+    let fx = key(&mut app, KeyCode::Char('y'));
+    let Some(Effect::Spawn { id, .. }) = fx.first().cloned() else {
+        panic!("{fx:?}")
+    };
+    assert!(matches!(
+        &app.job(id).unwrap().task,
+        Task::Remove { opts, .. } if opts.teardown == clove_core::Teardown::Skip
+    ));
 }
 
 #[test]

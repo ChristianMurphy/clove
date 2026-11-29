@@ -45,6 +45,8 @@ pub enum OpRequest {
         force: bool,
         #[serde(default)]
         delete_branch: bool,
+        #[serde(default)]
+        no_teardown: bool,
     },
     /// `git worktree remove` on a plain worktree, never forced.
     RemoveWorktree {
@@ -230,12 +232,18 @@ pub fn run(op: &OpRequest, r: &dyn clove_core::Reporter) -> anyhow::Result<serde
             name,
             force,
             delete_branch,
+            no_teardown,
         } => {
             let opts = RemoveOptions {
                 force: *force,
                 delete_branch: *delete_branch,
                 branch_merged: false,
                 unlock: false,
+                teardown: if *no_teardown {
+                    clove_core::Teardown::Skip
+                } else {
+                    clove_core::Teardown::Run
+                },
                 ..Default::default()
             };
             let c = Clove::open(root)?;

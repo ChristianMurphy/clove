@@ -484,6 +484,7 @@ pub fn prune_options(by: By, reason: &str) -> crate::ops::RemoveOptions {
         unlock: false,
         by,
         reason: Some(reason.to_string()),
+        teardown: Default::default(),
     }
 }
 

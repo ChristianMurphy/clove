@@ -14,6 +14,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { bytes } from "@/lib/format";
 import { startOp } from "@/lib/ops";
+import { useStatus } from "@/lib/queries";
 import type { OpRequest } from "@/lib/types";
 import { setUi, useUi } from "@/lib/ui";
 
@@ -36,6 +37,12 @@ export function RemoveCloneDialog() {
   const [deleteBranch, setDeleteBranch] = useState(true);
   const [force, setForce] = useState(false);
   const [withForks, setWithForks] = useState(true);
+  const [teardown, setTeardown] = useState(true);
+  const { data: status } = useStatus(remove?.root);
+  const teardownSteps = (status?.steps ?? [])
+    .filter((s) => s.teardown)
+    .map((s) => s.name)
+    .reverse();
   const forks = remove?.forks ?? [];
   // Its forks go too unless unchecked; then they stay, falling back to the image.
   const clones = [...(withForks ? forks : []), ...(remove?.clones ?? [])];
@@ -47,6 +54,7 @@ export function RemoveCloneDialog() {
       setDeleteBranch(true);
       setForce(false);
       setWithForks(true);
+      setTeardown(true);
     }
   }, [remove]);
 
@@ -118,6 +126,18 @@ export function RemoveCloneDialog() {
           </div>
         )}
 
+        {teardownSteps.length > 0 && (
+          <label className="flex items-center justify-between gap-4 rounded-lg border px-3 py-2.5">
+            <span className="text-[13px]">
+              Run teardown first
+              <span className="block text-[12px] text-muted-foreground">
+                {teardownSteps.join(", ")}: a failure warns and the removal goes on.
+              </span>
+            </span>
+            <Switch checked={teardown} onCheckedChange={setTeardown} aria-label="Run teardown first" />
+          </label>
+        )}
+
         {branches > 0 && (
           <label className="flex items-center justify-between gap-4 rounded-lg border px-3 py-2.5">
             <span className="text-[13px]">
@@ -154,6 +174,7 @@ export function RemoveCloneDialog() {
                     // Force only discards changes the user saw flagged.
                     force: force && !!x.dirty,
                     delete_branch: deleteBranch,
+                    no_teardown: !teardown,
                   })),
                 (r) => (r.kind === "remove" ? r.name : ""),
               );

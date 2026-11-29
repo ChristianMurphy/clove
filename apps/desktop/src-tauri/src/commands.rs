@@ -701,6 +701,17 @@ pub async fn list_checkpoints(root: PathBuf, name: String) -> CmdResult<Vec<clov
     block(move || Clove::open(&root)?.checkpoints(&name)).await
 }
 
+/// `export` lines for the clone's environment (`clove env`).
+#[tauri::command]
+pub async fn clone_env(root: PathBuf, name: String) -> CmdResult<String> {
+    block(move || {
+        let c = Clove::open(&root)?;
+        let path = c.mount(&name)?;
+        Ok(clove_core::identity::exports(&c.clone_env(&path, &name)))
+    })
+    .await
+}
+
 /// Freezes a clone as it is now (`clove checkpoint`); takes ~50ms, so no op.
 #[tauri::command]
 pub async fn checkpoint_clone(
