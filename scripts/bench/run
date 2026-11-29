@@ -78,7 +78,7 @@ export PATH="$HOME/.local/bin:$PATH"
 eval "$(cd ~ && mise env -s bash)"
 cargo build --release -q -p clove-cli
 export PATH="$PWD/target/release:$PATH"
-export BENCH_IN_VM=1 BENCH_HOST={shlex.quote(host_label())} BENCH_CLOVE_COMMIT={shlex.quote(git_head() or '')}
+export BENCH_TARGET=orb BENCH_IN_VM=1 BENCH_HOST={shlex.quote(host_label())} BENCH_CLOVE_COMMIT={shlex.quote(git_head() or '')}
 exec python3 scripts/bench/run bench --target local --machine {shlex.quote(args.machine or 'linux-orbstack')} \\
   --work {shlex.quote(args.work or '/var/tmp/clove-bench')} --out {shlex.quote(str(Path(args.out).resolve()))} \\
   {' '.join(shlex.quote(a) for a in forward(args, []))}
@@ -100,7 +100,7 @@ cd ~/clove-bench-src
 eval "$(cd ~ && mise env -s bash)"
 cargo build --release -q -p clove-cli
 export PATH="$PWD/target/release:$PATH"
-export BENCH_IN_VM=1 BENCH_HOST={shlex.quote(host_label())} BENCH_CLOVE_COMMIT={shlex.quote(git_head() or '')}
+export BENCH_TARGET=tart BENCH_IN_VM=1 BENCH_HOST={shlex.quote(host_label())} BENCH_CLOVE_COMMIT={shlex.quote(git_head() or '')}
 exec python3 scripts/bench/run bench --target local --machine {shlex.quote(args.machine or 'macos-tart')} \\
   --work {shlex.quote(args.work or '/Users/admin/clove-bench')} --out {shlex.quote(src + '/scripts/bench/results')} \\
   {' '.join(shlex.quote(a) for a in forward(args, []))}

@@ -59,7 +59,7 @@ def fs_type(path):
 
 
 def machine_info(target, label):
-    m = {"id": label, "target": target, "os": "macos" if sys.platform == "darwin" else "linux",
+    m = {"id": label, "target": os.environ.get("BENCH_TARGET") or target, "os": "macos" if sys.platform == "darwin" else "linux",
          "arch": platform.machine(), "cpus": os.cpu_count(),
          "host": os.environ.get("BENCH_HOST") or None, "runner": os.environ.get("BENCH_RUNNER") or None}
     if sys.platform == "darwin":
@@ -72,6 +72,8 @@ def machine_info(target, label):
         m["cpus"] = len(os.sched_getaffinity(0))
         lscpu = subprocess.run(["lscpu"], text=True, capture_output=True).stdout
         m["cpu"] = next((l.split(":", 1)[1].strip() for l in lscpu.splitlines() if l.startswith("Model name")), None)
+        if m["cpu"] in ("-", ""):
+            m["cpu"] = None
         with open("/proc/meminfo") as f:
             m["mem_gb"] = round(int(f.readline().split()[1]) / 2**20)
         try:

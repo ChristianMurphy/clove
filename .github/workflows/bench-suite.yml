@@ -75,6 +75,7 @@ jobs:
           RUNS: ${{ inputs.runs }}
           BENCH_DIR: ${{ runner.temp }}/bench
           BENCH_RUNNER: ${{ matrix.runner }}
+          BENCH_TARGET: ci
           # rust-cache and runners turn incremental builds off; developers have them on.
           CARGO_INCREMENTAL: "1"
         run: |
