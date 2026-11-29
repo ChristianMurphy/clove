@@ -601,7 +601,7 @@ Arguments:
 
 Options:
   -C <DIR>        Run as if started in <DIR>
-      --last <N>  Only the last N lines of the log that show something
+      --last <N>  Only the last N items: prompts, answers, tool calls, notes
       --full      Tool results and thinking in full (as far as clove keeps them)
       --json      Machine-readable output on stdout
   -v, --verbose   Show every line of step output
@@ -1255,6 +1255,7 @@ Usage: clove hook attention [OPTIONS]
 Options:
       --agent <AGENT>  Who is told: claude (hook JSON on stdin and out) or pi (plain text) [default:
                        claude]
+  -C <DIR>             Run as if started in <DIR>
       --dir <DIR>      Folder the agent works in (default: the hook input's cwd, else this one)
       --json           Machine-readable output on stdout
   -v, --verbose        Show every line of step output
@@ -1368,6 +1369,7 @@ exit: 0
 Usage: clove hook check [OPTIONS]
 
 Options:
+  -C <DIR>         Run as if started in <DIR>
       --dir <DIR>  
       --json       Machine-readable output on stdout
   -v, --verbose    Show every line of step output

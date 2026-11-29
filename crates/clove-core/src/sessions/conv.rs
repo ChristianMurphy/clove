@@ -361,6 +361,23 @@ impl Transcript {
         self.range(start, end)
     }
 
+    /// The last `n` items. Counts items, not lines: a line may show nothing
+    /// on its own, like a tool result that completes an earlier call.
+    pub fn last_items(&self, n: usize) -> Result<Page> {
+        let total = self.starts.len();
+        let mut back = n.max(1);
+        loop {
+            let start = total.saturating_sub(back);
+            let mut p = self.range(start, total)?;
+            if p.items.len() >= n || start == 0 {
+                let extra = p.items.len().saturating_sub(n);
+                p.items.drain(..extra);
+                return Ok(p);
+            }
+            back = back.saturating_mul(2);
+        }
+    }
+
     /// The `limit` lines from `start` on: a live session's tail, read
     /// again from where it began so its calls get their late results.
     pub fn after(&self, start: usize, limit: usize) -> Result<Page> {
