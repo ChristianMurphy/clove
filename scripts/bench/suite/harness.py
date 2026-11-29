@@ -362,7 +362,7 @@ def run_repo(name, args, machine):
         log(f"{name}: {path} exists and is not complete; starting over (--resume keeps its runs)")
         result = None
     spec = ctx.spec
-    runs = args.runs or spec.get("runs", 7)
+    runs = args.runs or spec.get("runs") or (result or {}).get("plan", {}).get("runs") or 7
     warmup = spec.get("warmup", 1) if args.warmup is None else args.warmup
     if result is None:
         result = {"schema": SCHEMA, "repo": name, "url": spec["url"], "commit": spec["commit"], "why": spec["why"],
@@ -413,8 +413,8 @@ def run_repo(name, args, machine):
     save(path, result)
 
     done = {(r["rep"], r["tool"]) for r in result["runs"]}
-    total = warmup + runs
-    for rep in range(total):
+    rep = 0
+    while rep < warmup + runs:
         k = rep % len(tools) if tools else 0
         for i, t in enumerate(tools[k:] + tools[:k]):
             if (rep, t.name) in done:
@@ -426,6 +426,17 @@ def run_repo(name, args, machine):
             log(f"{name} rep {rep}{' (warm-up)' if rep < warmup else ''} {t.name}: "
                 f"{'ok' if row['ok'] else 'FAILED ' + str(row['error'])[:200]} ready {row['ready_s'] or 0:.2f}s"
                 f" disk {(row['disk_bytes'] or 0) / 2**20:.0f} MB")
+        # Long repos get 5 timed runs instead of 7: when one repetition of
+        # every contender takes over 8 minutes, 7 runs cost an hour more for
+        # little change in the median.
+        if rep == 0 and not (args.runs or spec.get("runs")) and runs == 7:
+            took = sum((r["ready_s"] or 0) + (r.get("rm_s") or 0) for r in result["runs"] if r["rep"] == 0)
+            if took > 480:
+                runs = 5
+                result["plan"].update(runs=5, runs_reason=f"one repetition took {took / 60:.0f} min (over 8)")
+                save(path, result)
+                log(f"{name}: one repetition took {took / 60:.0f} min; 5 timed runs")
+        rep += 1
 
     if spec.get("diagnose_cargo") and "clove" in [t.name for t in tools] and "cargo_diagnosis" not in result:
         result["cargo_diagnosis"] = diagnose_cargo(ctx)
