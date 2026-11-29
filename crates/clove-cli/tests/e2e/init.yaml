@@ -1,4 +1,4 @@
-about: init builds the golden image; status, repos, refresh and deinit read or change it.
+about: init builds the golden image; status, repos, refresh and deinit read or change it; deinit refuses while clones exist and leaves the checkout alone.
 fixture: basic
 steps:
   - run: clove status --json
@@ -39,7 +39,18 @@ steps:
   - run: "true"
     expect: { contains: { "${clone}/deps/installed": v2, "${clone}/deps/warm-ran": warmed } }
 
+  - name: deinit refuses while clones exist
+    run: clove deinit --json
+    expect: { exit: 1, json: { error: "~remove the clones first" }, exist: ["${clone}/app.txt"] }
+  - run: clove status --json
+    capture: { state: state }
   - run: clove rm after-refresh --json
   - run: clove deinit --json
+    expect: { json: { deinit: app }, absent: ["${state}", "${clones}"], exist: [.clove.toml, .env, lock.txt] }
   - run: clove status --json
-    expect: { json: { golden: null } }
+    expect: { json: { golden: null, clones: 0 } }
+  - run: clove repos --json
+    expect: { json: [] }
+  - name: init works again from scratch
+    run: clove init --yes --json
+    expect: { json: { generation: 1 } }

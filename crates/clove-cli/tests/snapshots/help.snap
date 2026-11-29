@@ -13,8 +13,9 @@ Commands:
                and asks first in a terminal
   new          Create a clone on a branch (new, local, or from origin) [alias: add]
   list         List clones, then the repo's other git worktrees (ones clove didn't make) [alias: ls]
-  adopt        Turn a plain git worktree into a clone on the same branch. The worktree must be
-               clean; it is removed (`git worktree remove`) once the clone exists
+  adopt        Turn a plain git worktree into a clone on the same branch. Uncommitted changes move
+               with it; the worktree is removed (`git worktree remove`) once the clone exists. A
+               locked one is refused
   remove       Remove clones: unmount, delete the image and the git registration. A plain git
                worktree (path or folder name) goes with `git worktree remove`; with uncommitted
                changes only when --force (they're listed). Locked ones and commits on no branch
@@ -166,8 +167,8 @@ Options:
 $ clove adopt --help
 exit: 0
 --- stdout
-Turn a plain git worktree into a clone on the same branch. The worktree must be clean; it is removed
-(`git worktree remove`) once the clone exists
+Turn a plain git worktree into a clone on the same branch. Uncommitted changes move with it; the
+worktree is removed (`git worktree remove`) once the clone exists. A locked one is refused
 
 Usage: clove adopt [OPTIONS] <WORKTREE>
 

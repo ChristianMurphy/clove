@@ -27,3 +27,33 @@ basic:
   local:
     .env: |
       SECRET=1
+
+# Two warm steps on different inputs: refresh reruns only the changed one.
+# Each run appends a line to out/<step>-runs.
+two_steps:
+  files:
+    .clove.toml: |
+      image_size = "2G"
+      [refresh]
+      auto = false
+      max_behind = 0
+      [[step]]
+      name = "deps"
+      warm = "mkdir -p out && cp lock.txt out/deps && echo run >> out/deps-runs"
+      setup = "cp lock.txt out/deps && echo run >> out/deps-setup"
+      watch = ["lock.txt"]
+      [[step]]
+      name = "tools"
+      warm = "mkdir -p out && cp tools.txt out/tools && echo run >> out/tools-runs"
+      setup = "cp tools.txt out/tools && echo run >> out/tools-setup"
+      watch = ["tools.txt"]
+    .gitignore: |
+      out/
+      .env
+    lock.txt: |
+      v1
+    tools.txt: |
+      t1
+  local:
+    .env: |
+      SECRET=1

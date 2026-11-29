@@ -52,6 +52,10 @@ steps:
     expect: { stdout: ["● CI failing in rust-linux"] }
   - run: clove prs --json
     expect: { json: [{ clone: feat-red, new: false }] }
+  - name: --all, from outside any repo
+    run: clove prs --all --json
+    in: ${tmp}
+    expect: { json: [{ repo: app, clone: feat-red, number: 7 }, { repo: app, clone: feat-green }] }
 
   - name: the hook tells Claude once, in the clone
     run: clove hook attention

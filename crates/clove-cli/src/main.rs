@@ -3,6 +3,8 @@ mod brand;
 mod cmd;
 mod complete;
 mod ctx;
+#[cfg(test)]
+mod e2e_coverage;
 mod output;
 #[cfg(test)]
 mod reference;
