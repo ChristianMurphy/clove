@@ -54,9 +54,9 @@ Commands:
   ps           Processes using clones: pid, program, the app they run under (a terminal, an editor,
                an agent in between), ports, age. --stop ends them; never clove itself or the shell
                running it
-  prs          Open PRs of clones and what needs attention on them: failing checks, review asking
-               for changes or open threads, merge conflicts. Read from the PR watcher's cache; with
-               the agent session linked to each clone
+  prs          PRs of clones (open, merged or closed) and what needs attention on the open ones:
+               failing checks, review asking for changes or open threads, merge conflicts. Read from
+               the PR watcher's cache; with the agent session linked to each clone
   sessions     Coding-agent sessions (Claude Code and its subagents, Codex, pi, Antigravity) linked
                to clones: the ones that made a clone, ran in it, ran on its branch, or named it in
                tool calls. Read from the agents' own logs (the last 30 days, CLOVE_SESSIONS_DAYS);
@@ -548,9 +548,9 @@ Options:
 $ clove prs --help
 exit: 0
 --- stdout
-Open PRs of clones and what needs attention on them: failing checks, review asking for changes or
-open threads, merge conflicts. Read from the PR watcher's cache; with the agent session linked to
-each clone
+PRs of clones (open, merged or closed) and what needs attention on the open ones: failing checks,
+review asking for changes or open threads, merge conflicts. Read from the PR watcher's cache; with
+the agent session linked to each clone
 
 Usage: clove prs [OPTIONS]
 
@@ -1129,9 +1129,10 @@ Commands:
   opencode-worktree-remove  OpenCode worktree remove: JSON on stdin with directory and force
   opencode-worktree-list    OpenCode worktree list: JSON on stdin; prints clove's worktree inventory
                             as JSON
-  attention                 Claude Code UserPromptSubmit/PostToolUse hook: when the clone's PR needs
-                            attention and the agent wasn't told yet, prints context for it. Reads
-                            the PR cache only
+  attention                 Claude Code UserPromptSubmit/PostToolUse hook: when the PR of the clone
+                            the agent is in, or of a clone its session made, needs attention or was
+                            merged or closed, and the agent wasn't told yet, prints context for it.
+                            Reads clove's PR cache and removal log only
   help                      Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1247,19 +1248,22 @@ Options:
 $ clove hook attention --help
 exit: 0
 --- stdout
-Claude Code UserPromptSubmit/PostToolUse hook: when the clone's PR needs attention and the agent
-wasn't told yet, prints context for it. Reads the PR cache only
+Claude Code UserPromptSubmit/PostToolUse hook: when the PR of the clone the agent is in, or of a
+clone its session made, needs attention or was merged or closed, and the agent wasn't told yet,
+prints context for it. Reads clove's PR cache and removal log only
 
 Usage: clove hook attention [OPTIONS]
 
 Options:
-      --agent <AGENT>  Who is told: claude (hook JSON on stdin and out) or pi (plain text) [default:
-                       claude]
-  -C <DIR>             Run as if started in <DIR>
-      --dir <DIR>      Folder the agent works in (default: the hook input's cwd, else this one)
-      --json           Machine-readable output on stdout
-  -v, --verbose        Show every line of step output
-  -h, --help           Print help
+      --agent <AGENT>      Who is told: claude (hook JSON on stdin and out) or pi (plain text)
+                           [default: claude]
+  -C <DIR>                 Run as if started in <DIR>
+      --dir <DIR>          Folder the agent works in (default: the hook input's cwd, else this one)
+      --json               Machine-readable output on stdout
+      --session <SESSION>  The agent's session id (default: the hook input's session_id), so it also
+                           hears about the clones it made
+  -v, --verbose            Show every line of step output
+  -h, --help               Print help
 --- stderr
 $ clove shell-init --help
 exit: 0

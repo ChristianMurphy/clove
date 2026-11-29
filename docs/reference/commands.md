@@ -37,7 +37,7 @@ Global options, accepted by every command:
 | [`rewind`](#clove-rewind) | Put a clone back to a checkpoint: files, index, HEAD, and its branch. The state it replaces is kept as `before-rewind` |
 | [`fork`](#clove-fork) | New clones copied from another clone as it is now, uncommitted work included, each on its own branch (default &lt;branch>-&lt;suffix>: the name minus the source clone's name prefix) |
 | [`ps`](#clove-ps) | Processes using clones: pid, program, the app they run under (a terminal, an editor, an agent in between), ports, age. --stop ends them; never clove itself or the shell running it |
-| [`prs`](#clove-prs) | Open PRs of clones and what needs attention on them: failing checks, review asking for changes or open threads, merge conflicts. Read from the PR watcher's cache; with the agent session linked to each clone |
+| [`prs`](#clove-prs) | PRs of clones (open, merged or closed) and what needs attention on the open ones: failing checks, review asking for changes or open threads, merge conflicts. Read from the PR watcher's cache; with the agent session linked to each clone |
 | [`sessions`](#clove-sessions) | Coding-agent sessions (Claude Code and its subagents, Codex, pi, Antigravity) linked to clones: the ones that made a clone, ran in it, ran on its branch, or named it in tool calls. Read from the agents' own logs (the last 30 days, CLOVE_SESSIONS_DAYS); nothing leaves the machine |
 | [`status`](#clove-status) | Golden image and clone summary for this repo |
 | [`mount`](#clove-mount) | Mount clones (after a reboot). No argument: all of them |
@@ -386,7 +386,7 @@ clove ps [OPTIONS] [CLONES]...
 
 ## clove prs
 
-Open PRs of clones and what needs attention on them: failing checks, review asking for changes or open threads, merge conflicts. Read from the PR watcher's cache; with the agent session linked to each clone
+PRs of clones (open, merged or closed) and what needs attention on the open ones: failing checks, review asking for changes or open threads, merge conflicts. Read from the PR watcher's cache; with the agent session linked to each clone
 
 ```
 clove prs [OPTIONS]
@@ -754,7 +754,7 @@ clove hook opencode-worktree-list [OPTIONS]
 
 ## clove hook attention
 
-Claude Code UserPromptSubmit/PostToolUse hook: when the clone's PR needs attention and the agent wasn't told yet, prints context for it. Reads the PR cache only
+Claude Code UserPromptSubmit/PostToolUse hook: when the PR of the clone the agent is in, or of a clone its session made, needs attention or was merged or closed, and the agent wasn't told yet, prints context for it. Reads clove's PR cache and removal log only
 
 ```
 clove hook attention [OPTIONS]
@@ -764,6 +764,7 @@ clove hook attention [OPTIONS]
 |---|---|
 | `--agent <AGENT>` | Who is told: claude (hook JSON on stdin and out) or pi (plain text). Default: `claude` |
 | `--dir <DIR>` | Folder the agent works in (default: the hook input's cwd, else this one) |
+| `--session <SESSION>` | The agent's session id (default: the hook input's session_id), so it also hears about the clones it made |
 
 ## clove shell-init
 

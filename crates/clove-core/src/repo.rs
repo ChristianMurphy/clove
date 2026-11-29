@@ -73,6 +73,9 @@ pub struct CloneMeta {
     /// link to it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub past: Vec<PastName>,
+    /// The agent sessions whose command made it, from their environment.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made_by: Vec<crate::attention::AgentSession>,
 }
 
 /// A name a clone had before a rename, with its folder and branch then.

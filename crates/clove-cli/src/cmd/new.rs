@@ -6,8 +6,8 @@ use crate::output;
 use crate::render::*;
 use crate::shell;
 use anstream::eprintln;
-use anyhow::Result;
-use clove_core::{Clove, NewOptions};
+use anyhow::{Context, Result};
+use clove_core::{AgentSession, Clove, NewOptions};
 use std::io::IsTerminal;
 
 pub fn new(ctx: &Ctx, a: &NewArgs) -> Result<()> {
@@ -25,6 +25,7 @@ pub fn new(ctx: &Ctx, a: &NewArgs) -> Result<()> {
         } else {
             None
         },
+        made_by: made_by(a.made_by.as_deref())?,
     };
     if !ctx.json {
         let label = a
@@ -71,6 +72,18 @@ pub fn new(ctx: &Ctx, a: &NewArgs) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// `--made-by`, else the agent sessions in this process's environment.
+fn made_by(flag: Option<&str>) -> Result<Vec<AgentSession>> {
+    match flag {
+        Some(s) => {
+            Ok(vec![AgentSession::parse(s).with_context(|| {
+                format!("--made-by takes <agent>:<id>, not `{s}`")
+            })?])
+        }
+        None => Ok(AgentSession::from_env()),
+    }
 }
 
 pub fn adopt(ctx: &Ctx, a: &AdoptArgs) -> Result<()> {
@@ -130,6 +143,7 @@ pub fn fork(ctx: &Ctx, a: &ForkArgs) -> Result<()> {
         names: a.names.clone(),
         branch: a.branch.clone(),
         detach: a.detach,
+        made_by: made_by(a.made_by.as_deref())?,
     };
     let made = c.fork(&from, &opts, ctx.reporter())?;
     if ctx.json {

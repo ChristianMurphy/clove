@@ -92,6 +92,8 @@ pub struct ForkOptions {
     pub branch: Option<String>,
     /// Detached HEAD at the source's commit instead of a branch.
     pub detach: bool,
+    /// The agent sessions asking for it, for PR notices.
+    pub made_by: Vec<crate::attention::AgentSession>,
 }
 
 /// What `fork` will make for one name.
@@ -400,6 +402,7 @@ impl Clove {
                 total_ms,
                 forked_from: Some(from.to_string()),
                 past: vec![],
+                made_by: opts.made_by.clone(),
                 ..src.clone()
             };
             write_json(&self.clone_dir(&p.name).join("meta.json"), &meta).map_err(undo_all)?;
@@ -440,7 +443,7 @@ impl Clove {
             let opts = ForkOptions {
                 names: vec![name],
                 branch: Some(branch),
-                detach: false,
+                ..Default::default()
             };
             return self.fork(from, &opts, r)?.pop().context("fork made nothing");
         }

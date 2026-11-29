@@ -2221,6 +2221,8 @@ fn an_auto_prune_while_open_shows_a_toast_once() {
         reason: Some("PR #4 merged".into()),
         branch_deleted: true,
         trash: None,
+        pr: None,
+        made_by: vec![],
     };
     // What happened before the TUI opened is in `clove log`, not a toast.
     let mut d = data("/work/app", status(true, 0), vec![]);
@@ -2347,6 +2349,8 @@ fn l_lists_what_clove_removed_and_how_to_get_it_back() {
         reason: Some("PR #42 merged".into()),
         branch_deleted: true,
         trash: None,
+        pr: None,
+        made_by: vec![],
     }];
     app.apply_data(d);
     key(&mut app, KeyCode::Char('L'));
@@ -4124,6 +4128,8 @@ fn the_log_marks_clones_still_in_the_trash_and_r_restores_them() {
         reason: None,
         branch_deleted: true,
         trash,
+        pr: None,
+        made_by: vec![],
     };
     d.history = vec![
         gone("feat-gone", Some("feat-gone-1".into())),

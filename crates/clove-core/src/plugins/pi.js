@@ -14,7 +14,12 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
-    args: ({ branch, base }) => ["new", "--json", ...(base ? ["--base", base] : []), ...(branch ? ["--", branch] : [])],
+    args: ({ branch, base }, ctx) => [
+      "new", "--json",
+      ...madeBy(ctx),
+      ...(base ? ["--base", base] : []),
+      ...(branch ? ["--", branch] : []),
+    ],
     result: ({ path, name, branch }) => ({ path, name, branch }),
   },
   {
@@ -42,6 +47,17 @@ const TOOLS = [
   },
 ];
 
+function sessionId(ctx) {
+  try {
+    return ctx?.sessionManager?.getSessionId?.() || "";
+  } catch {
+    return "";
+  }
+}
+
+// So the session hears when the PR of a clone it made is merged, wherever it works.
+const madeBy = (ctx) => (sessionId(ctx) ? ["--made-by", `pi:${sessionId(ctx)}`] : []);
+
 async function isManaged(pi, cwd) {
   try {
     const res = await pi.exec("clove", ["hook", "check"], { cwd, timeout: 3000 });
@@ -67,7 +83,7 @@ function registerTools(pi) {
     pi.registerTool({
       ...tool,
       async execute(_id, params, signal, _onUpdate, ctx) {
-        const details = result(await cloveJson(pi, args(params ?? {}), ctx.cwd, signal));
+        const details = result(await cloveJson(pi, args(params ?? {}, ctx), ctx.cwd, signal));
         return { content: [{ type: "text", text: JSON.stringify(details) }], details };
       },
     });
@@ -97,11 +113,13 @@ export default function (pi) {
     }
   });
 
-  // PR attention: once per change, a line about the clone's PR (failing
-  // checks, requested changes, conflicts), read from clove's cache.
+  // PR attention: once per change, a line about the PR of this clone or of
+  // one this session made (failing checks, requested changes, conflicts,
+  // merged, closed), read from clove's cache.
   pi.on("before_agent_start", async (_event, ctx) => {
+    const id = sessionId(ctx);
     try {
-      const res = await pi.exec("clove", ["hook", "attention", "--agent", "pi", "--dir", ctx.cwd], {
+      const res = await pi.exec("clove", ["hook", "attention", "--agent", "pi", "--dir", ctx.cwd, ...(id ? ["--session", id] : [])], {
         cwd: ctx.cwd,
         timeout: 3000,
       });

@@ -131,6 +131,11 @@ impl Clove {
         if branch_deleted && let Some(id) = &trashed {
             self.set_branch_deleted(id);
         }
+        let pr = self
+            .prune_cache()
+            .and_then(|c| c.checks.into_iter().find(|k| k.clone == name))
+            .and_then(|k| k.pr)
+            .map(|p| crate::Pr { attention: None, ..p });
         self.record_removal(crate::history::Removed {
             at: 0,
             kind: crate::history::Kind::Clone,
@@ -142,6 +147,8 @@ impl Clove {
             reason: opts.reason.clone(),
             branch_deleted,
             trash: trashed.clone(),
+            pr,
+            made_by: meta.made_by.clone(),
         });
         drop(lock);
         if trashed.is_some() {

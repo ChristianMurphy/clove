@@ -8,7 +8,7 @@
 
 Installs a skill at `~/.claude/skills/clove/SKILL.md`, adds the instructions to `~/.claude/CLAUDE.md`, and adds native `WorktreeCreate` and `WorktreeRemove` hooks to `~/.claude/settings.json`. In repos clove manages, `claude --worktree` and subagent worktrees become clones. Elsewhere, the hooks make the same plain worktree Claude would.
 
-It also adds `UserPromptSubmit` and `PostToolUse` hooks (`clove hook attention`). When the clone a session works in has a PR that needs attention (failing checks, changes requested, unresolved threads, conflicts), Claude gets one line of context about it, once per change. A running session gets it on its next tool call or prompt; an idle one when you next write to it. The hook reads clove's cache only and prints nothing otherwise. → [PRs that need attention](commands.md#prs-that-need-attention)
+It also adds `UserPromptSubmit` and `PostToolUse` hooks (`clove hook attention`). When the clone a session works in, or a clone the session made with `clove new`, has a PR that needs attention (failing checks, changes requested, unresolved threads, conflicts), Claude gets one line of context about it, once per change. When that PR is merged or closed, Claude hears it once, even after clove removed the clone, so it stops asking you to merge. A running session gets it on its next tool call or prompt; an idle one when you next write to it. The hook reads clove's cache only and prints nothing otherwise. → [PRs that need attention](commands.md#prs-that-need-attention)
 
 ## Codex
 
@@ -34,7 +34,7 @@ Before uninstalling the plugin or downgrading OpenCode, remove any OpenCode work
 
 Installs `skills/clove/SKILL.md` and `extensions/clove.js` in `~/.pi/agent`, or `$PI_CODING_AGENT_DIR` if set. It adds the instructions to the first existing global context file in Pi's order: `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD`. If none exists, it creates `AGENTS.md`.
 
-Pi's `ExtensionAPI` has no native `WorktreeCreate` or `WorktreeRemove` hooks. The extension uses `before_agent_start` to add a repo-aware prompt guideline in repos clove manages, and registers the same `clove_new`, `clove_list` and `clove_remove` tools as the OpenCode plugin when a session starts in one. It leaves other repos alone. A second `before_agent_start` handler runs `clove hook attention --agent pi` and, when the clone's PR needs attention and that changed since Pi was last told, adds it as a message, so Pi hears it when you next prompt.
+Pi's `ExtensionAPI` has no native `WorktreeCreate` or `WorktreeRemove` hooks. The extension uses `before_agent_start` to add a repo-aware prompt guideline in repos clove manages, and registers the same `clove_new`, `clove_list` and `clove_remove` tools as the OpenCode plugin when a session starts in one. It leaves other repos alone. A second `before_agent_start` handler runs `clove hook attention --agent pi --session <id>` and, when the PR of the clone Pi is in or of one its session made needs attention, or was merged or closed, and Pi wasn't told yet, adds it as a message, so Pi hears it when you next prompt. `clove_new` passes the session id too, so clove knows which session made the clone.
 
 ## Their sessions
 
@@ -45,7 +45,7 @@ clove also reads the agents' own logs, locally, to link each session to the clon
 - `clove hook claude` prints the settings block.
 - `clove hook opencode` prints the OpenCode plugin.
 - `clove hook pi` prints the self-contained extension.
-- `clove hook attention` is the PR attention hook (Claude Code JSON on stdin; `--agent pi --dir <path>` for plain text).
+- `clove hook attention` is the PR attention hook (Claude Code JSON on stdin; `--agent pi --dir <path> --session <id>` for plain text).
 - `clove agents status` shows what's installed.
 - `clove agents remove` takes the integration out.
 - `clove doctor` flags missing or outdated integrations.

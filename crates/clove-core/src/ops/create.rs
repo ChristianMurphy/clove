@@ -22,6 +22,8 @@ pub struct NewOptions {
     /// `Some(true)` always fetches, `Some(false)` never; `None` follows config
     /// and skips a fetch made less than `fetch_interval` ago.
     pub fetch: Option<bool>,
+    /// The agent sessions asking for it, for PR notices.
+    pub made_by: Vec<crate::attention::AgentSession>,
 }
 
 impl Clove {
@@ -215,6 +217,7 @@ impl Clove {
             setup_commit,
             forked_from: None,
             past: vec![],
+            made_by: opts.made_by.clone(),
         };
         write_json(&dir.join("meta.json"), &meta).map_err(cleanup)?;
         drop(creating);

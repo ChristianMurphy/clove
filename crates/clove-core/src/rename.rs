@@ -506,6 +506,7 @@ mod tests {
             setup_commit: None,
             forked_from: None,
             past: vec![],
+            made_by: vec![],
         };
         write_json(&c.clone_dir(name).join("meta.json"), &meta).unwrap();
     }
