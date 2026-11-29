@@ -4,6 +4,8 @@ mod cmd;
 mod complete;
 mod ctx;
 mod output;
+#[cfg(test)]
+mod reference;
 mod render;
 mod shell;
 

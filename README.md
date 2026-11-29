@@ -157,6 +157,8 @@ More in [internals](docs/internals.md).
 
 Also: [limits](docs/limits.md) and [internals](docs/internals.md) (how clones are stored on macOS and Linux).
 
+Every command, flag and setting, generated from the code: [commands reference](docs/reference/commands.md), [configuration reference](docs/reference/configuration.md).
+
 ## Prior art
 
 clove puts together ideas that already exist, and git and the file system do most of the work. Projects nearby:

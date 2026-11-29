@@ -298,6 +298,61 @@ pub const FIELDS: &[Field] = &[
 /// [`FileConfig`] keys edited in the file only (lists of tables).
 pub const FILE_ONLY: &[&str] = &["step", "add_step"];
 
+/// One key of a `[[step]]` or `[[add_step]]` table.
+#[derive(Debug, Clone, Copy)]
+pub struct StepField {
+    pub key: &'static str,
+    pub kind: Kind,
+    pub default: &'static str,
+    pub help: &'static str,
+}
+
+/// Every [`Step`] key; a test keeps them in sync.
+pub const STEP_FIELDS: &[StepField] = &[
+    StepField {
+        key: "name",
+        kind: Kind::Text,
+        default: "required",
+        help: "names the step in output, stats and `clove doctor`",
+    },
+    StepField {
+        key: "warm",
+        kind: Kind::Text,
+        default: "none",
+        help: "command run in the golden image on init and refresh; may be slow",
+    },
+    StepField {
+        key: "setup",
+        kind: Kind::Text,
+        default: "none",
+        help: "command run in each new clone when a watch path changed; should be incremental",
+    },
+    StepField {
+        key: "watch",
+        kind: Kind::List,
+        default: "empty",
+        help: "pathspecs compared between the golden commit and the clone's HEAD; empty means setup always runs",
+    },
+    StepField {
+        key: "wrap",
+        kind: Kind::Bool,
+        default: "true",
+        help: "run inside the exec environment (direnv/mise); off for steps that set it up",
+    },
+    StepField {
+        key: "env",
+        kind: Kind::Map,
+        default: "empty",
+        help: "extra environment for this step only",
+    },
+    StepField {
+        key: "tool",
+        kind: Kind::Text,
+        default: "inferred",
+        help: "the toolchain it runs (pnpm, uv, ...): `clove doctor` checks its binary and its hooks apply",
+    },
+];
+
 /// Resolved freshness policy.
 #[derive(Debug, Clone, Serialize)]
 pub struct RefreshPolicy {
@@ -747,6 +802,32 @@ mod schema_tests {
                 keys.iter().any(|k| k == f.key),
                 "descriptor {:?} is not a FileConfig key",
                 f.key
+            );
+        }
+    }
+
+    #[test]
+    fn every_step_key_has_a_descriptor() {
+        let full = Step {
+            name: "n".into(),
+            warm: Some("w".into()),
+            setup: Some("s".into()),
+            watch: vec!["x".into()],
+            wrap: false,
+            env: [("A".to_string(), "1".to_string())].into(),
+            tool: Some("pnpm".into()),
+        };
+        let keys: Vec<String> = toml::Table::try_from(&full).unwrap().keys().cloned().collect();
+        let described: Vec<String> = STEP_FIELDS.iter().map(|f| f.key.to_string()).collect();
+        assert_eq!(
+            keys.len(),
+            described.len(),
+            "{keys:?} vs STEP_FIELDS {described:?}"
+        );
+        for k in &keys {
+            assert!(
+                described.contains(k),
+                "Step key {k:?} has no descriptor in STEP_FIELDS"
             );
         }
     }

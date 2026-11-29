@@ -257,16 +257,14 @@ pub enum AgentsAction {
 
 #[derive(Subcommand)]
 pub enum ServiceAction {
-    #[cfg_attr(target_os = "macos", doc = "Install the launchd agents.")]
-    #[cfg_attr(target_os = "linux", doc = "Install the systemd user units.")]
+    /// Install the agents: launchd on macOS, systemd user units on Linux.
     Install {
         /// Fallback check for repos nobody fetches in, e.g. 1h, 4h. Fetches and
         /// pulls trigger a check right away.
         #[arg(long, default_value = "4h")]
         every: String,
     },
-    #[cfg_attr(target_os = "macos", doc = "Remove the launchd agents.")]
-    #[cfg_attr(target_os = "linux", doc = "Remove the systemd user units.")]
+    /// Remove the agents: launchd on macOS, systemd user units on Linux.
     Uninstall,
     /// Show whether the agents are installed.
     Status,

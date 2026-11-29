@@ -21,6 +21,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 CLOVE_SERVICE_DRY_RUN=1 cargo test --workspace
 ```
 
+`docs/reference/` is generated from the clap definitions in `crates/clove-cli/src/args.rs` and the config descriptors (`FIELDS`, `STEP_FIELDS`) in `crates/clove-core/src/config.rs`. After changing a command, flag or setting, regenerate it and commit the result; CI fails while it is stale:
+
+```
+CLOVE_BLESS=1 cargo test -p clove-cli reference
+```
+
 `CLOVE_NO_AGENT_HOOKS=1` keeps dev runs away from your agents' files. Tests that touch agent or shell files use a temp home, never yours.
 
 ## Code style
