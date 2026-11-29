@@ -78,7 +78,7 @@ clove agents install             # teach Claude Code, Codex, OpenCode and Pi to 
 
 #### Linux
 
-- `btrfs-progs` (`sudo apt install btrfs-progs`) and loop devices. The host disk can be any filesystem.
+- `btrfs-progs` (`sudo apt install btrfs-progs`, `sudo pacman -S btrfs-progs`), a kernel with btrfs and loop devices. The host disk can be any filesystem.
 - Kernel 6.7+ gives exact clone sizes (simple quotas). Older kernels use full qgroups, or report no sizes.
 - `clove init` offers to add one line to `/etc/fstab`, with sudo, once per repo:
 
@@ -198,11 +198,14 @@ clove puts together ideas that already exist, and git and the file system do mos
 - [worktrunk](https://github.com/max-sixty/worktrunk): worktrees for parallel agents, with hooks and `copy-ignored`, which reflinks ignored files one by one. Works on any file system; time grows with file count.
 - [gwq](https://github.com/d-kuro/gwq), [wtp](https://github.com/satococoa/wtp), [git-worktree-runner](https://github.com/coderabbitai/git-worktree-runner): copy or symlink listed files and run setup commands after create. Plain shell and files, nothing to mount.
 - [git-sprout](https://github.com/alltuner/git-sprout): a drop-in `git worktree add` that clones unmodified tracked files. No ignored files.
+- [git-twig](https://github.com/leostera/git-twig): also a drop-in `git worktree add` that reflinks tracked files, on APFS, XFS, btrfs and Windows ReFS, and falls back to a plain worktree where it can't. No ignored files.
+- [lane](https://github.com/lukeed/lane): reflinks ignored files into each worktree one by one, and keeps notes anchored to code that are flagged when it changes.
 
 **Copy-on-write workspaces**
 - [Grove](https://github.com/chrisbanes/grove) is the closest: a "golden copy" with warm build state, cloned with `cp -c -R`, and an experimental macOS backend on a sparsebundle disk image. Workspaces are full clones, not worktrees; Linux is planned.
 - [rift](https://github.com/anomalyco/rift): workspaces for agents by `clonefile`, btrfs snapshots or reflinks (XFS too). Copies your current working state, uncommitted changes included; OpenCode can use it as its worktree backend.
 - [cow](https://github.com/joeinnes/cow): one `clonefile(2)` of the whole repo, `node_modules` included. Nothing to keep fresh.
+- [ovnfs](https://github.com/stencil-hq/ovnfs): a daemon that serves copy-on-write views of any folder over FUSE, NFS or SMB, without root or a special file system. `node_modules` and build output are read from the original folder, and builds go through the mount.
 
 **Parallel coding agents**
 - [Claude Code `--worktree`](https://code.claude.com/docs/en/worktrees) and the [Codex app](https://learn.chatgpt.com/docs/environments/git-worktrees): a worktree per session, `.worktreeinclude` to copy ignored files, setup left to you or a script. Claude Code's `WorktreeCreate` hook is how clove plugs in.

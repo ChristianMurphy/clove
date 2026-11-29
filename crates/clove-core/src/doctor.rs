@@ -118,20 +118,24 @@ fn storage() -> Vec<Check> {
             "btrfs-progs",
             Level::Fail,
             "mkfs.btrfs and btrfs not found; clove keeps each repo in a btrfs image",
-            Some("sudo apt install btrfs-progs".into()),
+            Some(backend::btrfs::install("btrfs-progs")),
         )),
     }
-    let fs = std::fs::read_to_string("/proc/filesystems").unwrap_or_default();
-    if fs.lines().any(|l| l.split_whitespace().last() == Some("btrfs")) {
-        out.push(check("kernel btrfs", Level::Ok, "btrfs is available", None));
-    } else {
-        out.push(check(
+    out.push(match backend::btrfs::kernel_btrfs() {
+        backend::btrfs::KernelBtrfs::Ready => check("kernel btrfs", Level::Ok, "btrfs is available", None),
+        backend::btrfs::KernelBtrfs::Loadable => check(
             "kernel btrfs",
             Level::Warn,
             "btrfs isn't loaded; mounting will try to load it",
             Some("sudo modprobe btrfs".into()),
-        ));
-    }
+        ),
+        backend::btrfs::KernelBtrfs::Missing => check(
+            "kernel btrfs",
+            Level::Fail,
+            "the running kernel has no btrfs, built in or as a module; images can't be mounted",
+            Some("boot a kernel built with CONFIG_BTRFS_FS".into()),
+        ),
+    });
     if std::path::Path::new("/dev/loop-control").exists() {
         out.push(check(
             "loop devices",
@@ -159,7 +163,7 @@ fn storage() -> Vec<Check> {
             "udisks2",
             Level::Warn,
             "udisksctl not found; attaching images falls back to `sudo -n`",
-            Some("sudo apt install udisks2".into()),
+            Some(backend::btrfs::install("udisks2")),
         ));
     }
     out
