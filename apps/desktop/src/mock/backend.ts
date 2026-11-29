@@ -161,6 +161,7 @@ let shellOn = false;
 // A Homebrew install one release behind. `start_upgrade` "relaunches" (a
 // reload) on the new version, remembered for the browser tab's session.
 const MOCK_LATEST = "0.2.0";
+const MOCK_CURRENT = "0.1.34";
 const mockUpgraded = (() => {
   try {
     return sessionStorage.getItem("clove-mock-upgraded") === "1";
@@ -168,15 +169,16 @@ const mockUpgraded = (() => {
     return false;
   }
 })();
+/** What the title bar shows in the browser build, where Tauri has no app version. */
+export const mockAppVersion = () => (mockUpgraded ? MOCK_LATEST : MOCK_CURRENT);
 function mockUpgrade(): UpgradeState {
-  const current = mockUpgraded ? MOCK_LATEST : "0.1.22";
+  const current = mockAppVersion();
   return {
     current,
     latest: {
       version: MOCK_LATEST,
       url: `https://github.com/pierre-borckmans/clove/releases/tag/v${MOCK_LATEST}`,
-      notes:
-        "## What's Changed\n* feat: updates in the CLI, TUI and app by @ada in #15\n* perf: clove new in ~1 s on a fresh golden image by @ada in #13\n\n**Full Changelog**: v0.1.22...v0.2.0",
+      notes: `## What's Changed\n* feat: updates in the CLI, TUI and app by @ada in #15\n* perf: clove new in ~1 s on a fresh golden image by @ada in #13\n\n**Full Changelog**: v${MOCK_CURRENT}...v${MOCK_LATEST}`,
       published_at: "2026-11-27T13:57:33Z",
     },
     available: current !== MOCK_LATEST,

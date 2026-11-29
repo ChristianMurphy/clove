@@ -227,7 +227,8 @@ function AppearanceButton() {
 function Version() {
   const { data } = useQuery({
     queryKey: ["app-version"],
-    queryFn: async () => (isTauri ? (await import("@tauri-apps/api/app")).getVersion() : "dev"),
+    queryFn: async () =>
+      isTauri ? (await import("@tauri-apps/api/app")).getVersion() : (await import("@/mock/backend")).mockAppVersion(),
     staleTime: Number.POSITIVE_INFINITY,
   });
   return data ? <span className="hidden font-mono text-[11px] text-faint @min-[960px]:inline">v{data}</span> : null;
