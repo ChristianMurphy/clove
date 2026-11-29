@@ -17,7 +17,7 @@ fi
 rm -rf "$root"
 mkdir -p "$root/home/bin" "$root/home/code"
 ln -s "$(realpath "$clove_bin")" "$root/home/bin/clove"
-export HOME=$root/home
+export HOME=$root/home TERM=${TERM:-xterm-256color}
 export CLOVE_HOME=$HOME/.clove
 export XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share
 export XDG_STATE_HOME=$HOME/.local/state XDG_CACHE_HOME=$HOME/.cache
@@ -121,7 +121,7 @@ finish() {
   sleep 2
 }
 
-clear
+printf '\e[H\e[2J\e[3J'
 sleep 1
 case $clip in
   new)
