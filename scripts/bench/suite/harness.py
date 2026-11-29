@@ -119,6 +119,13 @@ class Ctx:
                    COREPACK_ENABLE_DOWNLOAD_PROMPT="0", NEXT_TELEMETRY_DISABLED="1", TURBO_TELEMETRY_DISABLED="1",
                    DO_NOT_TRACK="1", GIT_TERMINAL_PROMPT="0")
         env.pop("CI", None)
+        if sys.platform == "darwin":
+            # Keg-only Homebrew libraries that mysqlclient (airflow) and pg (mastodon) build against.
+            for keg in ("mysql-client", "libpq", "icu4c"):
+                p = Path("/opt/homebrew/opt") / keg
+                if p.exists():
+                    env["PKG_CONFIG_PATH"] = f"{p}/lib/pkgconfig:{env.get('PKG_CONFIG_PATH', '')}".rstrip(":")
+                    env["PATH"] = f"{p}/bin:{env['PATH']}"
         # Rust builds run out of memory with one job per CPU on small VMs.
         if "cargo" in self.spec["toolchains"] and (machine.get("mem_gb") or 64) < 16 and "CARGO_BUILD_JOBS" not in env:
             env["CARGO_BUILD_JOBS"] = str(max(2, (machine.get("mem_gb") or 8) // 2))

@@ -1,4 +1,4 @@
-// /benchmarks/: real repos from scripts/bench_repos.py, then bench_new per
+// /benchmarks/: real repos from the benchmark suite (scripts/bench), then bench_new per
 // release. Both read committed data files; see docs/benchmarks.md.
 import type { CSSProperties, ReactNode } from "react";
 import { Mark } from "./brand-icons";
@@ -624,9 +624,9 @@ export function Benchmarks() {
             · scripts:{" "}
             <a
               className="text-muted hover:text-ink"
-              href={`${REPO}/blob/main/scripts/bench_repos.py`}
+              href={`${REPO}/tree/main/scripts/bench`}
             >
-              bench_repos.py
+              scripts/bench
             </a>
             ,{" "}
             <a
