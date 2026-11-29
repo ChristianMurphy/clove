@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Casts } from "./casts";
 import { CopyCommand, INSTALL, InstallOptions } from "./components";
 import { Backdrop, FooterLinks, Nav } from "./layout";
 import { VideoDialog, WatchButton } from "./video";
@@ -148,6 +149,7 @@ function Surfaces() {
             </L>
           </Term>
         </div>
+        <Casts />
       </div>
     </Beat>
   );

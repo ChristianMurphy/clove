@@ -905,3 +905,42 @@ html:not(.js) .spark {
 .video-close:hover {
   color: var(--ink);
 }
+
+/* Recorded CLI clips (casts.tsx). */
+.cast-screen {
+  min-height: 12rem;
+  overflow-x: auto;
+}
+.cast-screen:empty {
+  aspect-ratio: 16 / 7;
+}
+.cast-tab {
+  color: var(--muted);
+}
+.cast-tab:hover {
+  color: var(--ink);
+}
+.cast-tab[aria-pressed="true"] {
+  background: rgba(124, 196, 155, 0.12);
+  color: var(--bottle);
+}
+.ap-player.asciinema-player-theme-clove {
+  --term-color-foreground: var(--ink);
+  --term-color-background: var(--term);
+  --term-color-0: #1b231e;
+  --term-color-1: #e8806f;
+  --term-color-2: #7cc49b;
+  --term-color-3: #e3c95e;
+  --term-color-4: #8fb4d0;
+  --term-color-5: #c9a3d6;
+  --term-color-6: #86c8c2;
+  --term-color-7: #bcc6bf;
+  --term-color-8: #5f6a63;
+  --term-color-9: #f09a8b;
+  --term-color-10: #9ad6b3;
+  --term-color-11: #ecd77f;
+  --term-color-12: #a9c7df;
+  --term-color-13: #d7b8e2;
+  --term-color-14: #a1d7d2;
+  --term-color-15: #e9eee8;
+}

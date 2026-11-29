@@ -40,6 +40,21 @@ $ clove new feat/login
 
 The desktop app and the terminal UI show the same things, and the CLI does it all too.
 
+<a href="https://clove.fast/#surfaces"><img src="https://clove.fast/casts/new.gif" alt="clove new feat/login in a terminal: the clone is ready in 18 ms, then npm test passes in it" width="100%"></a>
+
+<sub>Recorded on Linux (btrfs) with a small demo repo. On macOS, a cold clone of a big monorepo takes about a second.</sub>
+
+<details>
+<summary>More recordings: checkpoint and rewind, the trash, ls and ps</summary>
+
+<img src="https://clove.fast/casts/checkpoint.gif" alt="clove checkpoint, then rm -rf src in the clone, then clove rewind brings src back" width="100%">
+
+<img src="https://clove.fast/casts/trash.gif" alt="clove rm moves a clone to the trash, clove trash lists it, clove restore brings it back" width="100%">
+
+<img src="https://clove.fast/casts/ls.gif" alt="clove ls lists clones with branch, changes and size; clove ps shows the dev server running in one" width="100%">
+
+</details>
+
 ## Install
 
 ```
