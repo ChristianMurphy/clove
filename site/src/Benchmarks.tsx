@@ -51,21 +51,36 @@ const rank = (r: string) => (ORDER.includes(r) ? ORDER.indexOf(r) : ORDER.length
 function weakNote(r: RepoRow): string | null {
   const ratio = r.worktree_s / r.clove_s;
   if (r.after_new && r.os === "macos")
-    return `Includes "${r.after_new}" in the clone. cargo rebuilds about 130 crates, because their build outputs point into the golden image and macOS unmounts it after init. That one is a clove bug.`;
-  if (r.after_new) return `Includes "${r.after_new}" in the clone, which relinks the zed binary.`;
+    return `Includes "${r.after_new}" in the clone. On macOS, cargo rebuilds about 130 crates because their build outputs point to the golden image, which gets unmounted after init. This is a known clove bug.`;
+  if (r.after_new)
+    return `Includes "${r.after_new}" in the clone, which just relinks the zed binary.`;
   if (ratio < 4)
-    return "The package manager links from its cache, so a plain worktree is already cheap here.";
+    return "The package manager links straight from its local cache, so a regular worktree is already fast here.";
   return null;
 }
 
-function RepoCard({ r, i }: { r: RepoRow; i: number }) {
+function RepoCard({
+  r,
+  i,
+  className = "",
+  style,
+}: {
+  r: RepoRow;
+  i: number;
+  className?: string;
+  style?: CSSProperties;
+}) {
   const max = r.worktree_s;
   const pct = (s: number) => Math.max((s / max) * 100, 0.6);
   const note = weakNote(r);
   const ratio = r.worktree_s / r.clove_s;
   const disk = r.worktree_bytes / r.clove_bytes;
   return (
-    <div data-reveal style={d(i * 80)} className="glass px-5 py-4">
+    <div
+      data-reveal
+      style={{ ...d(i * 80), ...style }}
+      className={`glass min-w-0 px-5 py-4 ${className}`}
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <a href={r.url} className="font-mono text-[1rem] text-ink no-underline hover:text-bottle">
           {r.repo}
@@ -96,7 +111,7 @@ function RepoCard({ r, i }: { r: RepoRow; i: number }) {
         )}
       </div>
       <p className="mt-3 font-mono text-[0.68rem] text-dim">
-        clove init, once: {seconds(r.init_s)} ·{" "}
+        clove init (one-time): {seconds(r.init_s)} ·{" "}
         {r.iterations === 1 ? "1 run" : `median of ${r.iterations}`}
       </p>
       {note && (
@@ -136,15 +151,19 @@ function Line({
 const OS_LABEL: Record<string, string> = { macos: "macOS", linux: "Linux" };
 const OS_HOW: Record<string, string> = {
   macos:
-    "Each clone is an APFS disk image. Cold means mounting a new one. With a spare, one was mounted beforehand.",
-  linux: "Each clone is a btrfs snapshot. There's nothing to mount, so no spare.",
+    "Clones are APFS disk images. Cold mounts a new image; with a spare, one is already mounted and ready.",
+  linux: "Clones are btrfs snapshots. Since there's nothing to mount, there's no spare.",
 };
 
-function RepoGroup({ os }: { os: string }) {
-  const rows = repos
-    .filter((r) => r.os === os)
-    .sort((a, b) => rank(a.repo) - rank(b.repo) || a.repo.localeCompare(b.repo));
-  if (!rows.length) return null;
+function OsHeader({
+  os,
+  rows,
+  className = "",
+}: {
+  os: string;
+  rows: RepoRow[];
+  className?: string;
+}) {
   // One line per runner image. The shortest description: not every run recorded the CPU.
   const byRunner = new Map<string, string>();
   for (const r of rows) {
@@ -154,16 +173,60 @@ function RepoGroup({ os }: { os: string }) {
   }
   const machines = [...byRunner.values()];
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 pb-1 ${className}`}>
       <h3 className="m-0 text-[1.5rem] font-normal">{OS_LABEL[os] ?? os}</h3>
-      <p className="mt-1 mb-5 text-[0.9rem] leading-[1.5] text-muted">
+      <p className="mt-1 mb-0 text-[0.9rem] leading-[1.5] text-muted">
         {OS_HOW[os]} Runner: {machines.join("; ")}.
       </p>
-      <div className="grid gap-4">
-        {rows.map((r, i) => (
-          <RepoCard key={r.repo} r={r} i={i} />
-        ))}
-      </div>
+    </div>
+  );
+}
+
+function RepoGrid() {
+  const repoNames = [...new Set(repos.map((r) => r.repo))].sort(
+    (a, b) => rank(a) - rank(b) || a.localeCompare(b),
+  );
+  const byOs = (os: string) =>
+    repos
+      .filter((r) => r.os === os)
+      .sort((a, b) => rank(a.repo) - rank(b.repo) || a.repo.localeCompare(b.repo));
+  const macos = byOs("macos");
+  const linux = byOs("linux");
+  const rowOf = (repo: string) => ({ "--row": repoNames.indexOf(repo) + 2 }) as CSSProperties;
+  return (
+    <div className="grid gap-4 lg:grid-cols-2 lg:gap-x-8 lg:gap-y-4">
+      {macos.length > 0 && (
+        <>
+          <OsHeader os="macos" rows={macos} className="lg:col-start-1 lg:row-start-1" />
+          {macos.map((r, i) => (
+            <RepoCard
+              key={`macos-${r.repo}`}
+              r={r}
+              i={i}
+              style={rowOf(r.repo)}
+              className="lg:col-start-1 lg:row-start-[var(--row)]"
+            />
+          ))}
+        </>
+      )}
+      {linux.length > 0 && (
+        <>
+          <OsHeader
+            os="linux"
+            rows={linux}
+            className="mt-8 lg:col-start-2 lg:row-start-1 lg:mt-0"
+          />
+          {linux.map((r, i) => (
+            <RepoCard
+              key={`linux-${r.repo}`}
+              r={r}
+              i={i}
+              style={rowOf(r.repo)}
+              className="lg:col-start-2 lg:row-start-[var(--row)]"
+            />
+          ))}
+        </>
+      )}
     </div>
   );
 }
@@ -300,7 +363,7 @@ const STEPS = ["mount", "checkout", "copy files", "new other", "new total"];
 
 function Releases() {
   if (!releases.length) {
-    return <p className="glass px-5 py-4 text-ink-2">No release has run yet.</p>;
+    return <p className="glass px-5 py-4 text-ink-2">No releases benchmarked yet.</p>;
   }
   const latest = releases[releases.length - 1];
   const runners = [...new Set(releases.map((r) => `${r.runner} (${r.machine})`))];
@@ -308,7 +371,7 @@ function Releases() {
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       <figure data-reveal className="glass m-0 px-4 py-5 sm:px-6">
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
-          <span className="font-mono text-[0.8rem] text-ink">clove new, median</span>
+          <span className="font-mono text-[0.8rem] text-ink">clove new (median)</span>
           <Legend />
         </div>
         <div className="sm:hidden">
@@ -318,17 +381,17 @@ function Releases() {
           <Chart width={760} height={300} font={12} />
         </div>
         <figcaption className="mt-3 text-[0.82rem] leading-[1.5] text-muted">
-          {runners.join("; ")}. Most of the cold time is the mount, and it varies a lot between
-          runs, so one slow release doesn't mean much on its own.
-          {releases.length === 1 ? " One release so far." : null}
+          {runners.join("; ")}. Most of the cold time is mounting the disk image, which swings quite
+          a bit on shared CI runners.
+          {releases.length === 1 ? " One release recorded so far." : null}
         </figcaption>
       </figure>
       <div data-reveal style={d(120)} className="min-w-0">
         <p className="mb-3 font-mono text-[0.75rem] text-muted">
-          v{latest.version}, by step{" "}
+          v{latest.version} by step{" "}
           {latest.run && (
             <a className="text-bottle" href={latest.run}>
-              run
+              view run
             </a>
           )}
         </p>
@@ -403,40 +466,39 @@ export function Benchmarks() {
       <header className="mx-auto max-w-[76rem] px-5 pt-10 sm:px-8 sm:pt-16">
         <Kicker>benchmarks</Kicker>
         <h1 className="mt-5 max-w-[18ch] text-[2.8rem] leading-[1.02] font-normal tracking-[-0.03em] sm:text-[4.4rem]">
-          A new worktree, with and without clove
+          How fast is clove?
         </h1>
         <p className="mt-6 max-w-[42rem] text-[1.15rem] leading-[1.55] text-ink-2">
-          Five open source repos, set up the way their contributors would, on GitHub's macOS and
-          Linux runners. Plus a smaller benchmark on every release, to catch clove getting slower.
+          We timed creating a ready-to-work branch on five open-source repos, comparing a normal{" "}
+          {code("git worktree")} setup against {code("clove new")} on macOS and Linux. Further down,
+          we also track {code("clove new")} across every release.
         </p>
       </header>
       <main>
         <Section
           id="repos"
-          kicker="real repositories"
-          title="Five repos"
+          kicker="macOS and Linux"
+          title="Five open-source repos"
           copy={
             <>
-              Both sides run the same setup: what {code("clove init")} detects, plus the builds the
-              project's contributing guide asks for. The baseline is {code("git worktree add")}{" "}
-              followed by that setup. Disk is how much free space dropped. Medians, clove {versions}
-              .
+              For each repo, we compare {code("git worktree add")} plus its install and build steps
+              against {code("clove new")}. Both run the steps {code("clove init")} detects, plus any
+              build the project's contributing guide asks for. Disk usage is the drop in free space
+              on the volume. All numbers are medians, measured with clove {versions}.
             </>
           }
         >
-          <div className="grid gap-12 lg:grid-cols-2 lg:gap-8">
-            <RepoGroup os="macos" />
-            <RepoGroup os="linux" />
-          </div>
+          <RepoGrid />
         </Section>
         <Section
           id="releases"
-          kicker="every release"
-          title="Every release"
+          kicker="release history"
+          title="Tracking every release"
           copy={
             <>
-              {code("bench_new")} makes a repo with 5,000 files and 20,000 ignored ones, then times{" "}
-              {code("clove new")} in it on every release tag. macOS only for now.
+              On every release tag, {code("bench_new")} creates a synthetic repo with 5,000 tracked
+              files and 20,000 ignored files, then times {code("clove new")} to catch slowdowns
+              early. macOS only for now.
             </>
           }
         >
@@ -447,32 +509,35 @@ export function Benchmarks() {
           kicker="method"
           title="Caveats"
           copy={
-            <a className="text-bottle" href="/docs/benchmarks/">
-              The full method is in the docs →
-            </a>
+            <>
+              Want every detail?{" "}
+              <a className="text-bottle" href="/docs/benchmarks/">
+                Read the full methodology in the docs →
+              </a>
+            </>
           }
         >
           <ul className="m-0 grid max-w-[46rem] list-none gap-4 p-0 text-[0.98rem] leading-[1.55] text-ink-2">
             <Item>
-              GitHub's runners are small VMs, slower than a dev laptop. Times move by a third
-              between runs, which is why these are medians.
+              GitHub Actions runners are small VMs, slower and noisier than a laptop. Run times can
+              vary by around 30%, so every number here is a median.
             </Item>
             <Item>
-              Package caches are warm on both sides. Changing a lockfile would add downloads that
-              aren't timed here.
+              Package caches are warmed up beforehand. If a branch changes a lockfile, downloading
+              new packages isn't timed here.
             </Item>
             <Item>
-              Setup covers installs and builds. Anything that needs Docker or a database, like
-              cal.com's {code("yarn dx")}, isn't included.
+              Setup covers installs and local builds only. Anything that needs Docker or a database,
+              like cal.com's {code("yarn dx")}, is left out.
             </Item>
             <Item>
-              {code("clove init")} takes longer than one worktree, because pnpm and uv copy files
-              into the new volume instead of linking them. It runs once per repo, and again when a
-              lockfile changes.
+              {code("clove init")} takes longer than setting up a single worktree, because tools
+              like pnpm and uv have to copy files into the new volume instead of linking from their
+              cache. You only pay that cost once per repo, or when a lockfile changes.
             </Item>
             <Item>
-              Disk is free space on the volume, which other processes use too. Anything under about
-              20 MB is noise.
+              Disk usage is measured from free space on the volume, which other background processes
+              touch too. Treat anything under 20 MB as noise.
             </Item>
           </ul>
           <p className="mt-8 font-mono text-[0.75rem] text-dim">
