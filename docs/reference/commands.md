@@ -1,0 +1,746 @@
+# Commands reference
+
+[← README](../../README.md)
+
+Generated from the source by `CLOVE_BLESS=1 cargo test -p clove-cli reference`; edit the source, not this file. The guide is [commands.md](../commands.md).
+
+Copy-on-write git worktrees with dependencies already installed
+
+Global options, accepted by every command:
+
+| Argument | Description |
+|---|---|
+| `-C <DIR>` | Run as if started in &lt;DIR> |
+| `--json` | Machine-readable output on stdout |
+| `-v, --verbose` | Show every line of step output |
+
+| Command | Summary |
+|---|---|
+| [`init`](#clove-init) | Build the golden image: checkout of the base branch, warmed. Shows what it will do and asks first in a terminal |
+| [`new`](#clove-new) | Create a clone on a branch (new, local, or from origin) |
+| [`list`](#clove-list) | List clones, then the repo's other git worktrees (ones clove didn't make) |
+| [`adopt`](#clove-adopt) | Turn a plain git worktree into a clone on the same branch. The worktree must be clean; it is removed (`git worktree remove`) once the clone exists |
+| [`remove`](#clove-remove) | Remove clones: unmount, delete the image and the git registration. A plain git worktree (path or folder name) goes with `git worktree remove`; with uncommitted changes only when --force (they're listed). Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch; one holding unpushed commits the base lacks stays, with a warning |
+| [`rename`](#clove-rename) | Rename a clone: its folder, mount point and git registration move to the new name. The branch follows when it was named after the clone and never pushed. Refuses while processes use the clone (they would lose their working directory), unless --force |
+| [`cd`](#clove-cd) | Change directory to a clone (needs shell integration). No argument: the main checkout |
+| [`path`](#clove-path) | Print a clone's worktree path, mounting it if needed |
+| [`diff`](#clove-diff) | A clone's changes against its base: committed, staged, unstaged and untracked. Pages the patch in a terminal; `--stat` counts per file |
+| [`run`](#clove-run) | Run a command inside a clone, in its dev environment (direnv/mise) |
+| [`refresh`](#clove-refresh) | Update the golden image to the latest base. Existing clones are untouched |
+| [`setup`](#clove-setup) | Re-sync a clone after its branch moved: copy local files, rerun changed setup steps |
+| [`update`](#clove-update) | Bring clones up to the latest base: fetch it, rebase onto it (or merge), then rerun the setup steps whose inputs changed. Stops on conflicts with the files listed; --continue or --abort after |
+| [`checkpoint`](#clove-checkpoint) | Freeze a clone as it is now (files, ignored ones too, index, HEAD) in about a second. `clove rewind` puts it back |
+| [`checkpoints`](#clove-checkpoints) | List a clone's checkpoints: name, age, and the disk only each one holds |
+| [`rewind`](#clove-rewind) | Put a clone back to a checkpoint: files, index, HEAD, and its branch. The state it replaces is kept as `before-rewind` |
+| [`fork`](#clove-fork) | New clones copied from another clone as it is now, uncommitted work included, each on its own branch (default &lt;branch>-&lt;suffix>: the name minus the source clone's name prefix) |
+| [`ps`](#clove-ps) | Processes using clones: pid, program, the app they run under (a terminal, an editor, an agent in between), ports, age. --stop ends them; never clove itself or the shell running it |
+| [`prs`](#clove-prs) | Open PRs of clones and what needs attention on them: failing checks, review asking for changes or open threads, merge conflicts. Read from the PR watcher's cache; with the agent session linked to each clone |
+| [`sessions`](#clove-sessions) | Coding-agent sessions (Claude Code and its subagents, Codex, pi, Antigravity) linked to clones: the ones that made a clone, ran in it, ran on its branch, or named it in tool calls. Read from the agents' own logs (the last 30 days, CLOVE_SESSIONS_DAYS); nothing leaves the machine |
+| [`status`](#clove-status) | Golden image and clone summary for this repo |
+| [`mount`](#clove-mount) | Mount clones (after a reboot). No argument: all of them |
+| [`unmount`](#clove-unmount) | Unmount clones without deleting them. No argument: all of them |
+| [`doctor`](#clove-doctor) | Check the machine and repo setup |
+| [`prune`](#clove-prune) | Remove clones whose pull request is merged (asks GitHub through `gh`), and plain git worktrees whose PR is merged and that are clean and unlocked. Lists them unless --apply, or you confirm the prompt |
+| [`log`](#clove-log) | Clones and worktrees clove removed: when, by what (rm, prune, auto-prune, Claude Code, OpenCode), why, and how to get the branch back. Codex and Pi use the regular clove commands |
+| [`stats`](#clove-stats) | How fast clones come: median and p90, where the time goes, which clones reran setup, golden image builds, and the recent creations |
+| [`gc`](#clove-gc) | Find leftovers from interrupted operations |
+| [`config`](#clove-config) | Show the resolved config and where it comes from, or edit one layer |
+| [`repos`](#clove-repos) | Every repo clove manages: clones, golden image state, merged clones |
+| [`deinit`](#clove-deinit) | Delete the golden image and clove's state for this repo |
+| [`service`](#clove-service) | Background agents: remount clones at login, keep golden images fresh |
+| [`agents`](#clove-agents) | Teach Claude Code, Codex, OpenCode and Pi to use clove: skills, global instructions, and hooks or extensions where supported |
+| [`guide`](#clove-guide) | How to use clove, written for coding agents (what `clove agents install` points them to) |
+| [`hook`](#clove-hook) | Hooks for Claude Code, OpenCode and Pi. Codex uses instructions only |
+| [`shell-init`](#clove-shell-init) | Shell integration (cd into clones, completions). `--install` adds it to your rc file; without it, prints the code for `eval "$(clove shell-init zsh)"` |
+| [`tui`](#clove-tui) | Terminal UI: repos, clones, live progress. Bare `clove` opens it too |
+| [`upgrade`](#clove-upgrade) | Upgrade clove (and the app) with Homebrew, then restart the service. Other installs get the download link |
+
+## clove init
+
+Build the golden image: checkout of the base branch, warmed. Shows what it will do and asks first in a terminal
+
+```
+clove init [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `-y, --yes` | Don't ask; start right away |
+
+## clove new
+
+Alias: `add`
+
+Create a clone on a branch (new, local, or from origin)
+
+```
+clove new [OPTIONS] [BRANCH]
+```
+
+| Argument | Description |
+|---|---|
+| `<BRANCH>` | Branch to check out. Created from --base if it does not exist. `pr:123` checks out a pull request. Omit for a generated name |
+| `-b, --base <BASE>` | Start point for a new branch |
+| `-n, --name <NAME>` | Clone name (default: branch with / turned into -) |
+| `--detach` | Detached HEAD at --base, no branch |
+| `--no-setup` | Skip setup steps |
+| `--no-fetch` | Do not fetch the base first |
+| `--fetch` | Fetch the base even if the repo was fetched recently |
+| `--no-cd` | Stay in the current directory (with shell integration, `new` cds by default) |
+| `-x, --exec <CMD>` | Run this command in the clone afterwards, e.g. `-x claude` |
+
+## clove list
+
+Alias: `ls`
+
+List clones, then the repo's other git worktrees (ones clove didn't make)
+
+```
+clove list [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `--fast` | Skip git status (faster with many clones) |
+| `--worktrees` | Only the plain git worktrees. With --json, their list (plain `ls --json` stays the clones' list) |
+| `--flat` | One flat list: forks not drawn as a tree under their parent |
+
+## clove adopt
+
+Turn a plain git worktree into a clone on the same branch. The worktree must be clean; it is removed (`git worktree remove`) once the clone exists
+
+```
+clove adopt [OPTIONS] <WORKTREE>
+```
+
+| Argument | Description |
+|---|---|
+| `<WORKTREE>` | Path, folder name or branch of the worktree |
+| `-n, --name <NAME>` | Clone name (default: the branch with / turned into -) |
+| `--no-setup` | Skip setup steps |
+| `--no-cd` | Stay in the current directory (with shell integration, adopt cds by default) |
+
+## clove remove
+
+Alias: `rm`
+
+Remove clones: unmount, delete the image and the git registration. A plain git worktree (path or folder name) goes with `git worktree remove`; with uncommitted changes only when --force (they're listed). Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch; one holding unpushed commits the base lacks stays, with a warning
+
+```
+clove remove [OPTIONS] [CLONES]...
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONES>...` |  |
+| `--all` | Every clone of this repo |
+| `-f, --force` | Discard uncommitted changes and force-unmount busy volumes |
+| `--keep-branch` | Keep the branch. By default it goes, unless it holds commits that are neither in the base nor pushed: then it stays, with a warning |
+| `--unlock` | Plain git worktrees: lift a `git worktree lock` to remove it (the lock goes back if removal fails) |
+| `--with-forks` | A clone with forks: remove its forks too (deepest first). Without this or --keep-forks, a terminal asks; a script or --json is refused |
+| `--keep-forks` | A clone with forks: remove only it; its forks stay, as clones of the image |
+
+## clove rename
+
+Alias: `mv`
+
+Rename a clone: its folder, mount point and git registration move to the new name. The branch follows when it was named after the clone and never pushed. Refuses while processes use the clone (they would lose their working directory), unless --force
+
+```
+clove rename [OPTIONS] <CLONE> <NEW_NAME>
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` |  |
+| `<NEW_NAME>` | New name (`/` and other characters become `-`, as with `new --name`) |
+| `--branch <BRANCH>` | Rename the branch to this, even if it was pushed |
+| `--keep-branch` | Leave the branch alone |
+| `-f, --force` | Rename even while processes use the clone |
+
+## clove cd
+
+Change directory to a clone (needs shell integration). No argument: the main checkout
+
+```
+clove cd [OPTIONS] [CLONE]
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` |  |
+
+## clove path
+
+Print a clone's worktree path, mounting it if needed
+
+```
+clove path [OPTIONS] <CLONE>
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` |  |
+
+## clove diff
+
+A clone's changes against its base: committed, staged, unstaged and untracked. Pages the patch in a terminal; `--stat` counts per file
+
+```
+clove diff [OPTIONS] [CLONE]
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` | The clone (default: the one you are in) |
+| `--stat` | Changed lines per file instead of the patch |
+| `--packages` | Counts per package (the nearest package.json, Cargo.toml, go.mod…) |
+
+## clove run
+
+Alias: `exec`
+
+Run a command inside a clone, in its dev environment (direnv/mise)
+
+```
+clove run [OPTIONS] <CLONE> -- <COMMAND>...
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` |  |
+| `<COMMAND>...` | Command and arguments |
+
+## clove refresh
+
+Update the golden image to the latest base. Existing clones are untouched
+
+```
+clove refresh [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `--all-repos` | Every repo clove knows about (used by the service) |
+| `--if-stale` | Only if stale: a step's inputs changed on the base, or past [refresh] max_age / max_behind |
+| `--full` | Rerun every warm step, not only those whose inputs changed |
+
+## clove setup
+
+Re-sync a clone after its branch moved: copy local files, rerun changed setup steps
+
+```
+clove setup [OPTIONS] [CLONE]
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` | Clone (default: the one you are in) |
+| `--all` | Rerun every setup step |
+
+## clove update
+
+Bring clones up to the latest base: fetch it, rebase onto it (or merge), then rerun the setup steps whose inputs changed. Stops on conflicts with the files listed; --continue or --abort after
+
+```
+clove update [OPTIONS] [CLONES]...
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONES>...` | Clones (default: the one you are in) |
+| `--all` | Every clone of this repo; one with a conflict doesn't stop the others |
+| `--merge` | Merge the base instead of rebasing (default: the `update.strategy` setting) |
+| `--rebase` | Rebase onto the base (overrides `update.strategy = "merge"`) |
+| `--autostash` | Set uncommitted changes aside and reapply them after |
+| `--continue` | After fixing and `git add`-ing the conflicts: finish the update |
+| `--abort` | Undo a stopped update: the branch goes back to where it was |
+| `--no-fetch` | Use the base as last fetched |
+| `--resolve` | On conflicts, start the resolver (`update.resolver`, claude by default) without asking; on a clone already stopped, start it now |
+
+## clove checkpoint
+
+Freeze a clone as it is now (files, ignored ones too, index, HEAD) in about a second. `clove rewind` puts it back
+
+```
+clove checkpoint [OPTIONS] <CLONE> [LABEL]
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` | Clone (`.` for the one you are in) |
+| `<LABEL>` | Name for it (default: cp-1, cp-2, ...) |
+| `--drop` | Delete checkpoint &lt;LABEL> instead |
+
+## clove checkpoints
+
+List a clone's checkpoints: name, age, and the disk only each one holds
+
+```
+clove checkpoints [OPTIONS] [CLONE]
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` | Clone (default: the one you are in) |
+
+## clove rewind
+
+Put a clone back to a checkpoint: files, index, HEAD, and its branch. The state it replaces is kept as `before-rewind`
+
+```
+clove rewind [OPTIONS] <CLONE> [LABEL]
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` | Clone (`.` for the one you are in) |
+| `<LABEL>` | Checkpoint (default: the newest you made) |
+| `-f, --force` | Unmount even if processes have files open in the clone |
+| `--no-save` | Don't keep the replaced state as `before-rewind` |
+
+## clove fork
+
+New clones copied from another clone as it is now, uncommitted work included, each on its own branch (default <branch>-<suffix>: the name minus the source clone's name prefix)
+
+```
+clove fork [OPTIONS] <CLONE> <NAMES>...
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` | Clone to copy (`.` for the one you are in) |
+| `<NAMES>...` | Names of the new clones |
+| `-b, --branch <BRANCH>` | Branch for the fork (one fork only) |
+| `--detach` | Detached HEAD at the source's commit instead of a branch |
+
+## clove ps
+
+Processes using clones: pid, program, the app they run under (a terminal, an editor, an agent in between), ports, age. --stop ends them; never clove itself or the shell running it
+
+```
+clove ps [OPTIONS] [CLONES]...
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONES>...` | Clones (default: the one you are in; outside one, every clone) |
+| `--all` | Every clone of this repo |
+| `--stop` | Stop them: SIGHUP for shells, SIGTERM for the rest. Asks first in a terminal |
+| `--pid <PID>` | With --stop: only these pids |
+| `--kill` | With --stop: SIGKILL what still runs after 3s |
+| `-y, --yes` | With --stop: don't ask |
+
+## clove prs
+
+Open PRs of clones and what needs attention on them: failing checks, review asking for changes or open threads, merge conflicts. Read from the PR watcher's cache; with the agent session linked to each clone
+
+```
+clove prs [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `--all` | Every repo clove manages (default: this one; outside a repo, all) |
+
+## clove sessions
+
+Coding-agent sessions (Claude Code and its subagents, Codex, pi, Antigravity) linked to clones: the ones that made a clone, ran in it, ran on its branch, or named it in tool calls. Read from the agents' own logs (the last 30 days, CLOVE_SESSIONS_DAYS); nothing leaves the machine
+
+```
+clove sessions [OPTIONS] [CLONE]
+clove sessions <COMMAND>
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` | Clone (default: the one you are in; outside one, every clone) |
+| `--all` | Every clone of this repo |
+
+## clove sessions show
+
+Print a session's conversation: prompts, answers, tool calls and their results (clipped). Takes an id or a unique prefix of one
+
+```
+clove sessions show [OPTIONS] <ID>
+```
+
+| Argument | Description |
+|---|---|
+| `<ID>` |  |
+| `--last <N>` | Only the last N lines of the log that show something |
+| `--full` | Tool results and thinking in full (as far as clove keeps them) |
+
+## clove sessions resume
+
+Rejoin a session: its agent's resume command, in the folder it ran in (mounting the clone if needed). Refuses while it still runs
+
+```
+clove sessions resume [OPTIONS] <ID>
+```
+
+| Argument | Description |
+|---|---|
+| `<ID>` |  |
+| `--dry-run` | Print the command instead of running it |
+
+## clove status
+
+Alias: `info`
+
+Golden image and clone summary for this repo
+
+```
+clove status [OPTIONS]
+```
+
+## clove mount
+
+Mount clones (after a reboot). No argument: all of them
+
+```
+clove mount [OPTIONS] [CLONES]...
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONES>...` |  |
+| `--all-repos` | Every repo clove knows about |
+
+## clove unmount
+
+Unmount clones without deleting them. No argument: all of them
+
+```
+clove unmount [OPTIONS] [CLONES]...
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONES>...` |  |
+| `-f, --force` | Unmount even if files are open |
+
+## clove doctor
+
+Check the machine and repo setup
+
+```
+clove doctor [OPTIONS]
+```
+
+## clove prune
+
+Remove clones whose pull request is merged (asks GitHub through `gh`), and plain git worktrees whose PR is merged and that are clean and unlocked. Lists them unless --apply, or you confirm the prompt
+
+```
+clove prune [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `--apply` | Remove them and their branches without asking |
+
+## clove log
+
+Clones and worktrees clove removed: when, by what (rm, prune, auto-prune, Claude Code, OpenCode), why, and how to get the branch back. Codex and Pi use the regular clove commands
+
+```
+clove log [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `-n, --limit <LIMIT>` | How many, newest first. Default: `20` |
+| `--all-repos` | Every repo clove manages, not just this one |
+
+## clove stats
+
+How fast clones come: median and p90, where the time goes, which clones reran setup, golden image builds, and the recent creations
+
+```
+clove stats [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `-n, --limit <LIMIT>` | Recent creations listed, newest first. Default: `10` |
+| `--all-repos` | Every repo clove manages, not just this one |
+
+## clove gc
+
+Find leftovers from interrupted operations
+
+```
+clove gc [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `--apply` | Remove them (default: only list) |
+
+## clove config
+
+Show the resolved config and where it comes from, or edit one layer
+
+```
+clove config [OPTIONS]
+clove config <COMMAND>
+```
+
+| Argument | Description |
+|---|---|
+| `--write` | Write .clove.toml with the current steps so the team can share them |
+| `--edit <EDIT>` | Open a config file in $EDITOR, creating it if missing: you (this repo, only you), team (.clove.toml) or all (every repo, only you). One of `all`, `team`, `you` |
+
+## clove config get
+
+Show each setting, its value and the file it comes from (or one value)
+
+```
+clove config get [OPTIONS] [KEY]
+```
+
+| Argument | Description |
+|---|---|
+| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `update.strategy`, `update.resolver` |
+
+## clove config set
+
+Set one setting in one config file, keeping the rest of the file as is
+
+```
+clove config set [OPTIONS] <KEY> <VALUE>
+```
+
+| Argument | Description |
+|---|---|
+| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `update.strategy`, `update.resolver` |
+| `<VALUE>` |  |
+| `--layer <LAYER>` | Which file: you (this repo, only you), team (.clove.toml) or all (every repo, only you). Default: `you`. One of `all`, `team`, `you` |
+
+## clove config unset
+
+Remove a setting from one config file so a lower layer or the default applies
+
+```
+clove config unset [OPTIONS] <KEY>
+```
+
+| Argument | Description |
+|---|---|
+| `<KEY>` | One of `base`, `clone_root`, `image_size`, `fetch`, `fetch_interval`, `spare`, `exec`, `env`, `copy`, `detect`, `nested_installs`, `refresh.auto`, `refresh.max_age`, `refresh.max_behind`, `prune.auto`, `update.strategy`, `update.resolver` |
+| `--layer <LAYER>` | Default: `you`. One of `all`, `team`, `you` |
+
+## clove repos
+
+Every repo clove manages: clones, golden image state, merged clones
+
+```
+clove repos [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `--candidates` | Instead, git repos on this machine clove doesn't manage yet, most recently used first (looks in the usual code folders) |
+
+## clove deinit
+
+Delete the golden image and clove's state for this repo
+
+```
+clove deinit [OPTIONS]
+```
+
+## clove service
+
+Background agents: remount clones at login, keep golden images fresh
+
+```
+clove service [OPTIONS] <COMMAND>
+```
+
+## clove service install
+
+Install the agents: launchd on macOS, systemd user units on Linux
+
+```
+clove service install [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `--every <EVERY>` | Fallback check for repos nobody fetches in, e.g. 1h, 4h. Fetches and pulls trigger a check right away. Default: `4h` |
+
+## clove service uninstall
+
+Remove the agents: launchd on macOS, systemd user units on Linux
+
+```
+clove service uninstall [OPTIONS]
+```
+
+## clove service status
+
+Show whether the agents are installed
+
+```
+clove service status [OPTIONS]
+```
+
+## clove agents
+
+Teach Claude Code, Codex, OpenCode and Pi to use clove: skills, global instructions, and hooks or extensions where supported
+
+```
+clove agents [OPTIONS] <COMMAND>
+```
+
+## clove agents install
+
+Write the skill, instructions and hooks. Running it again updates them
+
+```
+clove agents install [OPTIONS]
+```
+
+## clove agents remove
+
+Take out everything `install` wrote, leaving the rest of each file as it was
+
+```
+clove agents remove [OPTIONS]
+```
+
+## clove agents status
+
+What is installed where
+
+```
+clove agents status [OPTIONS]
+```
+
+## clove guide
+
+How to use clove, written for coding agents (what `clove agents install` points them to)
+
+```
+clove guide [OPTIONS]
+```
+
+## clove hook
+
+Hooks for Claude Code, OpenCode and Pi. Codex uses instructions only
+
+```
+clove hook [OPTIONS] <COMMAND>
+```
+
+## clove hook claude
+
+Print the settings.json block that makes Claude Code use clove for worktrees
+
+```
+clove hook claude [OPTIONS]
+```
+
+## clove hook opencode
+
+Print the OpenCode plugin (worktree strategy and context hint)
+
+```
+clove hook opencode [OPTIONS]
+```
+
+## clove hook pi
+
+Print the Pi extension (managed-repo prompt hint)
+
+```
+clove hook pi [OPTIONS]
+```
+
+## clove hook worktree-create
+
+Claude Code WorktreeCreate hook: JSON on stdin, prints the clone path
+
+```
+clove hook worktree-create [OPTIONS]
+```
+
+## clove hook worktree-remove
+
+Claude Code WorktreeRemove hook: JSON on stdin with worktree_path
+
+```
+clove hook worktree-remove [OPTIONS]
+```
+
+## clove hook opencode-worktree-create
+
+OpenCode worktree create: JSON on stdin; prints the resulting directory as JSON
+
+```
+clove hook opencode-worktree-create [OPTIONS]
+```
+
+## clove hook opencode-worktree-remove
+
+OpenCode worktree remove: JSON on stdin with directory and force
+
+```
+clove hook opencode-worktree-remove [OPTIONS]
+```
+
+## clove hook opencode-worktree-list
+
+OpenCode worktree list: JSON on stdin; prints clove's worktree inventory as JSON
+
+```
+clove hook opencode-worktree-list [OPTIONS]
+```
+
+## clove hook attention
+
+Claude Code UserPromptSubmit/PostToolUse hook: when the clone's PR needs attention and the agent wasn't told yet, prints context for it. Reads the PR cache only
+
+```
+clove hook attention [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `--agent <AGENT>` | Who is told: claude (hook JSON on stdin and out) or pi (plain text). Default: `claude` |
+| `--dir <DIR>` | Folder the agent works in (default: the hook input's cwd, else this one) |
+
+## clove shell-init
+
+Shell integration (cd into clones, completions). `--install` adds it to your rc file; without it, prints the code for `eval "$(clove shell-init zsh)"`
+
+```
+clove shell-init [OPTIONS] [SHELL]
+```
+
+| Argument | Description |
+|---|---|
+| `<SHELL>` | Default: your $SHELL. One of `zsh`, `bash`, `fish` |
+| `--install` | Add the line to ~/.zshrc, ~/.bashrc or fish's config.fish |
+
+## clove tui
+
+Terminal UI: repos, clones, live progress. Bare `clove` opens it too
+
+```
+clove tui [OPTIONS]
+```
+
+## clove upgrade
+
+Upgrade clove (and the app) with Homebrew, then restart the service. Other installs get the download link
+
+```
+clove upgrade [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `--check` | Only ask GitHub for the latest release and say |

@@ -891,8 +891,8 @@ Background agents: remount clones at login, keep golden images fresh
 Usage: clove service [OPTIONS] <COMMAND>
 
 Commands:
-  install    Install the launchd agents
-  uninstall  Remove the launchd agents
+  install    Install the agents: launchd on macOS, systemd user units on Linux
+  uninstall  Remove the agents: launchd on macOS, systemd user units on Linux
   status     Show whether the agents are installed
   help       Print this message or the help of the given subcommand(s)
 
@@ -905,7 +905,7 @@ Options:
 $ clove service install --help
 exit: 0
 --- stdout
-Install the launchd agents
+Install the agents: launchd on macOS, systemd user units on Linux
 
 Usage: clove service install [OPTIONS]
 
@@ -920,7 +920,7 @@ Options:
 $ clove service uninstall --help
 exit: 0
 --- stdout
-Remove the launchd agents
+Remove the agents: launchd on macOS, systemd user units on Linux
 
 Usage: clove service uninstall [OPTIONS]
 

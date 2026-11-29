@@ -2,6 +2,8 @@
 
 [← README](../README.md)
 
+Every command and flag with its help text: [commands reference](reference/commands.md).
+
 ## Commands
 
 ```

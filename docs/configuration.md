@@ -2,6 +2,8 @@
 
 [← README](../README.md)
 
+Every key with its type and default: [configuration reference](reference/configuration.md).
+
 - **clove detects steps from the repo**, per directory:
   - environments: mise, direnv (including nix-direnv's cache)
   - JavaScript: pnpm, bun, yarn, npm or deno (the first lockfile found, in that order)
