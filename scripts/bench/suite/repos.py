@@ -62,8 +62,8 @@ REPOS = {
     "typescript": {
         "url": "https://github.com/microsoft/TypeScript",
         "commit": "6327ae16673fe527482c24c37814a5b55162395d",
-        "why": "npm with a small dependency tree but 80k tracked files, and a compiler build (hereby) before work.",
-        "toolchains": ["npm", "node"],
+        "why": "npm, and a hereby build of the compiler, which is now Go (TypeScript 7): 80k tracked files.",
+        "toolchains": ["npm", "node", "go"],
         "add": [{
             "name": "build",
             "warm": "npx hereby local",
@@ -71,7 +71,7 @@ REPOS = {
             "watch": ["src/", "Herebyfile.mjs", "scripts/", "package-lock.json"],
             "tool": "npm",
         }],
-        "check": "node built/local/tsc.js --version",
+        "check": "built/local/tsc --version",
     },
     "monica": {
         "url": "https://github.com/monicahq/monica",

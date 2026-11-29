@@ -130,6 +130,15 @@ class Ctx:
         if "cargo" in self.spec["toolchains"] and (machine.get("mem_gb") or 64) < 16 and "CARGO_BUILD_JOBS" not in env:
             env["CARGO_BUILD_JOBS"] = str(max(2, (machine.get("mem_gb") or 8) // 2))
         self.env = env
+        # Go keys its build cache on the package's directory unless -trimpath,
+        # so every new worktree compiles the repo's own packages again and adds
+        # them to GOCACHE. Each run's additions are deleted after it (untimed),
+        # so every run starts from the same cache and the disk doesn't fill.
+        self.trim = []
+        if shutil.which("go", path=env["PATH"]):
+            r = subprocess.run(["go", "env", "GOCACHE"], env=env, text=True, capture_output=True)
+            if r.returncode == 0 and r.stdout.strip():
+                self.trim.append(r.stdout.strip())
 
     # --- disk -------------------------------------------------------------
     def free(self):
@@ -256,6 +265,11 @@ class Ctx:
         if r.returncode != 0:
             tail = step_log.read_text()[-500:] if step_log.exists() else ""
             raise T.Failed(f"setup failed in the main checkout ({tail.strip()}); see {self.log}")
+        check = spec.get("check")
+        if check:
+            r = subprocess.run(check, shell=True, cwd=self.repo, env=self.env, capture_output=True, text=True)
+            if r.returncode != 0:
+                raise T.Failed(f"the check fails in the main checkout: {check}: {(r.stdout + r.stderr)[-500:]}")
         dirty = [l for l in sh(["git", "status", "--porcelain", "--untracked-files=no"], cwd=self.repo).splitlines() if l]
         self.local_files = self.find_local_files()
         self.dep_dirs = self.find_dep_dirs()
@@ -440,6 +454,8 @@ def measure(ctx, tool, rep, order_index, warmup):
     with open(ctx.log, "a") as f:
         f.write(f"\n===== rep {rep} {tool.name} {branch} =====\n")
     path = None
+    clear_stale(ctx, tool, branch)
+    cache_before = {d: cache_files(d) for d in ctx.trim}
     try:
         if hasattr(tool, "prepare_run"):
             tool.prepare_run()
@@ -493,8 +509,42 @@ def measure(ctx, tool, rep, order_index, warmup):
             subprocess.run(["chmod", "-R", "u+w", str(path)], capture_output=True)
             shutil.rmtree(path, ignore_errors=True)
         subprocess.run(["git", "worktree", "prune"], cwd=ctx.repo, capture_output=True)
+        for d, before_files in cache_before.items():
+            for f in cache_files(d) - before_files:
+                Path(f).unlink(missing_ok=True)
         ctx.settle()
     return row
+
+
+def cache_files(d):
+    out = set()
+    for root, _, files in os.walk(d):
+        out.update(os.path.join(root, f) for f in files)
+    return out
+
+
+def clear_stale(ctx, tool, branch):
+    """Removes what an interrupted run left under this run's branch name."""
+    try:
+        tool.remove(branch, None)
+    except Exception:
+        pass
+    wts = sh(["git", "worktree", "list", "--porcelain"], cwd=ctx.repo, check=False)
+    cur = None
+    for line in wts.splitlines():
+        if line.startswith("worktree "):
+            cur = line.split(" ", 1)[1]
+        elif line == f"branch refs/heads/{branch}" and cur:
+            subprocess.run(["git", "worktree", "remove", "--force", cur], cwd=ctx.repo, capture_output=True)
+    subprocess.run(["git", "worktree", "prune"], cwd=ctx.repo, capture_output=True)
+    subprocess.run(["git", "branch", "-q", "-D", branch], cwd=ctx.repo, capture_output=True)
+    for p in (ctx.wt_root / "rift" / branch, ctx.wt_root / f"base-{branch}", ctx.wt_root / f"wt-{branch}",
+              ctx.wt_root / "gtr" / branch, ctx.wt_root / "wtp" / branch):
+        if p.exists():
+            if p.parent.name == "rift":
+                subprocess.run(["rift", "remove", str(p)], cwd=ctx.repo, env=ctx.env, capture_output=True)
+            subprocess.run(["chmod", "-R", "u+w", str(p)], capture_output=True)
+            shutil.rmtree(p, ignore_errors=True)
 
 
 def diagnose_cargo(ctx):
