@@ -139,11 +139,12 @@ function RepoGroup({ os }: { os: string }) {
     .filter((r) => r.os === os)
     .sort((a, b) => rank(a.repo) - rank(b.repo) || a.repo.localeCompare(b.repo));
   if (!rows.length) return null;
-  // One line per runner image: the most detailed description any run recorded.
+  // One line per runner image. The shortest description: not every run recorded the CPU.
   const byRunner = new Map<string, string>();
   for (const r of rows) {
     const key = r.runner ?? r.machine;
-    if ((byRunner.get(key) ?? "").length < r.machine.length) byRunner.set(key, r.machine);
+    const seen = byRunner.get(key);
+    if (seen === undefined || r.machine.length < seen.length) byRunner.set(key, r.machine);
   }
   const machines = [...byRunner.values()];
   return (
@@ -315,7 +316,9 @@ function Releases() {
           <Chart width={760} height={300} font={12} />
         </div>
         <figcaption className="mt-3 text-[0.82rem] leading-[1.5] text-muted">
-          {runners.join("; ")}. {releases.length === 1 ? "One release so far." : null}
+          {runners.join("; ")}. Cold is mostly the mount, which can swing by seconds from one runner
+          job to the next: one release's median is not proof of a regression.
+          {releases.length === 1 ? " One release so far." : null}
         </figcaption>
       </figure>
       <div data-reveal style={d(120)} className="min-w-0">
