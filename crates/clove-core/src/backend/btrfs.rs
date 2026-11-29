@@ -5,6 +5,7 @@
 //!   <clone>/<repo>          a clone: writable snapshot of a generation
 //!   .clove-checkpoints/<clone>/<id>   read-only snapshot of a clone (checkpoint)
 //!   .clove-trash/<id>       a removed clone's subvolume, until restored or purged
+//!   .clove-trash-checkpoints/<id>/<cp>   its checkpoints, moved along
 //!
 //! Mounting, in order: an /etc/fstab line (`user` mount at clone_root, no
 //! sudo, works over SSH), udisks (desktop sessions; it picks /run/media/...,
@@ -30,6 +31,8 @@ const GENS: &str = ".clove-gens";
 const CHECKPOINTS: &str = ".clove-checkpoints";
 /// `.clove-trash/<id>`: removed clones' subvolumes, renamed, kept for restore.
 const TRASH: &str = ".clove-trash";
+/// `.clove-trash-checkpoints/<id>`: a removed clone's `.clove-checkpoints/<clone>`.
+const TRASH_CHECKPOINTS: &str = ".clove-trash-checkpoints";
 const FSTAB_OPTS: &str = "loop,user,noauto,exec,user_subvol_rm_allowed";
 
 pub(super) fn detect() -> Result<Backend> {
@@ -492,6 +495,28 @@ impl Pool {
         l.clone_root().join(TRASH).join(id)
     }
 
+    fn trashed_checkpoints(l: &Layout, id: &str) -> PathBuf {
+        l.clone_root().join(TRASH_CHECKPOINTS).join(id)
+    }
+
+    fn subvolumes_in(dir: &Path) -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| e.path())
+                    .filter(|p| is_subvolume(p))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn own_bytes_in(dir: &Path) -> u64 {
+        Self::subvolumes_in(dir)
+            .iter()
+            .filter_map(|p| qgroup_bytes(p).map(|(_, own)| own))
+            .sum()
+    }
+
     fn checkpoint(l: &Layout, name: &str, id: &str) -> PathBuf {
         l.clone_root().join(CHECKPOINTS).join(name).join(id)
     }
@@ -585,7 +610,10 @@ impl Store for Pool {
                     .sum()
             })
             .unwrap_or(0);
-        used.saturating_sub(clones + trash)
+        let trashed_checkpoints: u64 = std::fs::read_dir(root.join(TRASH_CHECKPOINTS))
+            .map(|rd| rd.flatten().map(|e| Self::own_bytes_in(&e.path())).sum())
+            .unwrap_or(0);
+        used.saturating_sub(clones + trash + trashed_checkpoints)
     }
 
     fn clone_create(&self, l: &Layout, g: u32, _name: &str, mount: &Path) -> Result<()> {
@@ -670,6 +698,34 @@ impl Store for Pool {
         std::fs::rename(&from, mount).with_context(|| format!("move {} back", from.display()))
     }
 
+    // The whole `.clove-checkpoints/<clone>` folder, renamed: its snapshots go with it.
+    fn checkpoints_trash(&self, l: &Layout, name: &str, id: &str) -> Result<()> {
+        let from = l.clone_root().join(CHECKPOINTS).join(name);
+        let to = Self::trashed_checkpoints(l, id);
+        if !from.is_dir() || to.exists() {
+            return Ok(());
+        }
+        Self::attach(l)?;
+        std::fs::create_dir_all(to.parent().context("trash dir")?)?;
+        std::fs::rename(&from, &to).with_context(|| format!("move {} to the trash", from.display()))
+    }
+
+    fn checkpoints_untrash(&self, l: &Layout, id: &str, name: &str) -> Result<()> {
+        let from = Self::trashed_checkpoints(l, id);
+        if !from.is_dir() {
+            return Ok(());
+        }
+        Self::attach(l)?;
+        let to = l.clone_root().join(CHECKPOINTS).join(name);
+        if to.is_dir() {
+            std::fs::remove_dir(&to).with_context(|| format!("{} is not empty", to.display()))?;
+        }
+        std::fs::create_dir_all(to.parent().context("checkpoints dir")?)?;
+        std::fs::rename(&from, &to).with_context(|| format!("move {} back", from.display()))?;
+        let _ = std::fs::remove_dir(l.clone_root().join(TRASH_CHECKPOINTS));
+        Ok(())
+    }
+
     fn trash_holds(&self, l: &Layout, id: &str) -> bool {
         is_mounted(&l.clone_root()) && is_subvolume(&Self::trashed(l, id))
     }
@@ -683,11 +739,21 @@ impl Store for Pool {
         if let Some(dir) = path.parent() {
             let _ = std::fs::remove_dir(dir);
         }
+        let cps = Self::trashed_checkpoints(l, id);
+        for p in Self::subvolumes_in(&cps) {
+            subvolume_delete(&p)?;
+        }
+        match std::fs::remove_dir_all(&cps) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        let _ = std::fs::remove_dir(l.clone_root().join(TRASH_CHECKPOINTS));
         Ok(())
     }
 
     fn trash_bytes(&self, l: &Layout, id: &str) -> u64 {
         qgroup_bytes(&Self::trashed(l, id)).map_or(0, |(_, own)| own)
+            + Self::own_bytes_in(&Self::trashed_checkpoints(l, id))
     }
 
     fn checkpoint_create(&self, l: &Layout, name: &str, mount: &Path, id: &str) -> Result<()> {

@@ -3,10 +3,11 @@
 //! ignored files included, until the entry expires or is emptied.
 //!
 //! Entry `trash/<id>/` holds `entry.json` and the clone's state folder as
-//! `clone/` (with the macOS image inside). Its git registration moves to
-//! `<git common dir>/clove-trash/<id>`, a btrfs subvolume to
-//! `<clone root>/.clove-trash/<id>`, and `refs/clove/trash/<id>` keeps its
-//! commit from git's gc. The state folder moves last both ways: that move
+//! `clone/` (with the macOS image and its checkpoints inside). Its git
+//! registration moves to `<git common dir>/clove-trash/<id>`, a btrfs
+//! subvolume to `<clone root>/.clove-trash/<id>` and its checkpoints to
+//! `.clove-trash-checkpoints/<id>`; `refs/clove/trash/<id>` and
+//! `refs/clove/trash-checkpoints/<id>/*` keep their commits from git's gc. The state folder moves last both ways: that move
 //! commits a trash or a restore, and [`Clove::recover_trash`] finishes or
 //! undoes one that was killed around it.
 
@@ -48,8 +49,10 @@ pub struct TrashEntry {
 pub struct TrashItem {
     #[serde(flatten)]
     pub entry: TrashEntry,
-    /// What deleting it frees.
+    /// What deleting it frees, its checkpoints included.
     pub bytes: u64,
+    /// Checkpoints that come back with it.
+    pub checkpoints: u32,
     /// When `clove gc` and the service delete it.
     pub expires_at: u64,
 }
@@ -103,6 +106,14 @@ pub struct TrashSummary {
 
 fn trash_ref(id: &str) -> String {
     format!("refs/clove/trash/{id}")
+}
+
+fn trash_checkpoint_refs(id: &str) -> String {
+    format!("refs/clove/trash-checkpoints/{id}/")
+}
+
+fn live_checkpoint_refs(name: &str) -> String {
+    format!("refs/clove/checkpoints/{name}/")
 }
 
 fn valid_id(id: &str) -> bool {
@@ -167,6 +178,9 @@ impl Clove {
         TrashItem {
             expires_at: entry.at + self.config.trash.keep_secs,
             bytes,
+            checkpoints: crate::checkpoint::count_in(
+                &self.trash_dir_of(&entry.id).join(CLONE).join("checkpoints"),
+            ),
             entry,
         }
     }
@@ -242,7 +256,6 @@ impl Clove {
         }
         // A restored clone must not be removed again by an old "when free" mark.
         let _ = std::fs::remove_file(self.clone_dir(name).join(PENDING_FILE));
-        self.forget_checkpoints(name);
         if let Err(err) = self.pieces_to_trash(&e, name) {
             return match self.pieces_to_live(&e, name).and_then(|()| self.drop_entry(&e)) {
                 Ok(()) => Err(err.context(format!("move `{name}` to the trash (it is unchanged)"))),
@@ -255,8 +268,9 @@ impl Clove {
         Ok(id)
     }
 
-    /// Git registration, then storage, then the state folder (the commit).
-    /// Each step checks what is where, so it can resume or undo.
+    /// Git registration, then storage (the clone's, then its checkpoints'),
+    /// then the state folder (the commit). Each step checks what is where, so
+    /// it can resume or undo.
     fn pieces_to_trash(&self, e: &TrashEntry, live: &str) -> Result<()> {
         let (l, store) = (self.layout(), self.store()?);
         let dir = self.trash_dir_of(&e.id);
@@ -272,6 +286,8 @@ impl Clove {
         if !store.trash_holds(&l, &e.id) && store.clone_attached(&l, live, &mount) {
             store.clone_trash(&l, &mount, &e.id)?;
         }
+        store.checkpoints_trash(&l, live, &e.id)?;
+        self.move_refs(&live_checkpoint_refs(live), &trash_checkpoint_refs(&e.id));
         if self.clone_dir(live).is_dir() && !dir.join(CLONE).exists() {
             std::fs::rename(self.clone_dir(live), dir.join(CLONE))
                 .context("move the clone's state folder to the trash")?;
@@ -287,6 +303,8 @@ impl Clove {
         if store.trash_holds(&l, &e.id) {
             store.clone_untrash(&l, &e.id, &mount)?;
         }
+        store.checkpoints_untrash(&l, &e.id, live)?;
+        self.move_refs(&trash_checkpoint_refs(&e.id), &live_checkpoint_refs(live));
         let (ta, la) = (self.trash_admin(&e.id), self.clone_admin(live));
         if ta.is_dir() && !la.exists() {
             std::fs::create_dir_all(self.common_dir.join("worktrees"))?;
@@ -302,6 +320,37 @@ impl Clove {
                 .context("move the clone's state folder back")?;
         }
         Ok(())
+    }
+
+    /// Moves every ref under prefix `from` to the same name under `to`. Best
+    /// effort: these refs only keep commits from git's gc.
+    fn move_refs(&self, from: &str, to: &str) {
+        let Ok(out) = git::out(
+            &self.root,
+            &["for-each-ref", "--format=%(refname) %(objectname)", from],
+        ) else {
+            return;
+        };
+        for l in out.lines() {
+            let Some((r, oid)) = l.split_once(' ') else {
+                continue;
+            };
+            let Some(rest) = r.strip_prefix(from) else {
+                continue;
+            };
+            if git::run_ok(&self.root, &["update-ref", &format!("{to}{rest}"), oid]).is_ok() {
+                let _ = git::run_ok(&self.root, &["update-ref", "-d", r]);
+            }
+        }
+    }
+
+    fn drop_refs(&self, prefix: &str) {
+        let Ok(out) = git::out(&self.root, &["for-each-ref", "--format=%(refname)", prefix]) else {
+            return;
+        };
+        for r in out.lines() {
+            let _ = git::run_ok(&self.root, &["update-ref", "-d", r]);
+        }
     }
 
     /// Forgets an entry whose clone is no longer in it.
@@ -456,6 +505,7 @@ impl Clove {
             m.mount = self.clone_mount(target);
             write_json(&meta_path, &m)?;
         }
+        self.checkpoints_name(target);
         if let Some(slot) = self.saved_slot(target) {
             let _slots = FileLock::acquire(&self.state.join("slots.lock"))?;
             let taken = self
@@ -501,6 +551,7 @@ impl Clove {
         }
         let _ = std::fs::remove_dir(self.common_dir.join("clove-trash"));
         let _ = git::run_ok(&self.root, &["update-ref", "-d", &trash_ref(id)]);
+        self.drop_refs(&trash_checkpoint_refs(id));
         std::fs::remove_dir_all(&dir).with_context(|| format!("delete {}", dir.display()))?;
         Ok(())
     }
@@ -655,6 +706,7 @@ impl Clove {
         for e in self.entries() {
             let _ = git::run_ok(&self.root, &["update-ref", "-d", &trash_ref(&e.id)]);
         }
+        self.drop_refs("refs/clove/trash-checkpoints/");
         let _ = std::fs::remove_dir_all(self.common_dir.join("clove-trash"));
     }
 }
@@ -687,6 +739,7 @@ mod tests {
                 restoring: None,
             },
             bytes,
+            checkpoints: 0,
             expires_at: 0,
         }
     }

@@ -63,8 +63,9 @@ pub enum Cmd {
     #[command(visible_alias = "rm")]
     Remove(RemoveArgs),
     /// Bring a removed clone back from the trash at its path, files as they
-    /// were (uncommitted and ignored ones too), registered with git again,
-    /// its branch recreated if it was deleted. Refuses when the name is taken.
+    /// were (uncommitted and ignored ones too) with its checkpoints,
+    /// registered with git again, its branch recreated if it was deleted.
+    /// Refuses when the name is taken.
     Restore(RestoreArgs),
     /// Removed clones that `clove restore` can bring back: name, age, the
     /// disk each holds, and how it went. `clove trash empty` deletes them.

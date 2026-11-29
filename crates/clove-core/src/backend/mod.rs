@@ -196,6 +196,15 @@ pub(crate) trait Store: Sync {
     fn clone_untrash(&self, _l: &Layout, _id: &str, _mount: &Path) -> Result<()> {
         Ok(())
     }
+    /// Moves clone `name`'s checkpoint storage that lives outside its state
+    /// folder into trash entry `id`, if it isn't there yet. No copy.
+    fn checkpoints_trash(&self, _l: &Layout, _name: &str, _id: &str) -> Result<()> {
+        Ok(())
+    }
+    /// Puts trash entry `id`'s checkpoint storage back as clone `name`'s.
+    fn checkpoints_untrash(&self, _l: &Layout, _id: &str, _name: &str) -> Result<()> {
+        Ok(())
+    }
     /// Whether entry `id` still holds storage outside its folder.
     fn trash_holds(&self, _l: &Layout, _id: &str) -> bool {
         false
@@ -204,7 +213,7 @@ pub(crate) trait Store: Sync {
     fn trash_delete(&self, _l: &Layout, _id: &str) -> Result<()> {
         Ok(())
     }
-    /// Bytes only entry `id` holds: what deleting it frees.
+    /// Bytes only entry `id` holds, its checkpoints included: what deleting it frees.
     fn trash_bytes(&self, l: &Layout, id: &str) -> u64;
     /// (bytes the clone references, bytes only it holds).
     fn clone_bytes(&self, l: &Layout, name: &str, mount: &Path) -> (u64, u64);

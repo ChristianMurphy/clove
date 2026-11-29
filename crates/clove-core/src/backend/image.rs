@@ -175,7 +175,15 @@ impl Store for Image {
     }
 
     fn trash_bytes(&self, l: &Layout, id: &str) -> u64 {
-        private_bytes(&l.trash_entry(id).join("clone").join(self.0.file_name()))
+        let clone = l.trash_entry(id).join("clone");
+        let checkpoints: u64 = std::fs::read_dir(clone.join("checkpoints"))
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| private_bytes(&e.path().join(self.0.file_name())))
+                    .sum()
+            })
+            .unwrap_or(0);
+        private_bytes(&clone.join(self.0.file_name())) + checkpoints
     }
 
     fn checkpoint_create(&self, l: &Layout, name: &str, mount: &Path, id: &str) -> Result<()> {

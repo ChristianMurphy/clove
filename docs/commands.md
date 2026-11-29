@@ -36,8 +36,8 @@ clove rm feat-login              # unmount, move it to the trash, and delete the
                                  # with forks: --with-forks removes them too (deepest first), --keep-forks leaves them; a terminal asks
                                  # runs the steps' teardown first: --strict-teardown keeps the clone if one fails, --no-teardown skips them
 clove prune                      # remove clones whose PR is merged, and their branches
-clove restore feat-login         # bring it back from the trash, files as they were (--as <name> when the name is taken)
-clove trash                      # removed clones that can come back: age, disk held, how they went
+clove restore feat-login         # bring it back from the trash, files and checkpoints as they were (--as <name> when the name is taken)
+clove trash                      # removed clones that can come back: age, disk held (checkpoints included), how they went
 clove trash empty                # delete them for good (--older-than 2d, or name entries)
 clove log                        # what clove removed, when, why, and how to get it (or the branch) back
 clove stats                      # how fast clones come: median, p90, where the time goes, reruns
@@ -45,6 +45,7 @@ clove stats                      # how fast clones come: median, p90, where the 
 # checkpoints and forks (see docs/design/checkpoints.md)
 clove checkpoint feat-login      # freeze it as it is now, uncommitted and ignored files included (~0.05s)
 clove checkpoints feat-login     # its checkpoints, and the disk each one holds
+                                 # they go to the trash with the clone and come back with `clove restore`; --purge deletes them
 clove rewind feat-login          # back to the newest one (~1.5s); `clove rewind feat-login before-rewind` undoes it
 clove fork feat-login a b c      # three new clones of its current state, on their own branches
 

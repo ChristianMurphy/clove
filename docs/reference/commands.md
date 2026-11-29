@@ -21,7 +21,7 @@ Global options, accepted by every command:
 | [`list`](#clove-list) | List clones, then the repo's other git worktrees (ones clove didn't make) |
 | [`adopt`](#clove-adopt) | Turn a plain git worktree into a clone on the same branch. Uncommitted changes move with it; the worktree is removed (`git worktree remove`) once the clone exists. A locked one is refused |
 | [`remove`](#clove-remove) | Remove clones: unmount, move them to the trash (`clove restore` brings one back until `trash.keep` passes) and drop the git registration; --purge deletes at once. A plain git worktree (path or folder name) goes with `git worktree remove`; with uncommitted changes only when --force (they're listed). Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch; one holding unpushed commits the base lacks stays, with a warning |
-| [`restore`](#clove-restore) | Bring a removed clone back from the trash at its path, files as they were (uncommitted and ignored ones too), registered with git again, its branch recreated if it was deleted. Refuses when the name is taken |
+| [`restore`](#clove-restore) | Bring a removed clone back from the trash at its path, files as they were (uncommitted and ignored ones too) with its checkpoints, registered with git again, its branch recreated if it was deleted. Refuses when the name is taken |
 | [`trash`](#clove-trash) | Removed clones that `clove restore` can bring back: name, age, the disk each holds, and how it went. `clove trash empty` deletes them |
 | [`rename`](#clove-rename) | Rename a clone: its folder, mount point and git registration move to the new name. The branch follows when it was named after the clone and never pushed. Refuses while processes use the clone (they would lose their working directory), unless --force |
 | [`cd`](#clove-cd) | Change directory to a clone (needs shell integration). No argument: the main checkout |
@@ -148,7 +148,7 @@ clove remove [OPTIONS] [CLONES]...
 
 ## clove restore
 
-Bring a removed clone back from the trash at its path, files as they were (uncommitted and ignored ones too), registered with git again, its branch recreated if it was deleted. Refuses when the name is taken
+Bring a removed clone back from the trash at its path, files as they were (uncommitted and ignored ones too) with its checkpoints, registered with git again, its branch recreated if it was deleted. Refuses when the name is taken
 
 ```
 clove restore [OPTIONS] <CLONE>

@@ -3962,6 +3962,7 @@ fn trashed(name: &str, at: u64, bytes: u64) -> clove_core::TrashItem {
             restoring: None,
         },
         bytes,
+        checkpoints: 0,
         expires_at: at + 7 * 86_400,
     }
 }
@@ -4029,7 +4030,10 @@ fn a_removal_to_the_trash_offers_undo() {
 fn t_lists_the_trash_and_restores_or_deletes() {
     let mut app = app_with_trash(vec![
         trashed("feat-login", NOW - 7200, 48 << 20),
-        trashed("old-spike", NOW - 3 * 86_400, 1 << 30),
+        clove_core::TrashItem {
+            checkpoints: 2,
+            ..trashed("old-spike", NOW - 3 * 86_400, 1 << 30)
+        },
     ]);
     key(&mut app, KeyCode::Char('T'));
     assert!(matches!(app.modal, Some(Modal::Trash(_))));
@@ -4043,6 +4047,7 @@ fn t_lists_the_trash_and_restores_or_deletes() {
         "3d ago",
         "removed",
         "feat/login",
+        "2 checkpoints",
     ] {
         assert!(s.contains(want), "{want}:\n{s}");
     }

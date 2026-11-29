@@ -577,11 +577,7 @@ impl Clove {
 
     /// How many checkpoints clone `name` has, without reading them.
     pub fn checkpoint_count(&self, name: &str) -> u32 {
-        std::fs::read_dir(self.checkpoints_dir(name)).map_or(0, |rd| {
-            rd.flatten()
-                .filter(|e| e.file_name() != SAVING && e.path().join("meta.json").exists())
-                .count() as u32
-        })
+        count_in(&self.checkpoints_dir(name))
     }
 
     fn checkpoint_info(&self, meta: CheckpointMeta) -> CheckpointInfo {
@@ -630,15 +626,23 @@ impl Clove {
         if let Ok(s) = self.store() {
             let _ = s.checkpoints_follow(&self.layout(), from, to);
         }
-        for mut m in self.checkpoint_metas(to) {
-            let id = m.id.clone();
-            m.clone = to.to_string();
-            let _ = write_json(&self.checkpoint_dir(to, &id).join("meta.json"), &m);
-            if let Some(commit) = git::commit_of(&self.root, &Self::checkpoint_ref(from, &id)) {
-                self.write_checkpoint_ref(to, &id, &commit);
-                self.delete_checkpoint_ref(from, &id);
+        for m in self.checkpoints_name(to) {
+            if let Some(commit) = git::commit_of(&self.root, &Self::checkpoint_ref(from, &m.id)) {
+                self.write_checkpoint_ref(to, &m.id, &commit);
+                self.delete_checkpoint_ref(from, &m.id);
             }
         }
+    }
+
+    /// Points clone `name`'s checkpoint records at it, after its state folder
+    /// came under that name. Best effort.
+    pub(crate) fn checkpoints_name(&self, name: &str) -> Vec<CheckpointMeta> {
+        let mut out = self.checkpoint_metas(name);
+        for m in out.iter_mut().filter(|m| m.clone != name) {
+            m.clone = name.to_string();
+            let _ = write_json(&self.checkpoint_dir(name, &m.id).join("meta.json"), m);
+        }
+        out
     }
 
     fn checkpoint_ref(name: &str, id: &str) -> String {
@@ -658,6 +662,15 @@ impl Clove {
             let _ = git::run_ok(&self.root, &["update-ref", "-d", &r]);
         }
     }
+}
+
+/// Checkpoints in a `checkpoints` folder, without reading them.
+pub(crate) fn count_in(dir: &Path) -> u32 {
+    std::fs::read_dir(dir).map_or(0, |rd| {
+        rd.flatten()
+            .filter(|e| e.file_name() != SAVING && e.path().join("meta.json").exists())
+            .count() as u32
+    })
 }
 
 /// Copies a worktree admin dir's state (everything but its identity files

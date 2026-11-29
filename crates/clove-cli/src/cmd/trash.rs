@@ -118,7 +118,11 @@ fn list(ctx: &Ctx, c: &clove_core::Clove) -> Result<()> {
             styled(DIM, ago(now.saturating_sub(e.at))),
             cell(e.by.label()),
             styled(MAGENTA, e.branch.clone().unwrap_or_else(|| "(detached)".into())),
-            cell(human_bytes(i.bytes)),
+            cell(match i.checkpoints {
+                0 => human_bytes(i.bytes),
+                1 => format!("{} (1 checkpoint)", human_bytes(i.bytes)),
+                n => format!("{} ({n} checkpoints)", human_bytes(i.bytes)),
+            }),
             styled(
                 DIM,
                 if left == 0 {
