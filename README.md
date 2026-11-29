@@ -160,6 +160,28 @@ Also: [limits](docs/limits.md) and [internals](docs/internals.md) (how clones ar
 
 Every command, flag and setting, generated from the code: [commands reference](docs/reference/commands.md), [configuration reference](docs/reference/configuration.md).
 
+## FAQ
+
+#### How do I run several Claude Code or Codex agents in parallel on one repo?
+
+Give each agent its own clone. `clove new feat/x -x claude` makes one and starts Claude Code in it. After `clove agents install`, `claude --worktree` and Claude Code's subagent worktrees become clones on their own, and Codex, OpenCode and Pi get instructions to use clones. Clones are isolated: one agent's installs, builds and edits don't touch the others. → [Coding agents](docs/agents.md)
+
+#### Why not plain `git worktree add`?
+
+It checks out the tracked files and nothing else, so every new worktree reinstalls `node_modules`, rebuilds its dev shell and needs its `.env` again. On a ~35k-file monorepo that is ~70s and a few GB per worktree. clove clones a golden image where that work is already done: ~1s and ~6 MB. On the [benchmark](docs/benchmarks.md) repo, `clove new` takes 926 ms, or 61 ms when a spare clone is mounted ahead of time.
+
+#### Does it work with pnpm, uv, cargo and monorepos?
+
+Yes. clove detects pnpm, bun, yarn, npm, uv, Poetry, cargo and more in each directory, including nested projects with their own lockfile, and warms them in the golden image. Python virtualenvs and cargo's `target/` record the absolute path they were built at, so those rebuild in a clone. → [Configuration](docs/configuration.md), [limits](docs/limits.md)
+
+#### Does it run on macOS and Linux?
+
+Both. On macOS it uses APFS disk images; on Linux, btrfs in a loop-mounted image file, so the host disk can be any filesystem. The CLI, the terminal UI and the desktop app run on both. See [Requirements](#install).
+
+#### How is it different from other worktree tools?
+
+Most copy ignored files one by one or run a setup script per worktree, so the time grows with the repo. clove copies one disk image (macOS) or snapshots one subvolume (Linux), so a clone costs the same whatever the file count. The tools it builds on and sits next to are listed in [prior art](#prior-art).
+
 ## Prior art
 
 clove puts together ideas that already exist, and git and the file system do most of the work. Projects nearby:
