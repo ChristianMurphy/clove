@@ -707,7 +707,9 @@ impl Store for Pool {
         }
         Self::attach(l)?;
         std::fs::create_dir_all(to.parent().context("trash dir")?)?;
-        std::fs::rename(&from, &to).with_context(|| format!("move {} to the trash", from.display()))
+        std::fs::rename(&from, &to).with_context(|| format!("move {} to the trash", from.display()))?;
+        let _ = std::fs::remove_dir(l.clone_root().join(CHECKPOINTS));
+        Ok(())
     }
 
     fn checkpoints_untrash(&self, l: &Layout, id: &str, name: &str) -> Result<()> {
