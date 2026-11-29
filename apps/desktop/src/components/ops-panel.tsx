@@ -115,7 +115,9 @@ export function OpCard({ op, embedded }: { op: Op; embedded?: boolean }) {
   const total = end - op.startedAt;
   const bars = barsFromSteps(op.steps, op.startedAt, end);
   const current = [...op.steps].reverse().find((s) => s.end === undefined);
-  const tail = current?.output.slice(-2) ?? [];
+  // Between steps, the last step that printed keeps the box filled, so the card doesn't jump.
+  const printed = current?.output.length ? current : [...op.steps].reverse().find((s) => s.output.length);
+  const tail = printed?.output.slice(-2) ?? [];
   const clone =
     op.status === "ok" && (op.req.kind === "new" || op.req.kind === "adopt") ? (op.result as CloneInfo | null) : null;
 
@@ -201,9 +203,9 @@ export function OpCard({ op, embedded }: { op: Op; embedded?: boolean }) {
           )}
           {running && tail.length > 0 && (
             <div className="mt-2.5 rounded-md bg-foreground/[0.04] px-2 py-1.5 font-mono text-[11px] leading-[1.5] text-muted-foreground">
-              {tail.map((l, i) => (
-                <div key={`${i}-${l}`} className="truncate">
-                  {l}
+              {[0, 1].map((i) => (
+                <div key={i} className="truncate">
+                  {tail[i] ?? "\u00a0"}
                 </div>
               ))}
             </div>
