@@ -6,6 +6,7 @@
 import type {
   AgentsSetResult,
   AgentsState,
+  AgentsUpdated,
   AppId,
   Check,
   Checkpoint,
@@ -72,6 +73,7 @@ export type Commands = {
   service_set: { args: { install: boolean }; result: boolean };
   agents_status: { args: None; result: AgentsState };
   agents_set: { args: { install: boolean }; result: AgentsSetResult };
+  agents_update: { args: None; result: AgentsUpdated | null };
   history: { args: { limit: number }; result: Removed[] };
   trash: { args: None; result: TrashRow[] };
   trash_restore: { args: Root & { query: string; asName: string | null }; result: Restored };

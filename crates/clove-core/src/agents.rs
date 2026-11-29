@@ -559,7 +559,7 @@ impl Env {
         self
     }
 
-    fn for_home(home: &Path) -> Self {
+    pub(crate) fn for_home(home: &Path) -> Self {
         Self {
             home: home.to_path_buf(),
             xdg_config_home: None,
@@ -820,6 +820,55 @@ pub fn status() -> Result<Vec<Target>> {
     Ok(status_with(&Env::from_env(OpencodeProbeMode::Cached)?))
 }
 
+pub(crate) fn current_env() -> Result<Env> {
+    Env::from_env(OpencodeProbeMode::Cached)
+}
+
+/// Each target with a hash of clove's part of it, to tell later whether
+/// anyone changed it since clove wrote it.
+pub(crate) fn fingerprinted(env: &Env) -> Vec<(Target, String)> {
+    targets(env, false)
+        .into_iter()
+        .map(|(what, path, kind)| {
+            let state = state(&path, kind);
+            let print = fingerprint(&path, kind);
+            (Target { what, path, state }, print)
+        })
+        .collect()
+}
+
+fn fingerprint(path: &Path, kind: Kind) -> String {
+    use sha2::{Digest, Sha256};
+    let owned = match kind {
+        Kind::Skill | Kind::File(_) => std::fs::read(path).unwrap_or_default(),
+        Kind::Block | Kind::StaleBlock => block_of(&read(path)).unwrap_or_default().as_bytes().to_vec(),
+        Kind::Hooks(_) => {
+            let v: serde_json::Value = serde_json::from_str(&read(path)).unwrap_or_default();
+            let mut lines: Vec<String> = v["hooks"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .flat_map(|(event, groups)| {
+                    groups
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .flat_map(|g| g["hooks"].as_array().into_iter().flatten())
+                        .filter_map(|h| h["command"].as_str())
+                        .filter(|c| c.starts_with("clove "))
+                        .map(move |c| format!("{event} {c}"))
+                })
+                .collect();
+            lines.sort();
+            lines.join("\n").into_bytes()
+        }
+    };
+    Sha256::digest(owned)[..12]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// Overall: installed only when every target is.
 pub fn summary(ts: &[Target]) -> State {
     if ts.is_empty() || ts.iter().all(|t| t.state == State::Missing) {
@@ -1041,9 +1090,18 @@ struct ApplyOutcome {
 }
 
 fn apply_with(env: &Env, on: bool) -> Result<ApplyOutcome> {
+    apply_only(env, on, &|_| true)
+}
+
+/// Installs the targets `keep` picks, as `clove agents install` would.
+pub(crate) fn install_only(env: &Env, keep: &dyn Fn(&Path) -> bool) -> Result<Vec<Target>> {
+    Ok(apply_only(env, true, keep)?.changed)
+}
+
+fn apply_only(env: &Env, on: bool, keep: &dyn Fn(&Path) -> bool) -> Result<ApplyOutcome> {
     let unchanged = |on, before| (on && before == State::Installed) || (!on && before == State::Missing);
     let mut outcome = ApplyOutcome::default();
-    for (what, path, kind) in targets(env, !on) {
+    for (what, path, kind) in targets(env, !on).into_iter().filter(|(_, p, _)| keep(p)) {
         // Inactive Pi context files should not retain (or gain) our block.
         let on = on && !matches!(kind, Kind::StaleBlock);
         match kind {
@@ -1148,7 +1206,11 @@ pub fn install_with_report() -> Result<InstallReport> {
             opencode_skipped: false,
         });
     }
-    install_report_with(&Env::from_env(OpencodeProbeMode::Refresh)?)
+    let env = Env::from_env(OpencodeProbeMode::Refresh)?;
+    let _lock = crate::agent_update::lock();
+    let report = install_report_with(&env)?;
+    crate::agent_update::record(&env);
+    Ok(report)
 }
 
 fn install_report_with(env: &Env) -> Result<InstallReport> {
@@ -1166,7 +1228,11 @@ pub fn remove() -> Result<Vec<Target>> {
         eprintln!("clove: CLOVE_NO_AGENT_HOOKS is set, skipping agent removal");
         return Ok(vec![]);
     }
-    Ok(apply_with(&Env::from_env(OpencodeProbeMode::Skip)?, false)?.changed)
+    let env = Env::from_env(OpencodeProbeMode::Skip)?;
+    let _lock = crate::agent_update::lock();
+    let changed = apply_with(&env, false)?.changed;
+    crate::agent_update::record(&env);
+    Ok(changed)
 }
 
 #[cfg(test)]

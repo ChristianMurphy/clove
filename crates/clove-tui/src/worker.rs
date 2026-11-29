@@ -127,6 +127,14 @@ pub fn check_prs(tx: Sender<Msg>, root: PathBuf, force: bool) {
 }
 
 /// The latest release: from the shared cache unless `force`.
+pub fn check_agents(tx: Sender<Msg>) {
+    std::thread::spawn(move || {
+        if let Some(u) = clove_core::agent_update::check(true) {
+            let _ = tx.send(Msg::AgentsUpdated(u));
+        }
+    });
+}
+
 pub fn check_upgrade(tx: Sender<Msg>, force: bool) {
     std::thread::spawn(move || {
         if let Ok(status) = guarded(|| Ok::<_, String>(clove_core::upgrade::check(force))) {

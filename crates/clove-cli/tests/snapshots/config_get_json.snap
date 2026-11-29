@@ -352,6 +352,25 @@ exit: 0
     ],
     "effective": "claude",
     "source": null
+  },
+  {
+    "key": "agents.auto_update",
+    "label": "update agents",
+    "section": "agents",
+    "kind": {
+      "type": "bool"
+    },
+    "help": "after a clove upgrade, refresh the agent setup clove agents install wrote; read from ~/.config/clove/config.toml only",
+    "default": {
+      "value": "true"
+    },
+    "layers": [
+      null,
+      null,
+      null
+    ],
+    "effective": "true",
+    "source": null
   }
 ]
 --- stderr

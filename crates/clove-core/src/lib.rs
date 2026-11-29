@@ -7,6 +7,7 @@
 //! inputs changed since the golden commit run in the clone. On Linux the golden
 //! image and clones are btrfs subvolumes in one image per repo (see `backend`).
 
+pub mod agent_update;
 pub mod agents;
 pub mod attention;
 pub mod backend;

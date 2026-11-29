@@ -296,6 +296,8 @@ pub enum Msg {
         root: PathBuf,
         result: Result<clove_core::sessions::Links, String>,
     },
+    /// A newer clove refreshed the agent setup clove had written.
+    AgentsUpdated(clove_core::agent_update::Updated),
     /// The latest release, asked for when `forced`, else maybe from the cache.
     Upgrade {
         status: Box<clove_core::upgrade::Status>,

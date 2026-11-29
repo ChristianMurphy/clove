@@ -513,6 +513,9 @@ export type Cleanup = {
 /** Whether coding agents know clove (`clove agents`); null when none is installed. */
 export type AgentsState = "installed" | "outdated" | "missing" | null;
 
+/** A newer clove refreshed the agent setup clove had written. */
+export type AgentsUpdated = { version: string; what: string[] };
+
 export type AgentsSetResult = {
   state: AgentsState;
   opencode_skipped: boolean;

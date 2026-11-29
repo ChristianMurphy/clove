@@ -50,6 +50,9 @@ pub struct FileConfig {
     /// How `clove update` brings a clone up to the base.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update: Option<UpdateFile>,
+    /// Whether a newer clove refreshes the agent setup `clove agents install` wrote.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agents: Option<AgentsFile>,
     /// How many nested projects' dependency installs detection warms, per Install group.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nested_installs: Option<u32>,
@@ -94,6 +97,13 @@ pub struct UpdateFile {
     /// Command offered to resolve conflicts, run in the clone with a prompt
     /// as its last argument; "off" turns the offer off.
     pub resolver: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AgentsFile {
+    /// Read from `~/.config/clove/config.toml` only: it applies to the machine.
+    pub auto_update: Option<bool>,
 }
 
 /// How a setting is edited, validated and stored.
@@ -310,6 +320,14 @@ pub const FIELDS: &[Field] = &[
         Kind::Text,
         Is("claude"),
         "offered when an update stops on conflicts: run in the clone with a prompt; e.g. claude --model opus, codex; off turns it off",
+    ),
+    field(
+        "agents.auto_update",
+        "update agents",
+        "agents",
+        Kind::Bool,
+        Is("true"),
+        "after a clove upgrade, refresh the agent setup clove agents install wrote; read from ~/.config/clove/config.toml only",
     ),
 ];
 
@@ -839,6 +857,9 @@ mod schema_tests {
             update: Some(UpdateFile {
                 strategy: Some(crate::update::Strategy::Merge),
                 resolver: Some("claude".into()),
+            }),
+            agents: Some(AgentsFile {
+                auto_update: Some(false),
             }),
             steps: vec![Step::default()],
             add_steps: vec![Step::default()],

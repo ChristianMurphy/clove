@@ -681,6 +681,10 @@ impl App {
                 }
             }
             Msg::PrsChecked => self.poll.loaded_ms = None,
+            Msg::AgentsUpdated(u) => {
+                self.toast(ToastKind::Info, u.message());
+                self.poll.loaded_ms = None;
+            }
             Msg::Upgrade { status, forced } => self.on_upgrade_status(status, forced),
             Msg::Refs {
                 root,

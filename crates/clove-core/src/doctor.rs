@@ -217,7 +217,7 @@ fn agents() -> Option<Check> {
         crate::agents::State::Outdated => check(
             "agents",
             Level::Warn,
-            "agent instructions are partly missing or from an older clove",
+            "agent instructions are partly missing or out of date; upgrades refresh only what clove left unedited",
             fix,
         ),
     })

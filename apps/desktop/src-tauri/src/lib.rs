@@ -230,6 +230,7 @@ pub fn run() {
             commands::service_set,
             commands::agents_status,
             commands::agents_set,
+            commands::agents_update,
             commands::history,
             commands::trash,
             commands::trash_restore,

@@ -512,6 +512,13 @@ pub async fn agents_status() -> CmdResult<Option<clove_core::agents::State>> {
     .await
 }
 
+/// Refreshes the agent setup after an upgrade, as the CLI does on start;
+/// what it (or the service) refreshed, once.
+#[tauri::command]
+pub async fn agents_update() -> CmdResult<Option<clove_core::agent_update::Updated>> {
+    block(|| Ok(clove_core::agent_update::check(true))).await
+}
+
 #[derive(Serialize)]
 pub struct AgentsSetResult {
     state: Option<clove_core::agents::State>,

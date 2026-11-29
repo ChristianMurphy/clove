@@ -819,6 +819,8 @@ Arguments:
           - update.strategy:    how clove update brings a clone's branch onto the latest base
           - update.resolver:    offered when an update stops on conflicts: run in the clone with a
             prompt; e.g. claude --model opus, codex; off turns it off
+          - agents.auto_update: after a clove upgrade, refresh the agent setup clove agents install
+            wrote; read from ~/.config/clove/config.toml only
 
 Options:
   -C <DIR>
@@ -867,6 +869,8 @@ Arguments:
           - update.strategy:    how clove update brings a clone's branch onto the latest base
           - update.resolver:    offered when an update stops on conflicts: run in the clone with a
             prompt; e.g. claude --model opus, codex; off turns it off
+          - agents.auto_update: after a clove upgrade, refresh the agent setup clove agents install
+            wrote; read from ~/.config/clove/config.toml only
 
   <VALUE>
           
@@ -928,6 +932,8 @@ Arguments:
           - update.strategy:    how clove update brings a clone's branch onto the latest base
           - update.resolver:    offered when an update stops on conflicts: run in the clone with a
             prompt; e.g. claude --model opus, codex; off turns it off
+          - agents.auto_update: after a clove upgrade, refresh the agent setup clove agents install
+            wrote; read from ~/.config/clove/config.toml only
 
 Options:
   -C <DIR>

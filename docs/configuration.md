@@ -72,6 +72,9 @@ keep = "7d"        # removed clones stay restorable (`clove restore`) this long;
 [update]
 strategy = "rebase"  # how `clove update` brings a clone onto the base: rebase or merge
 resolver = "claude"  # offered on conflicts, run in the clone with a prompt; "off" turns it off
+
+[agents]
+auto_update = true   # after an upgrade, refresh what `clove agents install` wrote; read from ~/.config/clove/config.toml only
 ```
 
 - Steps run inside the repo's environment (`direnv exec` or `mise exec`).
