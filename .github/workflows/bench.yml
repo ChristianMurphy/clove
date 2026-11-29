@@ -1,21 +1,104 @@
 name: bench
+# Runs bench_new on macOS (it measures the APFS disk-image backend; it has no
+# Linux mode yet). On a release tag, or by hand with a tag, it adds the medians
+# to site/src/data/bench-history.json through a PR.
+#
+# Triggered by the tag push, not `release: published`: release.yml publishes
+# with GITHUB_TOKEN, and events from GITHUB_TOKEN start no workflows.
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
+      tag:
+        description: release tag to bench and record (v0.1.34); empty benches this ref and records nothing
+        default: ""
       iterations:
         description: cycles per mode
         default: "10"
+permissions:
+  contents: read
 jobs:
   bench-new:
     runs-on: macos-15
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.ref.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: ref
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag="$INPUT_TAG"
+          [ "$GITHUB_REF_TYPE" = tag ] && tag="$GITHUB_REF_NAME"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -n "$tag" ] && [ "$GITHUB_REF_TYPE" != tag ]; then
+            # Releases older than bench_new get this ref's copy of it.
+            cp crates/clove-core/examples/bench_new.rs "$RUNNER_TEMP/"
+            git checkout -q "$tag"
+            [ -f crates/clove-core/examples/bench_new.rs ] ||
+              cp "$RUNNER_TEMP/bench_new.rs" crates/clove-core/examples/
+          fi
+          git log -1 --format='benching %h %s'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
       - run: cargo run --release -p clove-core --example bench_new -- --iterations "$ITERATIONS" --json > bench-new.json
         env:
-          ITERATIONS: ${{ inputs.iterations }}
+          ITERATIONS: ${{ inputs.iterations || '10' }}
       - uses: actions/upload-artifact@v4
         with:
-          name: bench-new-${{ github.sha }}
+          name: bench-new
           path: bench-new.json
+
+  record:
+    needs: bench-new
+    if: needs.bench-new.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      TAG: ${{ needs.bench-new.outputs.tag }}
+      # A tag push records on main; a dispatch on the branch it ran from.
+      BASE: ${{ github.ref_type == 'tag' && 'main' || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: bench-new
+      - name: Add the run to the history
+        run: |
+          date=$(gh release view "$TAG" --json publishedAt -q .publishedAt 2>/dev/null | cut -c1-10 || true)
+          node site/scripts/bench-history.mjs add bench-new.json --version "$TAG" \
+            --date "${date:-$(date -u +%F)}" --runner macos-15 \
+            --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Open a PR
+        run: |
+          branch="bench/$TAG"
+          title="chore(site): bench_new numbers for $TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add site/src/data/bench-history.json
+          if git diff --cached --quiet; then echo "history unchanged"; exit 0; fi
+          git commit -qm "$title"
+          git push -f origin "$branch"
+          if gh pr view "$branch" --json url -q .url 2>/dev/null ||
+            gh pr create --base "$BASE" --head "$branch" --title "$title" \
+              --body "bench_new medians for $TAG, from $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."; then
+            # A PR opened with GITHUB_TOKEN starts no pull_request runs; the required checks come from this.
+            gh workflow run ci.yml --ref "$branch"
+          else
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$branch?expand=1"
+            echo "::warning::Could not open the PR (is 'Allow GitHub Actions to create pull requests' on?). Open it from $url"
+            echo "Pushed \`$branch\`. Open the PR: $url" >> "$GITHUB_STEP_SUMMARY"
+          fi

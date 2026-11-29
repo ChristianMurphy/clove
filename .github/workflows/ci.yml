@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The bench workflow starts it on the PRs it opens, which get no pull_request run.
+  workflow_dispatch:
 # A newer push to the same PR cancels its older run; main runs every push.
 concurrency:
   group: ci-${{ github.ref }}
