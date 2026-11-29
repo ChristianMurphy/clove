@@ -42,6 +42,8 @@ export function bytes(b: number): string {
   return `${n} B`;
 }
 
+const times = (x: number) => `${x >= 10 ? Math.round(x) : x.toFixed(1)}×`;
+
 const ORDER = ["next.js", "cal.com", "airflow", "prefect", "zed"];
 const rank = (r: string) => (ORDER.includes(r) ? ORDER.indexOf(r) : ORDER.length);
 
@@ -49,11 +51,10 @@ const rank = (r: string) => (ORDER.includes(r) ? ORDER.indexOf(r) : ORDER.length
 function weakNote(r: RepoRow): string | null {
   const ratio = r.worktree_s / r.clove_s;
   if (r.after_new && r.os === "macos")
-    return `The clove side includes "${r.after_new}" in the clone. cargo rebuilds about 130 crates there: their build outputs point into the golden image, which macOS unmounts after init. A clove limitation, not a benchmark setting.`;
-  if (r.after_new)
-    return `The clove side includes "${r.after_new}" in the clone, which relinks the zed binary: ${seconds(r.clove_s)} from a build.`;
+    return `Includes "${r.after_new}" in the clone. cargo rebuilds about 130 crates, because their build outputs point into the golden image and macOS unmounts it after init. That one is a clove bug.`;
+  if (r.after_new) return `Includes "${r.after_new}" in the clone, which relinks the zed binary.`;
   if (ratio < 4)
-    return `The baseline is already cheap here: the package manager links from its cache. ${seconds(r.worktree_s)} for a worktree against ${seconds(r.clove_s)} cold.`;
+    return "The package manager links from its cache, so a plain worktree is already cheap here.";
   return null;
 }
 
@@ -62,6 +63,7 @@ function RepoCard({ r, i }: { r: RepoRow; i: number }) {
   const pct = (s: number) => Math.max((s / max) * 100, 0.6);
   const note = weakNote(r);
   const ratio = r.worktree_s / r.clove_s;
+  const disk = r.worktree_bytes / r.clove_bytes;
   return (
     <div data-reveal style={d(i * 80)} className="glass px-5 py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -70,9 +72,9 @@ function RepoCard({ r, i }: { r: RepoRow; i: number }) {
         </a>
         <span
           className={`font-mono text-[0.75rem] ${ratio < 4 ? "text-peel" : "text-bottle"}`}
-          title="worktree + setup time over clove new time"
+          title="worktree + setup, divided by clove new"
         >
-          {ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}× less time
+          {times(ratio)} faster · {times(disk)} less disk
         </span>
       </div>
       <p className="mt-1 font-mono text-[0.68rem] break-words text-dim">{r.setup}</p>
@@ -133,8 +135,9 @@ function Line({
 
 const OS_LABEL: Record<string, string> = { macos: "macOS", linux: "Linux" };
 const OS_HOW: Record<string, string> = {
-  macos: "APFS disk images. Cold mounts a new image; a spare is mounted ahead of time.",
-  linux: "btrfs subvolumes in a loop-mounted pool. Nothing to mount per clone, so no spare.",
+  macos:
+    "Each clone is an APFS disk image. Cold means mounting a new one. With a spare, one was mounted beforehand.",
+  linux: "Each clone is a btrfs snapshot. There's nothing to mount, so no spare.",
 };
 
 function RepoGroup({ os }: { os: string }) {
@@ -297,11 +300,7 @@ const STEPS = ["mount", "checkout", "copy files", "new other", "new total"];
 
 function Releases() {
   if (!releases.length) {
-    return (
-      <p className="glass px-5 py-4 text-ink-2">
-        No release has run yet. The first tag after this page went up adds the first point.
-      </p>
-    );
+    return <p className="glass px-5 py-4 text-ink-2">No release has run yet.</p>;
   }
   const latest = releases[releases.length - 1];
   const runners = [...new Set(releases.map((r) => `${r.runner} (${r.machine})`))];
@@ -319,8 +318,8 @@ function Releases() {
           <Chart width={760} height={300} font={12} />
         </div>
         <figcaption className="mt-3 text-[0.82rem] leading-[1.5] text-muted">
-          {runners.join("; ")}. Cold is mostly the mount, which can swing by seconds from one runner
-          job to the next: one release's median is not proof of a regression.
+          {runners.join("; ")}. Most of the cold time is the mount, and it varies a lot between
+          runs, so one slow release doesn't mean much on its own.
           {releases.length === 1 ? " One release so far." : null}
         </figcaption>
       </figure>
@@ -404,25 +403,24 @@ export function Benchmarks() {
       <header className="mx-auto max-w-[76rem] px-5 pt-10 sm:px-8 sm:pt-16">
         <Kicker>benchmarks</Kicker>
         <h1 className="mt-5 max-w-[18ch] text-[2.8rem] leading-[1.02] font-normal tracking-[-0.03em] sm:text-[4.4rem]">
-          A worktree with its setup, against {code("clove new")}.
+          A new worktree, with and without clove
         </h1>
         <p className="mt-6 max-w-[42rem] text-[1.15rem] leading-[1.55] text-ink-2">
-          Five public repos at pinned commits, on GitHub's macOS and Linux runners. Then{" "}
-          {code("clove new")} on a synthetic repo, once per release, to catch regressions.
+          Five open source repos, set up the way their contributors would, on GitHub's macOS and
+          Linux runners. Plus a smaller benchmark on every release, to catch clove getting slower.
         </p>
       </header>
       <main>
         <Section
           id="repos"
           kicker="real repositories"
-          title="Time and new disk per worktree"
+          title="Five repos"
           copy={
             <>
-              Both sides run the same setup: the steps {code("clove init")} detects, plus the builds
-              each project's contributing guide runs before you can work. Baseline:{" "}
-              {code("git worktree add")} then that setup, from warm package caches. clove:{" "}
-              {code("clove new")} from the golden image. Disk is the drop in free space. Medians,
-              clove {versions}.
+              Both sides run the same setup: what {code("clove init")} detects, plus the builds the
+              project's contributing guide asks for. The baseline is {code("git worktree add")}{" "}
+              followed by that setup. Disk is how much free space dropped. Medians, clove {versions}
+              .
             </>
           }
         >
@@ -434,12 +432,11 @@ export function Benchmarks() {
         <Section
           id="releases"
           kicker="every release"
-          title="clove new, release by release"
+          title="Every release"
           copy={
             <>
-              {code("bench_new")} times {code("clove new")} on a generated repo (5,000 files, 20,000
-              ignored) on every release tag. Cold mounts a new image; with a spare, one is mounted
-              ahead of time. macOS only: it measures the APFS backend.
+              {code("bench_new")} makes a repo with 5,000 files and 20,000 ignored ones, then times{" "}
+              {code("clove new")} in it on every release tag. macOS only for now.
             </>
           }
         >
@@ -448,32 +445,34 @@ export function Benchmarks() {
         <Section
           id="method"
           kicker="method"
-          title="How it's measured, and what it leaves out"
+          title="Caveats"
           copy={
             <a className="text-bottle" href="/docs/benchmarks/">
-              Full method, repos and per-step numbers in the docs →
+              The full method is in the docs →
             </a>
           }
         >
           <ul className="m-0 grid max-w-[46rem] list-none gap-4 p-0 text-[0.98rem] leading-[1.55] text-ink-2">
-            <Item title="Small, noisy runners.">
-              GitHub's runners are small VMs, slower than most developer machines. Single runs swing
-              by a third or more, so the page shows medians. Read the ratios more than the times.
+            <Item>
+              GitHub's runners are small VMs, slower than a dev laptop. Times move by a third
+              between runs, which is why these are medians.
             </Item>
-            <Item title="Warm caches flatter the baseline.">
-              Each install runs from a warm pnpm store, yarn cache, uv cache or cargo registry. A
-              lockfile change would add downloads this doesn't time.
+            <Item>
+              Package caches are warm on both sides. Changing a lockfile would add downloads that
+              aren't timed here.
             </Item>
-            <Item title="Ready to work, not ready to serve.">
-              Setup stops at installs and builds. Anything that needs Docker or a database, like
-              cal.com's {code("yarn dx")}, is left out on both sides.
+            <Item>
+              Setup covers installs and builds. Anything that needs Docker or a database, like
+              cal.com's {code("yarn dx")}, isn't included.
             </Item>
-            <Item title="clove init costs more than one worktree.">
-              It installs into a fresh volume, where pnpm and uv copy instead of linking. It runs
-              once per repo, and again when the lockfile changes.
+            <Item>
+              {code("clove init")} takes longer than one worktree, because pnpm and uv copy files
+              into the new volume instead of linking them. It runs once per repo, and again when a
+              lockfile changes.
             </Item>
-            <Item title="Disk is free space on the volume.">
-              Other processes touch it too. Read anything under about 20 MB as small.
+            <Item>
+              Disk is free space on the volume, which other processes use too. Anything under about
+              20 MB is noise.
             </Item>
           </ul>
           <p className="mt-8 font-mono text-[0.75rem] text-dim">
@@ -505,11 +504,6 @@ export function Benchmarks() {
   );
 }
 
-function Item({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <li className="border-l-2 border-bottle/30 pl-4">
-      <strong className="block font-medium text-ink">{title}</strong>
-      {children}
-    </li>
-  );
+function Item({ children }: { children: ReactNode }) {
+  return <li className="border-l-2 border-bottle/30 pl-4">{children}</li>;
 }
