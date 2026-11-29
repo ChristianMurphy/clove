@@ -267,7 +267,7 @@ function Chart({ width, height, font }: { width: number; height: number; font: n
               textAnchor={n === 1 ? "start" : "end"}
               transform={n === 1 ? undefined : `translate(${-font * 1.6} ${-font * 1.1})`}
             >
-              {Math.round(last)} ms
+              {seconds(last / 1000)}
             </text>
           </g>
         );
