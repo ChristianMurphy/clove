@@ -1,6 +1,7 @@
 // /benchmarks/: real repos from scripts/bench_repos.py, then bench_new per
 // release. Both read committed data files; see docs/benchmarks.md.
 import type { CSSProperties, ReactNode } from "react";
+import { Mark } from "./brand-icons";
 import { REPO } from "./components";
 import history from "./data/bench-history.json";
 import repos from "./data/bench-repos.json";
@@ -44,6 +45,30 @@ export function bytes(b: number): string {
 
 const times = (x: number) => `${x >= 10 ? Math.round(x) : x.toFixed(1)}×`;
 
+/** Why each repo is in the set, and what its setup runs. Toolchains are keys of MARKS. */
+const PICKS: Record<string, { why: string; tools: string[] }> = {
+  "next.js": {
+    why: "A large pnpm monorepo with a turbo build. pnpm already links from a shared store, so the baseline is cheap.",
+    tools: ["pnpm", "turbo", "node"],
+  },
+  "cal.com": {
+    why: "A yarn monorepo whose install writes 5 GB of real files, then runs Prisma codegen.",
+    tools: ["yarn", "prisma", "node"],
+  },
+  airflow: {
+    why: "Many toolchains in one repo: Python with uv, React UIs, and Go and Java SDKs.",
+    tools: ["uv", "python", "pnpm", "react", "go", "gradle"],
+  },
+  prefect: {
+    why: "A mid-size Python project with two JavaScript front ends.",
+    tools: ["uv", "python", "npm", "react"],
+  },
+  zed: {
+    why: "A large Rust app, to see what happens to a 20 GB target folder.",
+    tools: ["cargo"],
+  },
+};
+
 const ORDER = ["next.js", "cal.com", "airflow", "prefect", "zed"];
 const rank = (r: string) => (ORDER.includes(r) ? ORDER.indexOf(r) : ORDER.length);
 
@@ -82,7 +107,11 @@ function RepoCard({
       className={`glass min-w-0 px-5 py-4 ${className}`}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <a href={r.url} className="font-mono text-[1rem] text-ink no-underline hover:text-bottle">
+        <a
+          href={r.url}
+          className="inline-flex items-center gap-2 font-mono text-[1rem] text-ink no-underline hover:text-bottle"
+        >
+          <Mark name={r.repo} size={15} />
           {r.repo}
         </a>
         <span
@@ -174,11 +203,57 @@ function OsHeader({
   const machines = [...byRunner.values()];
   return (
     <div className={`min-w-0 pb-1 ${className}`}>
-      <h3 className="m-0 text-[1.5rem] font-normal">{OS_LABEL[os] ?? os}</h3>
+      <h3 className="m-0 flex items-center gap-2.5 text-[1.5rem] font-normal">
+        <Mark name={os} size={20} className="text-ink-2" />
+        {OS_LABEL[os] ?? os}
+      </h3>
       <p className="mt-1 mb-0 text-[0.9rem] leading-[1.5] text-muted">
         {OS_HOW[os]} Runner: {machines.join("; ")}.
       </p>
     </div>
+  );
+}
+
+function Picks() {
+  const seen = new Map<string, RepoRow>();
+  for (const r of repos) if (!seen.has(r.repo)) seen.set(r.repo, r);
+  const rows = [...seen.values()].sort((a, b) => rank(a.repo) - rank(b.repo));
+  return (
+    <ul className="m-0 mb-14 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+      {rows.map((r, i) => {
+        const pick = PICKS[r.repo];
+        return (
+          <li key={r.repo} data-reveal style={d(i * 60)} className="glass min-w-0 px-5 py-4">
+            <a
+              href={r.url}
+              className="inline-flex items-center gap-2 font-mono text-[1rem] text-ink no-underline hover:text-bottle"
+            >
+              <Mark name={r.repo} size={16} />
+              {r.repo}
+            </a>
+            <span className="ml-2 font-mono text-[0.68rem] text-dim">
+              {r.tracked_files.toLocaleString("en-US")} files
+            </span>
+            {pick && (
+              <>
+                <p className="mt-2 mb-0 text-[0.9rem] leading-[1.5] text-ink-2">{pick.why}</p>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {pick.tools.map((t) => (
+                    <span
+                      key={t}
+                      className="inline-flex items-center gap-1.5 rounded border border-rule px-1.5 py-0.5 font-mono text-[0.68rem] text-muted"
+                    >
+                      <Mark name={t} size={11} />
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -488,6 +563,7 @@ export function Benchmarks() {
             </>
           }
         >
+          <Picks />
           <RepoGrid />
         </Section>
         <Section
