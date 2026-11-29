@@ -2,8 +2,6 @@ name: recordings
 # Records the CLI demo clips (scripts/recordings) on a btrfs runner and uploads them.
 on:
   workflow_dispatch:
-  push:
-    branches: [cli-recordings]
   release:
     types: [published]
 jobs:
