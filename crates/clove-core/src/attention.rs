@@ -261,7 +261,7 @@ mod tests {
                 {"__typename": "CheckRun", "name": "lint", "conclusion": "SUCCESS"},
                 {"__typename": "CheckRun", "name": "slow", "conclusion": null},
                 {"__typename": "CheckRun", "name": "old", "conclusion": "CANCELLED"},
-                {"__typename": "StatusContext", "context": "buildkite/mono", "state": "ERROR"}
+                {"__typename": "StatusContext", "context": "ci/build", "state": "ERROR"}
             ]}}}}]},
             "reviewThreads": {"nodes": [{"isResolved": false}, {"isResolved": true}, {"isResolved": false}]}
         }));
@@ -270,7 +270,7 @@ mod tests {
             a.reasons,
             vec![
                 Reason::ChecksFailing {
-                    jobs: vec!["rust-linux".into(), "buildkite/mono".into()]
+                    jobs: vec!["rust-linux".into(), "ci/build".into()]
                 },
                 Reason::ChangesRequested,
                 Reason::UnresolvedThreads { count: 2 },
@@ -279,7 +279,7 @@ mod tests {
         );
         assert_eq!(
             a.summary,
-            "CI failing in rust-linux, buildkite/mono; review requests changes; 2 unresolved review threads; merge conflicts"
+            "CI failing in rust-linux, ci/build; review requests changes; 2 unresolved review threads; merge conflicts"
         );
     }
 

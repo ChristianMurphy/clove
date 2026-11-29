@@ -2062,7 +2062,7 @@ fn the_worktrees_panel_resizes_and_falls_back_inline_when_short() {
 
 #[test]
 fn any_cut_text_gets_its_full_text_as_a_tooltip() {
-    const WHY: &str = "vmc-runner deploy checkout, held while railway link runs against the staging cluster";
+    const WHY: &str = "release checkout, held while the deploy script runs its migrations against staging";
     let mut app = app_with_worktrees();
     let root = PathBuf::from("/work/app");
     let mut d = app.data.get(&root).unwrap().clone();
@@ -2073,12 +2073,12 @@ fn any_cut_text_gets_its_full_text_as_a_tooltip() {
     key(&mut app, KeyCode::Up);
     let (s, _) = render(&mut app, 140, 30);
     assert!(!s.contains(WHY), "{s}");
-    let (x, y) = find(&s, "vmc-runner deploy");
+    let (x, y) = find(&s, "release checkout");
     moved(&mut app, x + 2, y);
     app.now_ms += crate::tooltip::DELAY_MS;
     let (s, _) = render(&mut app, 140, 30);
-    assert!(s.contains("held while railway"), "{s}");
-    assert!(s.contains("staging cluster"), "{s}");
+    assert!(s.contains("held while the deploy"), "{s}");
+    assert!(s.contains("against staging"), "{s}");
 }
 
 #[test]
@@ -2125,7 +2125,7 @@ fn a_locked_worktree_can_be_unlocked_and_removed() {
     let mut app = app();
     let mut w = worktree("vmc-deploy", None);
     w.locked = true;
-    w.lock_reason = Some("vmc-runner deploy checkout".into());
+    w.lock_reason = Some("release checkout".into());
     w.missing = true;
     w.dirty = None;
     w.detached_commits = None;
@@ -2139,7 +2139,7 @@ fn a_locked_worktree_can_be_unlocked_and_removed() {
     key(&mut app, KeyCode::End);
     key(&mut app, KeyCode::Char('d'));
     let (s, _) = render(&mut app, 120, 30);
-    assert!(s.contains("! locked: vmc-runner deploy checkout"), "{s}");
+    assert!(s.contains("! locked: release checkout"), "{s}");
     assert!(s.contains("its folder is gone"), "{s}");
     assert!(s.contains("[ ] unlock it"), "{s}");
     assert!(!s.contains("discard these changes"), "nothing to discard: {s}");

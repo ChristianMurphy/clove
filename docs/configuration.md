@@ -82,12 +82,12 @@ resolver = "claude"  # offered on conflicts, run in the clone with a prompt; "of
 For example, a monorepo whose workspace libraries must be built before the app typechecks:
 
 ```toml
-# ~/.config/clove/repos/mono.toml
+# ~/.config/clove/repos/app.toml
 [[add_step]]
 name = "build-deps"
 warm = "pnpm run build-deps"
 setup = "pnpm run build-deps"
-watch = ["common/javascript", "packages/inkwell", "pnpm-lock.yaml"]
+watch = ["packages/shared", "packages/ui", "pnpm-lock.yaml"]
 ```
 
 ## Clone identity and teardown
