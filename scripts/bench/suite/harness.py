@@ -55,7 +55,7 @@ def fs_type(path):
             if line.startswith(dev + " "):
                 return line.split("(")[1].split(",")[0].strip()
         return "unknown"
-    return sh(["stat", "-f", "-c", "%T", str(path)]).strip()
+    return sh(["findmnt", "-no", "FSTYPE", "-T", str(path)]).strip()
 
 
 def machine_info(target, label):
