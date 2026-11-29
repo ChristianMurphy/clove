@@ -39,8 +39,10 @@ jobs:
             # Releases older than bench_new get this ref's copy of it.
             cp crates/clove-core/examples/bench_new.rs "$RUNNER_TEMP/"
             git checkout -q "$tag"
-            [ -f crates/clove-core/examples/bench_new.rs ] ||
+            if [ ! -f crates/clove-core/examples/bench_new.rs ]; then
+              mkdir -p crates/clove-core/examples
               cp "$RUNNER_TEMP/bench_new.rs" crates/clove-core/examples/
+            fi
           fi
           git log -1 --format='benching %h %s'
       - uses: dtolnay/rust-toolchain@stable
