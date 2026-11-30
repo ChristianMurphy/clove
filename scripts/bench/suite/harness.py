@@ -119,11 +119,7 @@ class Ctx:
         env.update(CLOVE_HOME=str(self.clove_home), CLOVE_CONFIG=str(self.cfg_dir / "config.toml"),
                    CLOVE_NO_SERVICE="1", CLOVE_NO_UPDATE_CHECK="1", CLOVE_NO_AGENT_HOOKS="1",
                    COREPACK_ENABLE_DOWNLOAD_PROMPT="0", NEXT_TELEMETRY_DISABLED="1", TURBO_TELEMETRY_DISABLED="1",
-                   DO_NOT_TRACK="1", GIT_TERMINAL_PROMPT="0",
-                   # pnpm asks before it purges a node_modules it didn't make (a
-                   # copied one), and aborts without a TTY. Answer yes, for everyone.
-                   # pnpm 11 reads pnpm_config_*, older ones npm_config_*.
-                   npm_config_confirm_modules_purge="false", pnpm_config_confirm_modules_purge="false")
+                   DO_NOT_TRACK="1", GIT_TERMINAL_PROMPT="0")
         env.pop("CI", None)
         if sys.platform == "darwin":
             # Keg-only Homebrew libraries that mysqlclient (airflow) and pg (mastodon) build against.
