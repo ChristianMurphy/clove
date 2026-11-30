@@ -146,13 +146,13 @@ REPOS = {
         }],
         "check": "./gitea --version",
     },
-    "okhttp": {
-        "url": "https://github.com/square/okhttp",
-        "commit": "0d4911ee38e0a896e114fd4fda104e1c073fec6d",
-        "why": "Kotlin on Gradle, with its build cache and configuration cache on.",
+    "mockito": {
+        "url": "https://github.com/mockito/mockito",
+        "commit": "32938e6e79f1a650fff2ffe099a10b2c5cd7aee8",
+        "why": "Java on Gradle, with its build cache on: a library most JVM projects test with.",
+        "toolchains": ["gradle", "java"],
         # No Gradle or Kotlin daemons left between runs (see jellyfin).
         "env": {"ORG_GRADLE_PROJECT_kotlin.compiler.execution.strategy": "in-process"},
-        "toolchains": ["gradle", "java", "kotlin"],
         "add": [{
             "name": "assemble",
             "warm": "./gradlew --no-daemon --quiet assemble",
@@ -160,7 +160,7 @@ REPOS = {
             "tool": "gradle",
         }],
         "after_new": ["./gradlew --no-daemon --quiet assemble"],
-        "check": "ls okhttp/build/libs/*.jar >/dev/null",
+        "check": "ls mockito-core/build/libs/*.jar >/dev/null",
     },
     "jellyfin": {
         "url": "https://github.com/jellyfin/jellyfin",
