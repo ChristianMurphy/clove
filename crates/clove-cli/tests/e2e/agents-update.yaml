@@ -15,10 +15,11 @@ steps:
   - name: the first run refreshes the outdated pieces and says so
     run: clove repos
     expect:
-      stderr: ["clove: updated the agent setup for clove", "(Claude Code skill, Claude Code hooks); restart running agent sessions"]
+      stderr: ["clove: updated the agent setup for clove", "(Claude Code skill, Claude Code tune skill, Claude Code hooks); restart running agent sessions"]
       contains:
         "${home}/.claude/settings.json": clove hook attention
         "${home}/.claude/skills/clove/SKILL.md": Run `clove guide` first
+        "${home}/.claude/skills/clove-tune/SKILL.md": clove suggest --json
       absent: ["${home}/.claude/CLAUDE.md"]
   - run: grep -q '"theme"' ${home}/.claude/settings.json
   - run: clove agents status --json

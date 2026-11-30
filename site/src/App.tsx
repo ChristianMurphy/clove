@@ -341,7 +341,7 @@ function Features() {
             {"   ran ×4 pnpm --filter '@acme/api^...' build"}
           </L>
           <L at={1150} c="var(--bottle)">
-            {"   [[add_step]] name = \"build-api-deps\" ..."}
+            {'   [[add_step]] name = "build-api-deps" ...'}
           </L>
         </Term>
       </Feature>
