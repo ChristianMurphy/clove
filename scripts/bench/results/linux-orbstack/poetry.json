@@ -9,7 +9,7 @@
   ],
   "machine": {
     "id": "linux-orbstack",
-    "target": "local",
+    "target": "orb",
     "os": "linux",
     "arch": "aarch64",
     "cpus": 15,
