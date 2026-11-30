@@ -167,13 +167,13 @@ function Grid({ axis }: { axis: Axis }) {
   );
 }
 
-function AxisLabels({ axis }: { axis: Axis }) {
+function AxisLabels({ axis, top = false }: { axis: Axis; top?: boolean }) {
   return (
     <div className="relative h-5 font-mono text-[0.62rem] text-dim" aria-hidden="true">
       {axis.ticks.map((t, i) => (
         <span
           key={t.v}
-          className="absolute top-1 whitespace-nowrap"
+          className={`absolute whitespace-nowrap ${top ? "top-0.5" : "top-1"}`}
           style={{
             left: `${pos(axis, t.v)}%`,
             transform: i === 0 ? "none" : `translateX(${pos(axis, t.v) > 92 ? "-100%" : "-50%"})`,
@@ -214,6 +214,10 @@ export function DotPlot({
 }) {
   return (
     <div className="dotplot" data-os={os}>
+      <div className="grid grid-cols-1 gap-x-4 pb-1 sm:grid-cols-[8.5rem_minmax(0,1fr)_12.5rem]">
+        <span className="hidden sm:block" />
+        <AxisLabels axis={axis} top />
+      </div>
       {runs.map((run, i) => {
         const marks = ids
           .filter((id) => id !== "clove")
@@ -245,7 +249,14 @@ export function DotPlot({
             </a>
             <div className="order-last col-span-2 sm:order-none sm:col-span-1">
               {marks.length ? (
-                <div className="track" role="img" aria-label={`${run.repo.id}. ${desc}`}>
+                <div
+                  className="track"
+                  role="img"
+                  // biome-ignore lint/a11y/noNoninteractiveTabindex: focus opens the row's tooltip
+                  tabIndex={0}
+                  data-tip-track
+                  aria-label={`${run.repo.id}. ${desc}`}
+                >
                   <Grid axis={axis} />
                   {marks.map(({ id, c }) => {
                     const s = STYLE[id];
@@ -258,12 +269,13 @@ export function DotPlot({
                           left: `${pos(axis, v)}%`,
                           top: `calc(50% + ${(lanes.get(id) ?? 0) * 8}px)`,
                         }}
-                        title={statLine(id, c, metric, axis)}
+                        data-id={id}
                       >
                         <Marker shape={s.shape} color={s.color} size={id === "clove" ? 15 : 12} />
                       </span>
                     );
                   })}
+                  <RowTip run={run} metric={metric} axis={axis} ids={ids} />
                 </div>
               ) : (
                 <div className="track">
@@ -284,6 +296,80 @@ export function DotPlot({
       </div>
     </div>
   );
+}
+
+/** The row's tooltip, prerendered and hidden; tooltip.ts shows a copy of it.
+ * Every tool of the row, fastest first, so overlapping marks all read. */
+function RowTip({
+  run,
+  metric,
+  axis,
+  ids,
+}: {
+  run: RepoRun;
+  metric: Metric;
+  axis: Axis;
+  ids: string[];
+}) {
+  const ok = ids
+    .map((id) => ({ id, c: run.cells[id] }))
+    .filter(
+      (m): m is { id: string; c: Extract<Cell, { kind: "ok" }> } =>
+        m.c.kind === "ok" && !!m.c.r[metric],
+    )
+    .sort((a, b) => (a.c.r[metric]?.median ?? 0) - (b.c.r[metric]?.median ?? 0));
+  const rest = ids.filter((id) => !ok.some((m) => m.id === id));
+  const label = (c: Cell) =>
+    c.kind === "failed"
+      ? `failed in all ${c.r.runs} runs`
+      : c.kind === "unsupported"
+        ? "can't run here"
+        : "not run yet";
+  return (
+    <div className="tip-src" hidden>
+      <p className="tip-head">
+        {run.repo.id} · {metric === "ready_s" ? "time to ready" : "new disk"}
+      </p>
+      <ul className="tip-list">
+        {ok.map(({ id, c }) => {
+          const st = c.r[metric];
+          if (!st) return null;
+          const notes = [
+            `middle half ${range(metric, axis, st.p25, st.p75)}`,
+            c.partial
+              ? `in progress, ${st.n} ${st.n === 1 ? "run" : "runs"} so far`
+              : `${st.n} runs`,
+          ];
+          if (c.r.failed > 0) notes.push(`${c.r.failed} of ${c.r.runs} failed`);
+          return (
+            <li key={id} data-id={id} className="tip-row">
+              <Marker shape={STYLE[id].shape} color={STYLE[id].color} size={10} />
+              <span className="tip-name">{STYLE[id].short}</span>
+              <span className="tip-val">{axis.fmt(st.median)}</span>
+              <span className="tip-sub">{notes.join(" · ")}</span>
+            </li>
+          );
+        })}
+        {rest.map((id) => (
+          <li key={id} data-id={id} className="tip-row tip-off">
+            <Marker shape={STYLE[id].shape} color={STYLE[id].color} size={10} />
+            <span className="tip-name">{STYLE[id].short}</span>
+            <span className="tip-val">{label(run.cells[id])}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** "4.5 s to 4.9 s", with one more digit when the rounded ends are equal. */
+function range(metric: Metric, axis: Axis, a: number, b: number): string {
+  if (axis.fmt(a) !== axis.fmt(b)) return `${axis.fmt(a)} to ${axis.fmt(b)}`;
+  const fine =
+    metric === "disk_bytes"
+      ? (v: number) => `${(v / 2 ** 20).toFixed(v < 2 ** 30 ? 1 : 0)} MB`
+      : (v: number) => (v < 1 ? `${(v * 1000).toFixed(1)} ms` : `${v.toFixed(v < 60 ? 1 : 0)} s`);
+  return fine(a) === fine(b) ? `all at ${axis.fmt(a)}` : `${fine(a)} to ${fine(b)}`;
 }
 
 function missingText(run: RepoRun): string {
