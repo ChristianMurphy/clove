@@ -102,10 +102,22 @@ def target_tart(args):
                " sudo mount -t virtiofs com.apple.virtio-fs.automount /mnt/shared; }")
     else:
         raise SystemExit(f"tart VM {args.tart_vm} isn't running (tart run {args.tart_vm} --dir=clove:{ROOT})")
+    # The shared folder can serve stale file contents to the guest, so the
+    # code goes in as a tarball on stdin; results are written back through it.
+    tar = subprocess.Popen(["tar", "-C", str(ROOT), "--exclude", "./target", "--exclude", "node_modules",
+                            "--exclude", "./scripts/bench/results", "--exclude", "./site", "--exclude", "./apps",
+                            "-cf", "-", "."], stdout=subprocess.PIPE)
+    rc = subprocess.call(["tart", "exec", "-i", args.tart_vm, "bash", "-c",
+                          "rm -rf ~/clove-bench-src.new && mkdir -p ~/clove-bench-src.new"
+                          " && tar -xf - -C ~/clove-bench-src.new 2>/dev/null"
+                          " && rsync -a --delete --exclude target ~/clove-bench-src.new/ ~/clove-bench-src/"
+                          " && rm -rf ~/clove-bench-src.new"], stdin=tar.stdout)
+    tar.wait()
+    if rc != 0:
+        raise SystemExit("copying this checkout into the VM failed")
     script = f"""set -euo pipefail
 {pre}
 export PATH="$HOME/.local/bin:$PATH"
-rsync -a --delete --exclude target --exclude node_modules --exclude 'scripts/bench/results' {shlex.quote(src)}/ ~/clove-bench-src/
 cd ~/clove-bench-src
 [ -f ~/.cargo/env ] && . ~/.cargo/env
 eval "$(cd ~ && mise env -s bash)"
