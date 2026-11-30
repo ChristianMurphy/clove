@@ -40,10 +40,10 @@ pub fn repos(current: &OsStr) -> Vec<CompletionCandidate> {
 pub fn trashed(current: &OsStr) -> Vec<CompletionCandidate> {
     let prefix = current.to_string_lossy();
     let Some(c) = repo() else { return vec![] };
-    c.trash()
+    c.trash_entries()
         .into_iter()
-        .filter(|t| t.entry.name.starts_with(prefix.as_ref()))
-        .map(|t| CompletionCandidate::new(t.entry.name).help(Some(t.entry.by.label().into())))
+        .filter(|t| t.name.starts_with(prefix.as_ref()))
+        .map(|t| CompletionCandidate::new(t.name).help(Some(t.by.label().into())))
         .collect()
 }
 
