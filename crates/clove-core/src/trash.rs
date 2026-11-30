@@ -104,6 +104,19 @@ pub struct TrashSummary {
     pub disk_low: bool,
 }
 
+/// What a forced removal does to uncommitted changes, as a predicate ("they
+/// ..."), given `trash.keep` (0: the trash is off) and `--purge`.
+pub fn forced_changes_fate(keep_secs: u64, purge: bool) -> String {
+    if keep_secs == 0 || purge {
+        "are deleted with the clone, for good".into()
+    } else {
+        format!(
+            "go to the trash with the clone (restorable for {})",
+            crate::util::human_age(keep_secs)
+        )
+    }
+}
+
 fn trash_ref(id: &str) -> String {
     format!("refs/clove/trash/{id}")
 }
@@ -758,6 +771,26 @@ mod tests {
             checkpoints: 0,
             expires_at: 0,
         }
+    }
+
+    #[test]
+    fn forced_changes_survive_only_in_the_trash() {
+        assert_eq!(
+            forced_changes_fate(7 * 86_400, false),
+            "go to the trash with the clone (restorable for 7d)"
+        );
+        assert_eq!(
+            forced_changes_fate(2 * 86_400, false),
+            "go to the trash with the clone (restorable for 2d)"
+        );
+        assert_eq!(
+            forced_changes_fate(7 * 86_400, true),
+            "are deleted with the clone, for good"
+        );
+        assert_eq!(
+            forced_changes_fate(0, false),
+            "are deleted with the clone, for good"
+        );
     }
 
     #[test]

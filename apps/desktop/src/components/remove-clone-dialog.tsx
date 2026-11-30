@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { bytes } from "@/lib/format";
 import { startOp } from "@/lib/ops";
 import { useStatus } from "@/lib/queries";
-import { keepFor } from "@/lib/trash";
+import { forceText, keepFor } from "@/lib/trash";
 import type { OpRequest } from "@/lib/types";
 import { setUi, useUi } from "@/lib/ui";
 
@@ -70,6 +70,7 @@ export function RemoveCloneDialog() {
   const dirty = clones.filter((x) => x.dirty).length;
   const branches = clones.filter((x) => x.branch).length;
   const freed = clones.reduce((n, x) => n + (x.own_bytes ?? x.image_bytes), 0);
+  const keepSecs = status?.trash?.keep_secs ?? 0;
   return (
     <AlertDialog open={!!remove} onOpenChange={(o) => !o && setUi({ remove: null })}>
       <AlertDialogContent className="max-w-[440px] gap-5 rounded-xl sm:max-w-[440px]">
@@ -84,7 +85,7 @@ export function RemoveCloneDialog() {
             )}
           </AlertDialogTitle>
           <AlertDialogDescription className="text-[13px] leading-relaxed">
-            {removalText(many, status?.trash?.keep_secs ?? 0, bytes(freed))}
+            {removalText(many, keepSecs, bytes(freed))}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
@@ -123,12 +124,12 @@ export function RemoveCloneDialog() {
             <div>
               <div className="font-medium">
                 {many
-                  ? `${dirty} of them ${dirty === 1 ? "has" : "have"} uncommitted changes; without discarding, ${dirty === 1 ? "it stays" : "they stay"}.`
+                  ? `${dirty} of them ${dirty === 1 ? "has" : "have"} uncommitted changes; without this, ${dirty === 1 ? "it stays" : "they stay"}.`
                   : "This clone has uncommitted changes."}
               </div>
               <label className="mt-2 flex items-center gap-2 text-muted-foreground">
                 <Switch checked={force} onCheckedChange={setForce} className="scale-[0.8]" />
-                Discard them and remove anyway
+                {forceText(many, keepSecs)}
               </label>
             </div>
           </div>
@@ -179,7 +180,7 @@ export function RemoveCloneDialog() {
                     kind: "remove",
                     root,
                     name: x.name,
-                    // Force only discards changes the user saw flagged.
+                    // Force only applies to changes the user saw flagged.
                     force: force && !!x.dirty,
                     delete_branch: deleteBranch,
                     no_teardown: !teardown,

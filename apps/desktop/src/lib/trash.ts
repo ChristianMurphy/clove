@@ -26,6 +26,13 @@ export function keepFor(secs: number): string {
   return unit(Math.max(1, Math.round(secs / 60)), "minute");
 }
 
+/** The remove dialog's force switch: what it does to uncommitted changes, which the trash keeps unless it is off. */
+export function forceText(many: boolean, keepSecs: number): string {
+  if (keepSecs > 0)
+    return `Remove anyway: the changes go to the trash with ${many ? "them" : "it"}, restorable for ${keepFor(keepSecs)}`;
+  return "Delete the changes and remove anyway";
+}
+
 export const totalBytes = (rows: TrashRow[]) => rows.reduce((n, r) => n + r.bytes, 0);
 
 /** Newest first, as `clove trash` lists them. */

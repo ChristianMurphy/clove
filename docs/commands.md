@@ -33,6 +33,7 @@ clove prs                        # PRs of this repo's clones: failing checks, re
 # clean up
 clove rm feat-login              # unmount, move it to the trash, and delete the branch unless it has unpushed work (--keep-branch keeps it)
                                  # --purge deletes for good instead of moving it to the trash
+                                 # refuses uncommitted changes; --force removes it anyway, and they go to the trash with it (gone for good with --purge)
                                  # with forks: --with-forks removes them too (deepest first), --keep-forks leaves them; a terminal asks
                                  # runs the steps' teardown first: --strict-teardown keeps the clone if one fails, --no-teardown skips them
 clove close feat-login           # give up on it: close its PR, trash the clone, delete its branch here and on origin (asks; -y skips)

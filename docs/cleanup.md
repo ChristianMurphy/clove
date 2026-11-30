@@ -24,7 +24,7 @@ auto = true
 
 ## The trash
 
-Removing a clone (`clove rm`, `clove prune`, auto-prune, the agents' worktree hooks, the TUI and the app) moves it to the trash instead of deleting it. Its files stay as they were, uncommitted and ignored ones included, and so do git's index and its checkpoints.
+Removing a clone (`clove rm`, `clove prune`, auto-prune, the agents' worktree hooks, the TUI and the app) moves it to the trash instead of deleting it. Its files stay as they were, uncommitted and ignored ones included, and so do git's index and its checkpoints. So `clove rm --force` on a clone with uncommitted changes loses nothing until the entry expires; `--purge` or `trash.keep = "0"` deletes them at once.
 
 ```
 clove trash                      # name, when it went, how, its branch, the disk it holds

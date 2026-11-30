@@ -22,7 +22,7 @@ Adds the instructions to `AGENTS.md` there. If that file is absent and `~/.claud
 
 Registers a native `clove` worktree strategy to create, remove and list worktrees in repos clove manages. Other repos keep OpenCode's default Git strategy. Both strategies keep the branch when removing a worktree. The plugin also adds a hint to session context in managed repos.
 
-In managed repos the plugin also gives the agent three tools. `clove_new` takes a branch (or `pr:123`) and an optional base, and returns the clone's path, name and branch. `clove_list` lists the clones. `clove_remove` removes one by name. It refuses a clone with uncommitted changes and passes clove's message back to the agent; it only discards them when the agent sets `force`.
+In managed repos the plugin also gives the agent three tools. `clove_new` takes a branch (or `pr:123`) and an optional base, and returns the clone's path, name and branch. `clove_list` lists the clones. `clove_remove` removes one by name. It refuses a clone with uncommitted changes and passes clove's message back to the agent; with `force` set, it removes the clone anyway and the changes go to the trash with it.
 
 The instructions tell OpenCode to run `clove prs --json` when it works on a clone's PR; the plugin doesn't add PR attention on its own.
 

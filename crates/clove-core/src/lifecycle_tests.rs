@@ -128,7 +128,22 @@ fn rm_refuses_uncommitted_work_even_unmounted() {
             .unwrap_err(),
     ] {
         assert!(format!("{err:#}").contains("uncommitted changes"), "{err:#}");
+        assert!(
+            format!("{err:#}")
+                .contains("`clove rm --force wip`: they go to the trash with the clone (restorable for 7d)"),
+            "{err:#}"
+        );
     }
+    let purge = RemoveOptions {
+        purge: true,
+        ..Default::default()
+    };
+    let err = c.remove("wip", &purge, &Silent).unwrap_err();
+    assert!(
+        format!("{err:#}")
+            .contains("`clove rm --force --purge wip`: they are deleted with the clone, for good"),
+        "{err:#}"
+    );
     assert_eq!(
         std::fs::read_to_string(info.path.join("notes.txt")).unwrap(),
         "work"

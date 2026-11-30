@@ -969,7 +969,7 @@ fn full_lifecycle() {
         std::fs::read_to_string(a.path.join("app.txt")).unwrap(),
         "dirty\n"
     );
-    // --force discards the changes but never unmerged commits: the branch stays.
+    // --force takes the changes to the trash, but never drops unmerged commits: the branch stays.
     let warns = Mutex::new(vec![]);
     let collect = |e: Event| {
         if let Event::Warn { message } = e {
