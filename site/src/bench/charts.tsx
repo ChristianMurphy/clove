@@ -345,6 +345,19 @@ function RowTip({
             <li key={id} data-id={id} className="tip-row">
               <Marker shape={STYLE[id].shape} color={STYLE[id].color} size={10} />
               <span className="tip-name">{STYLE[id].short}</span>
+              <span className="tip-bar" aria-hidden="true">
+                <span
+                  className="tip-med"
+                  style={{ width: `${pos(axis, st.median)}%`, background: STYLE[id].color }}
+                />
+                <span
+                  className="tip-whisk"
+                  style={{
+                    left: `${pos(axis, st.p25)}%`,
+                    width: `${pos(axis, st.p75) - pos(axis, st.p25)}%`,
+                  }}
+                />
+              </span>
               <span className="tip-val">{axis.fmt(st.median)}</span>
               <span className="tip-sub">{notes.join(" · ")}</span>
             </li>
@@ -358,6 +371,7 @@ function RowTip({
           </li>
         ))}
       </ul>
+      <p className="tip-foot">bars on the chart's log scale; whisker: middle half of runs</p>
     </div>
   );
 }

@@ -1150,13 +1150,15 @@ html:not(.js) .spark {
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 1px;
+  grid-template-columns: 10px auto 5.5rem auto;
+  column-gap: 0.5rem;
+  row-gap: 1px;
 }
 .bench-tip .tip-row {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  column-gap: 0.5rem;
   padding: 0.12rem 0.35rem;
   margin: 0 -0.35rem;
   border-radius: 5px;
@@ -1174,6 +1176,36 @@ html:not(.js) .spark {
   color: var(--ink-2);
 }
 .bench-tip .tip-off .tip-val {
+  grid-column: 3 / 5;
+  color: var(--dim);
+}
+.bench-tip .tip-bar {
+  position: relative;
+  display: block;
+  height: 8px;
+  border-radius: 2px;
+  background: rgba(228, 234, 227, 0.05);
+}
+.bench-tip .tip-med {
+  position: absolute;
+  left: 0;
+  top: 2px;
+  height: 4px;
+  min-width: 2px;
+  border-radius: 0 2px 2px 0;
+  opacity: 0.85;
+}
+.bench-tip .tip-whisk {
+  position: absolute;
+  top: 3.5px;
+  height: 1px;
+  min-width: 1px;
+  background: var(--ink);
+  opacity: 0.75;
+}
+.bench-tip .tip-foot {
+  margin: 0.4rem 0 0;
+  font-size: 0.58rem;
   color: var(--dim);
 }
 .bench-tip .tip-row.on .tip-val,
@@ -1182,7 +1214,7 @@ html:not(.js) .spark {
 }
 .bench-tip .tip-sub {
   display: none;
-  grid-column: 2 / 4;
+  grid-column: 2 / 5;
   color: var(--dim);
 }
 .bench-tip .tip-row.on .tip-sub {
