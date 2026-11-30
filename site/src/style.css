@@ -944,3 +944,162 @@ html:not(.js) .spark {
   --term-color-14: #a1d7d2;
   --term-color-15: #e9eee8;
 }
+
+/* Benchmarks: the macOS/Linux switch. Two radios at the top of the page, and
+   every switch on it is a pair of labels for them. The radios are fixed, so
+   clicking a label far down never scrolls back up to focus them. Without
+   :has(), both platforms show. */
+.os-radio {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.bench:has(#os-macos:checked) [data-os="linux"],
+.bench:has(#os-linux:checked) [data-os="macos"] {
+  display: none;
+}
+.os-switch {
+  display: inline-flex;
+  gap: 2px;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: rgba(13, 17, 15, 0.6);
+  backdrop-filter: blur(10px);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+.os-switch label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    background-color 0.15s;
+}
+.os-switch label:hover {
+  color: var(--ink);
+}
+.bench:has(#os-macos:checked) .os-switch label[for="os-macos"],
+.bench:has(#os-linux:checked) .os-switch label[for="os-linux"] {
+  color: var(--ink);
+  background: rgba(124, 196, 155, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(124, 196, 155, 0.45);
+}
+.bench:has(#os-macos:focus-visible) .os-switch label[for="os-macos"],
+.bench:has(#os-linux:focus-visible) .os-switch label[for="os-linux"] {
+  outline: 2px solid var(--bottle);
+  outline-offset: 2px;
+}
+
+/* Benchmarks: a dot plot row. Marks sit at a percentage of a log axis. */
+.track {
+  position: relative;
+  height: 2.1rem;
+}
+.track::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--rule);
+}
+.track .gridline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(228, 234, 227, 0.07);
+}
+.track .noise {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(228, 234, 227, 0.035) 0 4px,
+    transparent 4px 8px
+  );
+}
+.track .dot {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  padding: 4px;
+  transform: translate(-50%, -50%);
+}
+.track .dot-clove {
+  z-index: 1;
+  filter: drop-shadow(0 0 6px rgba(124, 196, 155, 0.55));
+}
+.js .dotplot [data-reveal] .dot {
+  opacity: 0;
+  transition: opacity 0.5s 0.25s;
+}
+.js .dotplot [data-reveal].in .dot {
+  opacity: 1;
+}
+
+/* Benchmarks: a median bar with the middle half of the runs as a whisker. */
+.spread {
+  position: relative;
+  display: block;
+  height: 10px;
+  min-width: 3rem;
+}
+.spread .bar {
+  position: absolute;
+  left: 0;
+  top: 2px;
+  height: 6px;
+  min-width: 2px;
+  border-radius: 0 3px 3px 0;
+}
+.spread .whisker {
+  position: absolute;
+  top: 4.5px;
+  height: 1px;
+  min-width: 1px;
+  background: var(--ink-2);
+  opacity: 0.8;
+}
+.spread .whisker::before,
+.spread .whisker::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  width: 1px;
+  height: 7px;
+  background: inherit;
+}
+.spread .whisker::before {
+  left: 0;
+}
+.spread .whisker::after {
+  right: 0;
+}
+.setup summary {
+  list-style: none;
+}
+.setup summary::-webkit-details-marker {
+  display: none;
+}
+.setup summary::before {
+  content: "+ ";
+}
+.setup[open] summary::before {
+  content: "- ";
+}
