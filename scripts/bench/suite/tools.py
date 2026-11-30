@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -27,17 +28,22 @@ class Failed(Exception):
 
 
 def run(cmd, cwd=None, env=None, log=None, check=True, shell=None):
-    """Runs cmd, appending its output to `log`. Returns (rc, stdout)."""
+    """Runs cmd, appending its output to `log`. Returns (rc, stdout).
+
+    stdout goes to a file, not a pipe: build servers a command leaves behind
+    (dotnet, Gradle, Kotlin) inherit it and would hold a pipe open forever."""
     shell = isinstance(cmd, str) if shell is None else shell
-    with open(log or os.devnull, "a") as f:
+    with open(log or os.devnull, "a") as f, tempfile.TemporaryFile("w+") as out:
         f.write(f"\n$ {cmd}  (in {cwd})\n")
         f.flush()
         r = subprocess.run(cmd, cwd=cwd, env=env, shell=shell, text=True,
-                           stdout=subprocess.PIPE, stderr=f, stdin=subprocess.DEVNULL)
-        f.write(r.stdout)
+                           stdout=out, stderr=f, stdin=subprocess.DEVNULL)
+        out.seek(0)
+        stdout = out.read()
+        f.write(stdout)
     if check and r.returncode != 0:
         raise Failed(f"exit {r.returncode}: {cmd if isinstance(cmd, str) else ' '.join(cmd)}")
-    return r.returncode, r.stdout
+    return r.returncode, stdout
 
 
 def version_of(cmd, env):

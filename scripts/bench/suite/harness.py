@@ -503,7 +503,8 @@ def measure(ctx, tool, rep, order_index, warmup):
         check = ctx.spec.get("check")
         if check:
             t = time.monotonic()
-            r = subprocess.run(check, shell=True, cwd=path, env=ctx.env, capture_output=True, text=True, timeout=900)
+            r = subprocess.run(check, shell=True, cwd=path, env=ctx.env, capture_output=True, text=True, timeout=900,
+                               stdin=subprocess.DEVNULL)
             row["check_s"] = time.monotonic() - t
             row["check_ok"] = r.returncode == 0
             if not row["check_ok"]:

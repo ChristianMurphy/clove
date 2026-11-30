@@ -150,6 +150,8 @@ REPOS = {
         "url": "https://github.com/square/okhttp",
         "commit": "0d4911ee38e0a896e114fd4fda104e1c073fec6d",
         "why": "Kotlin on Gradle, with its build cache and configuration cache on.",
+        # No Gradle or Kotlin daemons left between runs (see jellyfin).
+        "env": {"ORG_GRADLE_PROJECT_kotlin.compiler.execution.strategy": "in-process"},
         "toolchains": ["gradle", "java", "kotlin"],
         "add": [{
             "name": "assemble",
@@ -174,7 +176,10 @@ REPOS = {
             {"name": "dotnet-build", "warm": "dotnet build Jellyfin.slnx --no-restore", "watch": [], "tool": "dotnet"},
         ],
         "after_new": ["dotnet build Jellyfin.slnx --no-restore"],
-        "env": {"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"},
+        # No build servers: they outlive the build, keep compiling in the
+        # background during the next contender's run, and warm up later runs.
+        "env": {"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1", "DOTNET_CLI_USE_MSBUILD_SERVER": "0",
+                "MSBUILDDISABLENODEREUSE": "1", "UseSharedCompilation": "false"},
         "check": "test -f Jellyfin.Server/bin/Debug/net10.0/jellyfin.dll",
     },
     "livebook": {
