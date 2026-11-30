@@ -234,14 +234,96 @@ Mac16,6, Apple M4 Max, 64 GB, macOS 27.2, clove 0.1.22 (9cdbcd5). Defaults: 5000
 
 ## Per release
 
-The `bench` workflow runs `bench_new` on GitHub's `macos-26` runner for every release tag (`v*`), and by hand from Actions. It is macOS only, like `bench_new`. It is not a gate: runners are noisy. The suite (`bench-repos` workflow) runs by hand only.
+The `bench` workflow times each release's own CLI on GitHub's `macos-26` runner, so every release since v0.1.0 is measured the same way. It runs on every release tag (`v*`) and by hand from Actions. It is macOS only and not a gate.
 
-On a tag, a second job adds the run's medians to `site/src/data/bench-history.json` with `site/scripts/bench-history.mjs`, pushes `bench/<tag>` and opens a PR against `main`. The site charts that file. It never pushes to `main`.
+### Workloads
+
+Two synthetic repos, built the same way in every job by `site/scripts/bench-release.mjs`:
+
+- `mono`, the one the page leads with. 36,000 tracked files in a deep tree (5 top dirs, 60 projects each, 1 to 6 levels below), sizes from 200 B to 25 KB. 100,000 ignored files under `node_modules`, from an `add_step` whose warm copies them into the golden image and whose setup watches `deps.lock`, so clones skip it. A uv project at the root with three editable local packages (setuptools) and a `uv.lock`. Its step is not configured: each release sets it up with the uv step it detects, as it would in a real repo. `git` on the PATH is `/usr/bin/git`, the Xcode launcher macOS ships, as on most Macs.
+- `small`, `bench_new`'s repo: 5,000 tracked files, 20,000 ignored under `node_modules`, explicit steps (`deps` watching `package-lock.json`, and `env`), no uv. Git as the runner has it.
+
+Both have an `env` setup step that runs in every clone and an ignored `.env` to copy.
+
+The small repo hides most of what changed: cold `clove new` on it stays near 0.6 s from v0.1.0 to v0.1.34. The changes were in work that grows with the repo, and the mono workload shows them. Cold `clove new` medians, with the step clove reports:
+
+| release | cold | with a spare | what changed |
+|---|---|---|---|
+| v0.1.22 | 4.6 s | - | checkout 1.4 s, `uv sync` 1.9 s |
+| v0.1.23 | 2.5 s | - | checkout 48 ms: no `git switch` at the golden commit, real git instead of the launcher (#13) |
+| v0.1.25 | 3.0 s | 2.2 s | the spare skips the mount; `uv sync` still runs (#16) |
+| v0.1.27 | 0.95 s | 0.22 s | venvs moved in 36 ms instead of `uv sync` (#20) |
+| v0.1.34 | 1.5 s | 0.40 s | |
+
+The data also shows two slowdowns: `clove rm` went from 3.6 s to 6.3 s at v0.1.7 (and 270 to 350 ms on the small repo), and checkout went from about 0.85 s to 1.3 s at v0.1.12 and 1.9 s at v0.1.13, then stayed near 1.5 s until v0.1.23 skipped it. `clove init` shows no trend on either repo: about 3 to 5 minutes on mono and 11 to 15 s on the small one, with three to six runs per release.
+
+### How a release is timed
+
+For each tag, the script:
+
+1. Downloads the release asset `clove-<tag>-aarch64-apple-darwin.tar.gz`.
+2. Clones the job's copy of the repo and runs `clove init --json` once. Its wall time is `init`.
+3. Runs 1 warm-up and 10 timed cycles of `clove new <branch> --no-fetch --no-cd --json` then `clove rm <clone> --json`, with `spare = false` in the personal config (`CLOVE_CONFIG`): cold.
+4. For releases with a spare (`clove spare --help` works, v0.1.25 on), the same with `spare = true`. Before each cycle `clove spare --json` runs until it says `Ready`, untimed.
+5. Mono only: moves `origin/main` one commit past the golden image (a new file, set with `git update-ref`, no fetch) and runs 1 warm-up and 5 cold cycles. That is the case where `new` has to check out the base.
+
+The clock is wall time around each command, CLI start-up included. Before each timed command the script waits until no process of that release's binary is left, so background work (the spare refill `new` starts, a deferred removal) never overlaps a timed command.
+
+Each release gets its own `CLOVE_HOME`, clone root and config file, with `CLOVE_NO_SERVICE`, `CLOVE_NO_AUTO_REFRESH`, `CLOVE_NO_UPDATE_CHECK`, `CLOVE_NO_AGENT_HOOKS` and `CLOVE_NO_AGENT_UPDATE` set; a release ignores the ones it doesn't know. stdin is closed, so no release prompts. Afterwards the script ejects every image the release attached and deletes its files.
+
+What differs between releases:
+
+- The flags it uses all exist in v0.1.0: `--json` (global), `new --no-fetch --no-cd` and `rm`. No `--yes` or `--force` is needed: prompts only show in a terminal, and the clones are clean.
+- The uv step each release detects: v0.1.0 to v0.1.26 run `uv sync --frozen` in every clone; from v0.1.27 the step watches `uv.lock`, `pyproject.toml` and `.python-version` and moves the venv instead. v0.1.0 looks for `uv.lock` at the root only, which is where the repo has it.
+- From v0.1.34, `clove rm` moves the clone to the trash and deletes the branch. The script times each release's default `clove rm`.
+- v0.1.9 and v0.1.17 have tags but no published release, so no binary; there is no v0.1.15. They are listed under `skipped`.
+
+### Noise
+
+One job on a shared runner is not enough: two reruns of v0.1.34 with `bench_new` gave 678 ms and 274 ms cold. So several jobs, each on its own runner, share the releases. Each job shuffles its releases (seeded by the job number), so no version is always first or last on a runner. A release's `new` and `rm` are the median over all timed cycles of all its jobs, with p25 and p75 over the same cycles. `init` runs once per job, so its median and quartiles are across jobs. `job_medians` keeps each job's `new` median, to spot a runner that was off.
+
+The history was built with:
+
+- mono: 10 jobs, each release in 3 of them (`--per 3`): about 10 releases per job, 30 cold cycles per release. A mono release takes about 8 minutes, init alone 2 to 3.
+- small: 6 jobs, every release in each: 60 cold cycles per release.
+
+### Runs
+
+On a tag, the plan job waits for `release.yml` to upload the macOS asset (up to 100 minutes), 3 jobs per workload bench the release, and the record job adds it to `site/src/data/bench-history.json` with `site/scripts/bench-history.mjs`, pushes `bench/<tag>` and opens a PR against `main`. It never pushes to `main`. A release benched alone is compared with releases measured in other runs, on other runners: a change smaller than the bands is noise.
 
 - It starts on the tag push, not `release: published`. `release.yml` publishes the release with `GITHUB_TOKEN`, and events from that token start no workflows.
 - A PR opened with `GITHUB_TOKEN` gets no `pull_request` runs, so the job starts `ci` on the branch itself, for the required checks.
 - Opening the PR needs "Allow GitHub Actions to create and approve pull requests" (Settings, Actions). Without it the job still pushes the branch and links the compare page in the run summary.
-- By hand, with `tag` set, it benches that release and records it. Releases older than `bench_new` get the current copy of the example. With `tag` empty it benches the branch and only uploads the JSON. Unticking `record` benches a tag without opening the PR.
+- By hand: `tags` takes a list (`v0.1.33 v0.1.34`) or `all` (every `v*` tag), `workload` is `mono`, `small` or `both`, `jobs` is per workload, `per` is how many of them each release runs in (empty: all), and unticking `record` skips the PR. With `tags` empty it builds this ref's CLI, benches it and records nothing.
+
+macOS runners run 5 at a time on this account; the rest queue.
+
+To rebuild the history:
+
+```
+gh workflow run bench.yml --ref <branch> -f tags=all -f workload=mono -f jobs=10 -f per=3 -f record=false
+gh workflow run bench.yml --ref <branch> -f tags=all -f workload=small -f jobs=6 -f record=false
+gh run download <run id> -D runs/<run id>    # each run
+node site/scripts/bench-history.mjs add runs/<mono run>/*/bench-release.json --runner macos-26 --run <mono run url> --reset
+node site/scripts/bench-history.mjs add runs/<small run>/*/bench-release.json --runner macos-26 --run <small run url>
+```
+
+### bench-history.json
+
+```
+workloads   {mono, small}, each:
+  method    files, ignored, uv_packages (mono), warmup, cycles, runner, machine, git
+  releases  one per release, oldest first:
+    version, date (published), runner, run (Actions URL), jobs, failed_jobs and error (if any)
+    init          {median, p25, p75, n} in ms across jobs, and steps: median per step clove reports
+    cold, spare (null before v0.1.25), moved (mono):
+      new, rm       {median, p25, p75, n} in ms, over every timed cycle of every job
+      job_medians   each job's median for new
+      steps         median per step clove reports in `new --json` (names vary by release)
+      missed_spare  cycles where new found no spare (spare only, if any)
+      failed_steps  setup steps a clone reported as failed (if any)
+  skipped   {version, reason}: releases with no result
+```
 
 The history holds CI runs only. The M4 Max numbers above come from another machine; in the same chart they would read as a speed-up or a regression that isn't one.
 
