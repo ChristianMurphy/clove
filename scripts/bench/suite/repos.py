@@ -62,7 +62,7 @@ REPOS = {
     "typescript": {
         "url": "https://github.com/microsoft/TypeScript",
         "commit": "6327ae16673fe527482c24c37814a5b55162395d",
-        "why": "npm, and a hereby build of the compiler, which is now Go (TypeScript 7): 80k tracked files.",
+        "why": "npm, and its build of the compiler, which is now Go (TypeScript 7): 70k tracked files.",
         "toolchains": ["npm", "node", "go"],
         "add": [{
             "name": "build",

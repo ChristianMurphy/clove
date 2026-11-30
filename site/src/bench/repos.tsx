@@ -22,6 +22,17 @@ import {
 
 const code = (s: string) => <code className="font-mono text-[0.92em] text-ink">{s}</code>;
 
+/** Why clove is slower on a repo, when we know. */
+const SLOWER: Record<string, ReactNode> = {
+  zed: (
+    <>
+      clove is slower here because cargo rebuilds some crates in every clone. Their build outputs
+      record paths into the golden image, so cargo sees them as out of date. This is a known clove
+      issue and we're working on it.
+    </>
+  ),
+};
+
 /** What's worth saying next to the numbers, from the numbers. */
 function notes(run: RepoRun): ReactNode[] {
   const out: ReactNode[] = [];
@@ -57,6 +68,7 @@ function notes(run: RepoRun): ReactNode[] {
         {seconds(clove)} for clove.
       </>,
     );
+    if (SLOWER[run.repo.id]) out.push(SLOWER[run.repo.id]);
   }
   return out;
 }

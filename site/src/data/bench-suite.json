@@ -1,6 +1,6 @@
 {
   "schema": "clove-bench-site/1",
-  "generated_at": "2026-11-30T08:36:27+00:00",
+  "generated_at": "2026-11-30T16:15:16+00:00",
   "tools": [
     {
       "id": "git-worktree",
@@ -221,7 +221,7 @@
       "id": "typescript",
       "url": "https://github.com/microsoft/TypeScript",
       "commit": "6327ae16673fe527482c24c37814a5b55162395d",
-      "why": "npm, and a hereby build of the compiler, which is now Go (TypeScript 7): 80k tracked files.",
+      "why": "npm, and its build of the compiler, which is now Go (TypeScript 7): 70k tracked files.",
       "toolchains": ["npm", "node", "go"],
       "tracked_files": 69666,
       "steps": ["npm", "go-tools", "go-tsc", "build"],

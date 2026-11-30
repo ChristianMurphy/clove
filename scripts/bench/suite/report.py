@@ -131,7 +131,8 @@ def doc(paths, os_name, metric):
             else:
                 cells.append(fmt(st[metric]["median"]) + ("*" if st.get("failed") else ""))
         where = f"{r['machine'].get('target')} | " if several else ""
-        print(f"| {r['repo']} | {where}" + " | ".join(cells) + " |")
+        partial = "" if r.get("complete") else " (partial)"
+        print(f"| {r['repo']}{partial} | {where}" + " | ".join(cells) + " |")
 
 
 def site(paths, out):
@@ -144,7 +145,7 @@ def site(paths, out):
                                                    "cpus", "mem_gb", "os_version")} | {"fs": r.get("fs")}
         setup = r.get("setup", {})
         repos[r["repo"]] = {
-            "id": r["repo"], "url": r["url"], "commit": r["commit"], "why": r["why"], "toolchains": r["toolchains"],
+            "id": r["repo"], "url": r["url"], "commit": r["commit"], "why": REPOS.get(r["repo"], {}).get("why", r["why"]), "toolchains": r["toolchains"],
             "tracked_files": r.get("tracked_files"), "steps": [s["name"] for s in setup.get("steps", [])],
             "detected": setup.get("detected"), "dropped": setup.get("dropped"), "added": setup.get("added"),
             "after_new": setup.get("after_new"), "check": setup.get("check")}

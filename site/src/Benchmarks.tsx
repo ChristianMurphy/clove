@@ -131,10 +131,28 @@ function HeroStats({ os, s }: { os: Os; s: Summary }) {
         {machines.map((m) => machineLine(m)).join("; ")}
         {host ? `, on one ${host}` : ""}. clove {cloveVersion()}, spare off unless it says so.
         {s.repos < s.total
-          ? ` ${s.repos} of ${s.total} repos finished on ${OS_LABEL[os]} so far; the rest are still running.`
+          ? ` ${s.repos} of ${s.total} repos finished on ${OS_LABEL[os]} so far; the rest are coming.`
           : ""}
       </p>
     </div>
+  );
+}
+
+/** Repos an OS has no finished clove and git worktree results for yet. */
+function Pending() {
+  const lines = OSES.map((os) => {
+    const ids = byOs[os]
+      .filter((r) => done(r.cells.clove) === null || done(r.cells["git-worktree"]) === null)
+      .map((r) => r.repo.id);
+    if (!ids.length) return null;
+    const list = ids.length > 1 ? `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}` : ids[0];
+    return `${OS_LABEL[os]} results for ${list} are still to come. We'll add them when the suite finishes.`;
+  }).filter((l): l is string => !!l);
+  if (!lines.length) return null;
+  return (
+    <p className="mt-4 mb-0 max-w-[44rem] border-l-2 border-peel/50 pl-3 text-[0.95rem] leading-[1.5] text-ink-2">
+      {lines.join(" ")}
+    </p>
   );
 }
 
@@ -414,6 +432,7 @@ export function Benchmarks() {
             {code("git worktree add")} plus setup, and four other worktree tools. Same machine, same
             setup script, warm caches, medians of repeated runs.
           </p>
+          <Pending />
           <div className="mt-9 mb-5 flex flex-wrap items-center gap-4">
             <OsSwitch />
           </div>
