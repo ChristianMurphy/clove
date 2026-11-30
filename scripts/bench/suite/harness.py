@@ -573,10 +573,10 @@ def diagnose_cargo(ctx):
             subprocess.run("cargo build -v", shell=True, cwd=clone, stdout=f, stderr=subprocess.STDOUT,
                            env={**ctx.env, "CARGO_LOG": "cargo::core::compiler::fingerprint=info", "NO_COLOR": "1",
                                 "CARGO_TERM_COLOR": "never"})
-        dirty = subprocess.run(["grep", "-i", "-m", "40", "dirty", str(log_path)], text=True,
-                               capture_output=True).stdout
-        compiled = sum(1 for l in log_path.read_text().splitlines() if l.strip().startswith("Compiling"))
-        return {"crates_compiled": compiled, "first_dirty_reasons": dirty}
+        lines = log_path.read_text(errors="replace").splitlines()
+        reasons = [l[:400] for l in lines if any(k in l.lower() for k in ("dirty", "stale", "fingerprint"))][:60]
+        compiled = [l.strip().split()[1] for l in lines if l.strip().startswith("Compiling")]
+        return {"crates_compiled": len(compiled), "first_compiled": compiled[:40], "first_dirty_reasons": reasons}
     except Exception as e:
         return {"error": str(e)}
     finally:
