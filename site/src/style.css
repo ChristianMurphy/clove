@@ -570,6 +570,7 @@ html:not(.js) .spark {
   background: rgba(11, 16, 13, 0.92);
   border: 1px solid var(--rule);
   overflow-x: auto;
+  overflow-y: hidden;
   color: var(--ink);
 }
 .doc table {
@@ -910,6 +911,7 @@ html:not(.js) .spark {
 .cast-screen {
   min-height: 12rem;
   overflow-x: auto;
+  overflow-y: hidden;
 }
 .cast-screen:empty {
   aspect-ratio: 16 / 7;
