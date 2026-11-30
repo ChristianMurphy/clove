@@ -46,6 +46,7 @@ Global options, accepted by every command:
 | [`prune`](#clove-prune) | Remove clones whose pull request is merged (asks GitHub through `gh`), and plain git worktrees whose PR is merged and that are clean and unlocked. Lists them unless --apply, or you confirm the prompt |
 | [`log`](#clove-log) | Clones and worktrees clove removed: when, by what (rm, prune, auto-prune, Claude Code, OpenCode), why, and how to get the branch back. Codex and Pi use the regular clove commands |
 | [`stats`](#clove-stats) | How fast clones come: median and p90, where the time goes, which clones reran setup, golden image builds, and the recent creations |
+| [`suggest`](#clove-suggest) | Setup steps to add, learned from the agent sessions that ran in this repo's clones: installs, builds and codegen agents ran by hand in 2 clones or more, each with its evidence and an `[[add_step]]` to paste. Reads the agents' logs on this machine; writes nothing unless --apply |
 | [`gc`](#clove-gc) | Find leftovers from interrupted operations |
 | [`config`](#clove-config) | Show the resolved config and where it comes from, or edit one layer |
 | [`repos`](#clove-repos) | Every repo clove manages: clones, golden image state, merged clones |
@@ -518,6 +519,20 @@ clove stats [OPTIONS]
 |---|---|
 | `-n, --limit <LIMIT>` | Recent creations listed, newest first. Default: `10` |
 | `--all-repos` | Every repo clove manages, not just this one |
+
+## clove suggest
+
+Setup steps to add, learned from the agent sessions that ran in this repo's clones: installs, builds and codegen agents ran by hand in 2 clones or more, each with its evidence and an `[[add_step]]` to paste. Reads the agents' logs on this machine; writes nothing unless --apply
+
+```
+clove suggest [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `--repo <REPO>` | A repo clove manages, by name (default: the one you are in) |
+| `--apply <NAME>` | Add this suggestion to your config for the repo (~/.config/clove/repos/&lt;repo>.toml); asks first in a terminal |
+| `-y, --yes` | With --apply: don't ask |
 
 ## clove gc
 

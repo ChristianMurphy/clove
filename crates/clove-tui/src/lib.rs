@@ -100,6 +100,11 @@ pub fn run(start_dir: &Path) -> Result<()> {
         {
             effects.push(Effect::LoadSessions { root });
         }
+        if app.needs_suggestions()
+            && let Some(root) = app.root()
+        {
+            effects.push(Effect::LoadSuggestions { root });
+        }
         if app.needs_upgrade_check() && std::env::var_os("CLOVE_NO_UPDATE_CHECK").is_none() {
             effects.push(Effect::CheckUpgrade { force: false });
         }
@@ -244,6 +249,13 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
                 app.poll.sessions_loading = true;
                 app.poll.sessions_ms = Some(app.now_ms);
                 modals::sessions::load_sessions(tx.clone(), root);
+            }
+        }
+        Effect::LoadSuggestions { root } => {
+            if !app.poll.suggest_loading {
+                app.poll.suggest_loading = true;
+                app.poll.suggest_ms = Some(app.now_ms);
+                modals::suggest::load_suggestions(tx.clone(), root);
             }
         }
         Effect::Resume { id } => {

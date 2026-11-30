@@ -3786,6 +3786,79 @@ fn j_lists_sessions_and_joins_one() {
     assert!(app.modal.is_none());
 }
 
+fn suggestions_report() -> clove_core::suggest::Report {
+    use clove_core::suggest::*;
+    let step = clove_core::Step {
+        name: "prisma-generate-packages-api".into(),
+        warm: Some("cd packages/api && npx prisma generate".into()),
+        setup: Some("cd packages/api && npx prisma generate".into()),
+        watch: vec!["packages/api/prisma".into()],
+        ..Default::default()
+    };
+    Report {
+        repo: "app".into(),
+        sessions: 5,
+        clones: 3,
+        suggestions: vec![Suggestion {
+            name: step.name.clone(),
+            kind: classify::Kind::Codegen,
+            dir: "packages/api".into(),
+            toml: step_toml(&step),
+            step,
+            confidence: Confidence::High,
+            score: 9,
+            scope: Scope::Team,
+            evidence: Evidence {
+                clones: vec!["feat-a".into(), "feat-b".into()],
+                sessions: vec![],
+                runs: 3,
+                early: 1,
+                fixes: 2,
+                confirmed: 1,
+                commands: vec![Counted {
+                    text: "npx prisma generate".into(),
+                    count: 3,
+                }],
+                errors: vec![Counted {
+                    text: "Error: Cannot find module '.prisma/client/default'".into(),
+                    count: 2,
+                }],
+            },
+        }],
+        covered: vec![],
+        partial: false,
+    }
+}
+
+#[test]
+fn setup_suggestions_list_with_evidence_and_ask_before_adding() {
+    let mut app = app();
+    assert!(app.needs_suggestions(), "read once at start");
+    app.poll.suggest_ms = Some(app.now_ms);
+    key(&mut app, KeyCode::Char('I'));
+    assert!(matches!(app.modal, Some(Modal::Suggest(_))));
+    assert!(app.needs_suggestions(), "opening reads them again");
+    app.poll.suggest_loading = true;
+    app.on_msg(Msg::Suggestions {
+        root: "/work/app".into(),
+        result: Ok(suggestions_report()),
+    });
+    assert!(!app.poll.suggest_loading);
+    let (s, _) = render(&mut app, 110, 30);
+    assert!(s.contains("prisma-generate-packages-api"), "{s}");
+    assert!(s.contains("after ×2 Error: Cannot find module"), "{s}");
+    assert!(s.contains("[[add_step]]"), "{s}");
+    key(&mut app, KeyCode::Char('a'));
+    let (s, _) = render(&mut app, 110, 30);
+    assert!(s.contains("add prisma-generate-packages-api to"), "{s}");
+    key(&mut app, KeyCode::Char('n'));
+    assert!(matches!(&app.modal, Some(Modal::Suggest(v)) if !v.confirm));
+    key(&mut app, KeyCode::Esc);
+    assert!(app.modal.is_none());
+    let (s, _) = render(&mut app, 140, 30);
+    assert!(s.contains("1 suggestion"), "the sidebar shows the count: {s}");
+}
+
 #[test]
 fn sessions_relink_slowly_and_only_while_focused() {
     let mut app = app();
@@ -3825,6 +3898,8 @@ fn bound(app: &App, k: KeyEvent) -> bool {
         Some(Modal::Sessions(_)) => find(sessions::KEYS, k).is_some(),
         Some(Modal::Gc(_)) => find(gc::KEYS, k).is_some(),
         Some(Modal::Doctor(_)) => find(doctor::KEYS, k).is_some(),
+        Some(Modal::Suggest(v)) if v.confirm => find(crate::modals::suggest::CONFIRM, k).is_some(),
+        Some(Modal::Suggest(_)) => find(crate::modals::suggest::KEYS, k).is_some(),
         Some(Modal::Removals(_)) => find(log::KEYS, k).is_some(),
         Some(Modal::Trash(v)) if v.confirm.is_some() => find(trash::CONFIRM, k).is_some(),
         Some(Modal::Trash(_)) => find(trash::KEYS, k).is_some(),

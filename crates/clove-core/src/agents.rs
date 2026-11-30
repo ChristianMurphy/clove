@@ -64,6 +64,18 @@ project (its own lockfile, outside the root workspace) has no
 clone as usual (`cd <dir> && pnpm install`) and tell the user it could be
 warmed with `nested_installs` or an `[[add_step]]`.
 
+## Tune a repo's setup
+
+    clove suggest --json           # steps learned from what agents ran by hand in clones
+
+Each suggestion is an `[[add_step]]` with its evidence: the clones, sessions,
+commands and the errors they fixed. When asked to tune clove for a repo,
+use the clove-tune skill if you have it. Otherwise: fix each step's `watch`
+paths by reading the repo, test it in a clone you make (`clove new`, see the
+failure, run the step, see it pass, `clove rm` it), then show the user the
+config diff and ask before writing (`.clove.toml` for the team,
+`~/.config/clove/repos/<repo>.toml` for one machine). Never touch other clones.
+
 ## Bring it up to date
 
     clove update [clone]           # fetch the base, rebase onto it, rerun changed setup steps
@@ -153,6 +165,7 @@ branch back.
     clove gc                       # leftovers from interrupted operations
     clove doctor                   # machine and repo checks
     clove config                   # settings and the files they come from
+    clove suggest                  # setup steps learned from agent sessions in clones
     clove init / clove deinit      # set a repo up, or remove clove from it (ask the user first)
 
 Every command takes `--json`. Output for people goes to stderr; with
@@ -191,6 +204,8 @@ Run `clove guide` first and follow it: it matches the installed version.
 const LEGACY_SKILL: &str = legacy_skill!();
 const SKILL_MARKER: &str = "<!-- clove:managed -->";
 const SKILL: &str = concat!(legacy_skill!(), "\n<!-- clove:managed -->\n");
+/// `clove-tune`: turns `clove suggest` into tested steps.
+const TUNE_SKILL: &str = concat!(include_str!("skills/clove-tune.md"), "\n<!-- clove:managed -->\n");
 
 const HOOK_CREATE: &str = "clove hook worktree-create";
 const HOOK_REMOVE: &str = "clove hook worktree-remove";
@@ -228,8 +243,13 @@ pub struct Integration {
 
 /// One thing clove writes for an agent, relative to its folder.
 pub enum Managed {
-    /// clove's skill, `skills/clove/SKILL.md`.
-    Skill { what: &'static str },
+    /// A skill, `skills/<name>/SKILL.md`. One other than clove's own is
+    /// added on upgrade only when clove's is there (see `agent_update`).
+    Skill {
+        what: &'static str,
+        name: &'static str,
+        body: &'static str,
+    },
     /// The instructions block, in `file`.
     Instructions {
         what: &'static str,
@@ -309,6 +329,13 @@ pub static AGENTS: &[Agent] = &[
             files: &[
                 Managed::Skill {
                     what: "Claude Code skill",
+                    name: "clove",
+                    body: SKILL,
+                },
+                Managed::Skill {
+                    what: "Claude Code tune skill",
+                    name: "clove-tune",
+                    body: TUNE_SKILL,
                 },
                 Managed::Instructions {
                     what: "Claude Code instructions",
@@ -368,6 +395,13 @@ pub static AGENTS: &[Agent] = &[
             files: &[
                 Managed::Skill {
                     what: "OpenCode skill",
+                    name: "clove",
+                    body: SKILL,
+                },
+                Managed::Skill {
+                    what: "OpenCode tune skill",
+                    name: "clove-tune",
+                    body: TUNE_SKILL,
                 },
                 Managed::Instructions {
                     what: "OpenCode instructions",
@@ -408,7 +442,16 @@ pub static AGENTS: &[Agent] = &[
             },
             present: |env, dir, _| dir.is_dir() || env.home.join(".pi").is_dir(),
             files: &[
-                Managed::Skill { what: "Pi skill" },
+                Managed::Skill {
+                    what: "Pi skill",
+                    name: "clove",
+                    body: SKILL,
+                },
+                Managed::Skill {
+                    what: "Pi tune skill",
+                    name: "clove-tune",
+                    body: TUNE_SKILL,
+                },
                 Managed::Instructions {
                     what: "Pi instructions",
                     file: "AGENTS.md",
@@ -501,7 +544,7 @@ pub struct Target {
 
 #[derive(Debug, Clone, Copy)]
 enum Kind {
-    Skill,
+    Skill(&'static str),
     Block,
     StaleBlock,
     Hooks(&'static [Hook]),
@@ -755,7 +798,11 @@ fn targets(env: &Env, removing: bool) -> Vec<(&'static str, PathBuf, Kind)> {
         }
         for m in i.files {
             match *m {
-                Managed::Skill { what } => v.push((what, dir.join("skills/clove/SKILL.md"), Kind::Skill)),
+                Managed::Skill { what, name, body } => v.push((
+                    what,
+                    dir.join("skills").join(name).join("SKILL.md"),
+                    Kind::Skill(body),
+                )),
                 Managed::Instructions {
                     what,
                     file,
@@ -837,10 +884,24 @@ pub(crate) fn fingerprinted(env: &Env) -> Vec<(Target, String)> {
         .collect()
 }
 
+/// Skills other than clove's own, each with the path of clove's skill for
+/// the same agent: an upgrade adds one only where clove's is installed.
+pub(crate) fn extra_skills(env: &Env) -> Vec<(PathBuf, PathBuf)> {
+    let all = targets(env, false);
+    all.iter()
+        .filter(|(_, p, k)| matches!(k, Kind::Skill(b) if *b != SKILL) && p.parent().is_some())
+        .filter_map(|(_, p, _)| {
+            let skills = p.parent()?.parent()?;
+            let main = skills.join("clove/SKILL.md");
+            all.iter().any(|(_, m, _)| *m == main).then(|| (p.clone(), main))
+        })
+        .collect()
+}
+
 fn fingerprint(path: &Path, kind: Kind) -> String {
     use sha2::{Digest, Sha256};
     let owned = match kind {
-        Kind::Skill | Kind::File(_) => std::fs::read(path).unwrap_or_default(),
+        Kind::Skill(_) | Kind::File(_) => std::fs::read(path).unwrap_or_default(),
         Kind::Block | Kind::StaleBlock => block_of(&read(path)).unwrap_or_default().as_bytes().to_vec(),
         Kind::Hooks(_) => {
             let v: serde_json::Value = serde_json::from_str(&read(path)).unwrap_or_default();
@@ -944,8 +1005,8 @@ fn whole_file(path: &Path, kind: Kind) -> Result<WholeFile> {
         return Ok(WholeFile::Missing);
     };
     let (current, managed) = match kind {
-        Kind::Skill => {
-            std::str::from_utf8(&bytes).map_or((false, false), |s| (s == SKILL, is_managed_skill(s)))
+        Kind::Skill(body) => {
+            std::str::from_utf8(&bytes).map_or((false, false), |s| (s == body, is_managed_skill(s)))
         }
         Kind::File(body) => (bytes == body.as_bytes(), is_managed_file(&bytes, body)),
         _ => unreachable!(),
@@ -979,7 +1040,7 @@ fn state(path: &Path, kind: Kind) -> State {
         return State::Outdated;
     }
     match kind {
-        Kind::Skill | Kind::File(_) => whole_file(path, kind).map_or(State::Outdated, WholeFile::state),
+        Kind::Skill(_) | Kind::File(_) => whole_file(path, kind).map_or(State::Outdated, WholeFile::state),
         Kind::Block | Kind::StaleBlock => block_state(&read(path), kind),
         Kind::Hooks(hooks) => {
             let v: serde_json::Value = serde_json::from_str(&read(path)).unwrap_or_default();
@@ -1105,7 +1166,7 @@ fn apply_only(env: &Env, on: bool, keep: &dyn Fn(&Path) -> bool) -> Result<Apply
         // Inactive Pi context files should not retain (or gain) our block.
         let on = on && !matches!(kind, Kind::StaleBlock);
         match kind {
-            Kind::Skill | Kind::File(_) => {
+            Kind::Skill(_) | Kind::File(_) => {
                 let file = whole_file(&path, kind)?;
                 if file == WholeFile::Foreign {
                     if on {
@@ -1122,7 +1183,8 @@ fn apply_only(env: &Env, on: bool, keep: &dyn Fn(&Path) -> bool) -> Result<Apply
                 }
                 let (body, folders) = match kind {
                     Kind::File(body) => (body, 1),
-                    _ => (SKILL, 2),
+                    Kind::Skill(body) => (body, 2),
+                    _ => unreachable!(),
                 };
                 if on {
                     write(&path, body)?;
@@ -1378,7 +1440,7 @@ mod tests {
         env.opencode_config_dir = Some(h.join("override"));
         assert_eq!(plugin(&env), Some(h.join("override/plugins/clove.js")));
         let installed = install_report_with(&env).unwrap();
-        assert_eq!(installed.changed.len(), 3);
+        assert_eq!(installed.changed.len(), 4);
         assert!(installed.has_targets);
         assert!(!installed.opencode_skipped);
 
@@ -1390,7 +1452,7 @@ mod tests {
         let path = std::env::join_paths([h.join("old-bin"), h.join("new-bin")]).unwrap();
         env.has_opencode_v2 = opencode_v2(&find_on_path(&path, "opencode").unwrap(), &path);
         assert_eq!(plugin(&env), None);
-        assert_eq!(apply_with(&env, false).unwrap().changed.len(), 3);
+        assert_eq!(apply_with(&env, false).unwrap().changed.len(), 4);
         let skipped = install_report_with(&env).unwrap();
         assert!(skipped.changed.is_empty());
         assert!(!skipped.has_targets);
@@ -1402,7 +1464,7 @@ mod tests {
         std::fs::write(&plugin_path, "// user plugin\n").unwrap();
         std::fs::create_dir_all(h.join(".pi/agent")).unwrap();
         let partial = install_report_with(&env).unwrap();
-        assert_eq!(partial.changed.len(), 3);
+        assert_eq!(partial.changed.len(), 4);
         assert!(partial.has_targets);
         assert!(partial.opencode_skipped);
         assert_eq!(read(&plugin_path), "// user plugin\n");
@@ -1559,7 +1621,7 @@ mod tests {
         let mut env = Env::for_home(h);
         env.has_opencode_v2 = true;
         assert_eq!(summary(&status_with(&env)), State::Missing);
-        assert_eq!(apply_with(&env, true).unwrap().changed.len(), 6);
+        assert_eq!(apply_with(&env, true).unwrap().changed.len(), 8);
         assert_eq!(summary(&status_with(&env)), State::Installed);
         assert!(apply_with(&env, true).unwrap().changed.is_empty());
 
@@ -1588,7 +1650,7 @@ mod tests {
         for (p, body) in &plugins {
             assert_eq!(read(p), *body);
         }
-        assert_eq!(apply_in(h, false).unwrap().len(), 6);
+        assert_eq!(apply_in(h, false).unwrap().len(), 8);
         assert!(apply_in(h, false).unwrap().is_empty());
         assert_eq!(summary(&status_with(&env)), State::Missing);
         for (p, _) in &plugins {
@@ -1606,7 +1668,7 @@ mod tests {
             let env = Env::for_home(h.path());
             let path = h.path().join(".claude/skills/clove/SKILL.md");
             std::fs::write(&path, old).unwrap();
-            assert_eq!(state(&path, Kind::Skill), State::Outdated);
+            assert_eq!(state(&path, Kind::Skill(SKILL)), State::Outdated);
             let report = install_report_with(&env).unwrap();
             assert!(report.skipped.is_empty());
             assert!(
@@ -1791,7 +1853,7 @@ mod tests {
         std::fs::write(h.path().join(".claude/settings.json"), settings).unwrap();
 
         let changed = apply_in(h.path(), true).unwrap();
-        assert_eq!(changed.len(), 4);
+        assert_eq!(changed.len(), 5);
         assert_eq!(summary(&status_in(h.path())), State::Installed);
         let md = read(&h.path().join(".claude/CLAUDE.md"));
         assert!(md.starts_with(claude_md.trim_end()), "{md}");
@@ -1848,6 +1910,7 @@ mod tests {
                 let body = read(&p);
                 let body = match body.as_str() {
                     b if b == SKILL => "<SKILL>\n".to_string(),
+                    b if b == TUNE_SKILL => "<TUNE_SKILL>\n".to_string(),
                     b if b == OPENCODE_PLUGIN => "<OPENCODE_PLUGIN>\n".to_string(),
                     b if b == PI_EXTENSION => "<PI_EXTENSION>\n".to_string(),
                     b => b.to_string(),

@@ -73,6 +73,10 @@ Commands:
                clove commands
   stats        How fast clones come: median and p90, where the time goes, which clones reran setup,
                golden image builds, and the recent creations
+  suggest      Setup steps to add, learned from the agent sessions that ran in this repo's clones:
+               installs, builds and codegen agents ran by hand in 2 clones or more, each with its
+               evidence and an `[[add_step]]` to paste. Reads the agents' logs on this machine;
+               writes nothing unless --apply
   gc           Find leftovers from interrupted operations
   config       Show the resolved config and where it comes from, or edit one layer
   repos        Every repo clove manages: clones, golden image state, merged clones
@@ -731,6 +735,25 @@ Options:
       --json           Machine-readable output on stdout
   -v, --verbose        Show every line of step output
   -h, --help           Print help
+--- stderr
+$ clove suggest --help
+exit: 0
+--- stdout
+Setup steps to add, learned from the agent sessions that ran in this repo's clones: installs, builds
+and codegen agents ran by hand in 2 clones or more, each with its evidence and an `[[add_step]]` to
+paste. Reads the agents' logs on this machine; writes nothing unless --apply
+
+Usage: clove suggest [OPTIONS]
+
+Options:
+  -C <DIR>            Run as if started in <DIR>
+      --repo <REPO>   A repo clove manages, by name (default: the one you are in)
+      --apply <NAME>  Add this suggestion to your config for the repo
+                      (~/.config/clove/repos/<repo>.toml); asks first in a terminal
+      --json          Machine-readable output on stdout
+  -v, --verbose       Show every line of step output
+  -y, --yes           With --apply: don't ask
+  -h, --help          Print help
 --- stderr
 $ clove gc --help
 exit: 0

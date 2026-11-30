@@ -10,7 +10,7 @@ Every key with its type and default: [configuration reference](reference/configu
   - Python: uv, Poetry or PDM (likewise)
   - Ruby (Bundler), PHP (Composer), Go, Gradle or Maven (with a wrapper, or `mvn` installed), .NET (`packages.lock.json`), Dart or Flutter, Elixir (Mix), SwiftPM, CocoaPods, Zig
   - Rust builds: cargo
-- Anything else (codegen, a build) is a step you add.
+- Anything else (codegen, a build) is a step you add. `clove suggest` proposes some, from what agents ran by hand in your clones. → [Setup suggestions](suggestions.md)
 - `clove config` shows what it found; `clove config --write` saves it to `.clove.toml` so the team gets the same setup.
 
 ```toml

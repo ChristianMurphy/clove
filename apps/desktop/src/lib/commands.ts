@@ -33,6 +33,7 @@ import type {
   RepoSummary,
   Restored,
   SessionSourceInfo,
+  SetupSuggestions,
   ShellStatus,
   Stopped,
   TrashItem,
@@ -95,6 +96,8 @@ export type Commands = {
   stop_processes: { args: Clone & { pids: number[] | null; kill: boolean }; result: Stopped };
   session_sources: { args: None; result: SessionSourceInfo[] };
   clone_sessions: { args: Root; result: CloneSessions };
+  setup_suggestions: { args: Root; result: SetupSuggestions };
+  apply_suggestion: { args: Root & { name: string }; result: string };
   session_conversation: {
     args: { id: string; end: number | null; limit: number; start: number | null };
     result: ConversationPage;

@@ -158,6 +158,7 @@ impl App {
             Main::Undo => return self.undo(),
             Main::Timings => self.open_stats(),
             Main::Doctor => return self.open_doctor(),
+            Main::Suggest => self.open_suggest(),
             Main::Upgrade => return self.upgrade_key(),
             Main::Settings => self.open_settings(),
             Main::Resize | Main::ResetSizes => return self.resize_key(k.code),
@@ -515,6 +516,8 @@ pub enum Main {
     Undo,
     Timings,
     Doctor,
+    /// Setup suggestions learned from agent sessions.
+    Suggest,
     Upgrade,
     Settings,
     /// `<` `>` `{` `}`: move a panel border.
@@ -661,6 +664,9 @@ pub const MAIN: &[Binding<Main>] = &[
     bind(&[Any(Char('D'))], "D", "doctor", Main::Doctor)
         .tip("check the setup: disk images, git, steps, golden image")
         .help("anywhere", "D", "doctor"),
+    bind(&[Any(Char('I'))], "I", "setup suggestions", Main::Suggest)
+        .tip("steps the golden image could run: what agents ran by hand in clones")
+        .help("anywhere", "I", "setup suggestions from agent sessions"),
     bind(&[Any(Char('K'))], "K", "upgrade", Main::Upgrade).help(
         "anywhere",
         "K",
@@ -800,6 +806,10 @@ pub fn hints(app: &App) -> Vec<Hint> {
     if app.current().is_some_and(|d| !d.trash.is_empty()) {
         let at = v.len() - 4;
         v.insert(at, h(Main::Trash));
+    }
+    if app.setup_report().is_some_and(|r| !r.suggestions.is_empty()) {
+        let at = v.len() - 2;
+        v.insert(at, h(Main::Suggest));
     }
     v
 }

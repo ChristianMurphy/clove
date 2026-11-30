@@ -252,6 +252,8 @@ pub fn run() {
             commands::stop_processes,
             commands::session_sources,
             commands::clone_sessions,
+            commands::setup_suggestions,
+            commands::apply_suggestion,
             commands::session_conversation,
             commands::session_paths,
             commands::session_watch,

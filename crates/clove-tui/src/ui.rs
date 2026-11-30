@@ -632,7 +632,8 @@ fn draw_sidebar(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
             Some(false) => Span::styled("○ off", muted()),
             None => Span::styled("", muted()),
         };
-        vec![
+        let tips = app.setup_report().map_or(0, |r| r.suggestions.len());
+        let mut v = vec![
             ('s', "settings", Line::from("")),
             (
                 'g',
@@ -645,7 +646,22 @@ fn draw_sidebar(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
             ),
             ('D', "doctor", Line::from("")),
             ('S', "service", Line::from(svc)),
-        ]
+        ];
+        // Only when there is something to see, so the sidebar stays short.
+        if tips > 0 {
+            v.insert(
+                3,
+                (
+                    'I',
+                    "setup",
+                    Line::from(Span::styled(
+                        format!("{tips} suggestion{}", if tips == 1 { "" } else { "s" }),
+                        fg(AMBER),
+                    )),
+                ),
+            );
+        }
+        v
     };
     let tools_h = tools.len() as u16 + 1;
     // One row under the repos for "+ add repo".
@@ -753,6 +769,9 @@ fn draw_sidebar(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
             put(f, rr, right);
             let t = match (k, app.service) {
                 ('g', _) => Some(Tip::new("Clones whose PR is merged: cleanup removes them.")),
+                ('I', _) => Some(Tip::new(
+                    "Installs, builds or codegen agents ran by hand in 2 clones or more: steps the golden image could run.",
+                )),
                 ('S', Some(true)) => Some(Tip::new(
                     "Background service on: refreshes stale images when you pull, remounts clones at login.",
                 )),
@@ -2095,6 +2114,7 @@ pub(crate) fn hints(app: &App) -> Vec<Hint> {
         Some(Modal::Gc(g)) => gc::hints(g),
         Some(Modal::Diff(_)) => crate::diffview::hints(app.diff_prefs),
         Some(Modal::Doctor(_)) => doctor::hints(),
+        Some(Modal::Suggest(v)) => crate::modals::suggest::hints(v),
         Some(Modal::Removals(_)) => log::hints(app),
         Some(Modal::Trash(v)) => trash::hints(app, v),
         Some(Modal::Stats(_)) => stats::hints(),
@@ -2311,6 +2331,7 @@ fn draw_modal(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, s: &Screen)
         Modal::ResolveOffer(o) => resolve::draw(f, out, area, o),
         Modal::Gc(g) => gc::draw(f, app, out, area, g),
         Modal::Doctor(d) => doctor::draw(f, app, out, area, d),
+        Modal::Suggest(v) => crate::modals::suggest::draw(f, app, out, area, v),
         Modal::Removals(v) => log::draw(f, app, out, area, v),
         Modal::Trash(v) => trash::draw(f, app, out, area, v),
         Modal::Stats(v) => stats::draw(f, app, out, area, v),
