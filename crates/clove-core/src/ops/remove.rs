@@ -57,7 +57,7 @@ impl Clove {
         if opts.force {
             return Ok(());
         }
-        self.require_clean_clone(name)
+        self.require_clean(name, opts.purge)
     }
 
     fn remove_with_lock(
@@ -163,6 +163,10 @@ impl Clove {
 
     /// Remounts if necessary and requires a successful, clean Git inspection.
     pub fn require_clean_clone(&self, name: &str) -> Result<()> {
+        self.require_clean(name, false)
+    }
+
+    fn require_clean(&self, name: &str, purge: bool) -> Result<()> {
         let meta = self.clone_meta(name)?.ok_or_else(|| self.no_clone(name))?;
         let dirty = (|| -> Result<bool> {
             if !self.store()?.clone_attached(&self.layout(), name, &meta.mount) {
@@ -181,7 +185,11 @@ impl Clove {
         })()
         .with_context(|| format!("cannot safely inspect the Git checkout for clone `{name}`"))?;
         if dirty {
-            bail!("`{name}` has uncommitted changes; commit them, or `clove rm --force {name}` to discard");
+            let purge_flag = if purge { " --purge" } else { "" };
+            let fate = crate::trash::forced_changes_fate(self.config.trash.keep_secs, purge);
+            bail!(
+                "`{name}` has uncommitted changes; commit them, or `clove rm --force{purge_flag} {name}`: they {fate}"
+            );
         }
         Ok(())
     }

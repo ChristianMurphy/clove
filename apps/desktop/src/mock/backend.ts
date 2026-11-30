@@ -468,7 +468,7 @@ async function runOp(id: string, op: OpRequest): Promise<unknown> {
       if (c.dirty && !op.force) {
         await sleep(150);
         throw new Error(
-          `\`${op.name}\` has uncommitted changes; commit them, or \`clove rm --force ${op.name}\` to discard`,
+          `\`${op.name}\` has uncommitted changes; commit them, or \`clove rm --force ${op.name}\`: they go to the trash with the clone (restorable for 7d)`,
         );
       }
       await play(id, [

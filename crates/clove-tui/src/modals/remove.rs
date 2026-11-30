@@ -62,6 +62,9 @@ pub struct RemoveForm {
     /// Steps with a teardown command, in the order they run (clones only).
     pub teardown: Vec<String>,
     pub run_teardown: bool,
+    /// `trash.keep` in seconds: what force does to uncommitted changes (0:
+    /// they're deleted).
+    pub trash_keep: u64,
 }
 
 /// The focusable rows of the remove dialog, top to bottom.
@@ -182,6 +185,7 @@ impl App {
             remove_forks: false,
             teardown: vec![],
             run_teardown: false,
+            trash_keep: 0,
         }
     }
 
@@ -202,8 +206,13 @@ impl App {
             remove_forks: true,
             teardown: self.teardown_names(),
             run_teardown: true,
+            trash_keep: self.trash_keep(),
             ..Default::default()
         }
+    }
+
+    fn trash_keep(&self) -> u64 {
+        self.current().map_or(0, |d| d.config.trash.keep_secs)
     }
 
     fn teardown_names(&self) -> Vec<String> {
@@ -254,6 +263,7 @@ impl App {
                 batch,
                 teardown: self.teardown_names(),
                 run_teardown: true,
+                trash_keep: self.trash_keep(),
                 ..Default::default()
             };
             f.focus_on(RemoveItem::Remove);
@@ -641,10 +651,19 @@ pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
         }
     } else {
         match (r.mounted, r.dirty) {
-            (true, Some(true)) => lines.push(Line::from(Span::styled(
-                "! uncommitted changes will be discarded",
-                fg(AMBER).add_modifier(Modifier::BOLD),
-            ))),
+            (true, Some(true)) => {
+                let what = if r.force {
+                    format!("they {}", forced_fate(r))
+                } else {
+                    "it stays unless force".into()
+                };
+                for l in fmt::wrap(&format!("! uncommitted changes: {what}"), iw) {
+                    lines.push(Line::from(Span::styled(
+                        l,
+                        fg(AMBER).add_modifier(Modifier::BOLD),
+                    )));
+                }
+            }
             (true, Some(false)) => lines.push(Line::from(Span::styled("✓ working tree is clean", fg(SAGE)))),
             (true, None) => lines.push(Line::from(Span::styled("· working tree state unknown", muted()))),
             (false, _) => lines.push(Line::from(Span::styled(
@@ -753,12 +772,12 @@ pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
         let label = if r.worktree {
             "discard these changes (git worktree remove --force)"
         } else {
-            "force: discard changes, eject if busy"
+            FORCE_LABEL
         };
         lines.push(checkbox(focused == RemoveItem::Force, r.force, label, vec![]));
     }
     lines.push(Line::from(""));
-    let danger = r.force && r.dirty == Some(true);
+    let danger = r.force && r.dirty == Some(true) && (r.worktree || r.trash_keep == 0);
     let confirm = if danger { "discard & remove" } else { "remove" };
     let b1 = if r.blocked() {
         button_off(confirm)
@@ -788,6 +807,14 @@ pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) {
         out.hits.push((row(inner, i as u16), Hit::RemoveRow(item)));
     }
     btns.place(inner, &mut out.hits);
+}
+
+const FORCE_LABEL: &str = "force: even with changes, eject if busy";
+
+/// What force does to a clone's uncommitted changes: the trash keeps them,
+/// unless it's off.
+fn forced_fate(r: &RemoveForm) -> String {
+    clove_core::trash::forced_changes_fate(r.trash_keep, false)
 }
 
 /// "run teardown first: db, services", the steps cut to fit.
@@ -848,15 +875,22 @@ fn draw_remove_many(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) 
         )));
     }
     lines.push(Line::from(""));
-    let dirty = b.iter().filter(|t| t.dirty == Some(true)).count();
-    if dirty > 0 {
-        let what = if r.force {
-            "discarded on remove"
-        } else {
-            "kept unless force"
-        };
-        let has = if dirty == 1 { "has" } else { "have" };
-        for l in fmt::wrap(&format!("! {dirty} {has} uncommitted changes: {what}"), iw) {
+    let dirty = |wt: bool| {
+        b.iter()
+            .filter(|t| t.dirty == Some(true) && t.worktree == wt)
+            .count()
+    };
+    let fate = format!("they {}", forced_fate(r));
+    for (k, noun, what) in [
+        (dirty(false), "clone", fate.as_str()),
+        (dirty(true), "worktree", "discarded"),
+    ] {
+        if k == 0 {
+            continue;
+        }
+        let what = if r.force { what } else { "kept unless force" };
+        let (s, has) = if k == 1 { ("", "has") } else { ("s", "have") };
+        for l in fmt::wrap(&format!("! {k} {noun}{s} {has} uncommitted changes: {what}"), iw) {
             lines.push(Line::from(Span::styled(
                 l,
                 fg(AMBER).add_modifier(Modifier::BOLD),
@@ -891,14 +925,16 @@ fn draw_remove_many(f: &mut Frame, out: &mut Drawn, area: Rect, r: &RemoveForm) 
                 continue;
             }
             RemoveItem::Unlock => (r.unlock, "unlock locked worktrees"),
-            RemoveItem::Force => (r.force, "force: discard changes, eject if busy"),
+            RemoveItem::Force => (r.force, FORCE_LABEL),
             _ => continue,
         };
         toggles.push((lines.len(), item));
         lines.push(checkbox(focused == item, on, label, vec![]));
     }
     lines.push(Line::from(""));
-    let danger = r.force && dirty > 0;
+    let danger = r.force
+        && b.iter()
+            .any(|t| t.dirty == Some(true) && (t.worktree || r.trash_keep == 0));
     let confirm = format!(
         "{} {}",
         if danger { "discard & remove" } else { "remove" },

@@ -137,7 +137,7 @@ clove remove [OPTIONS] [CLONES]...
 |---|---|
 | `<CLONES>...` |  |
 | `--all` | Every clone of this repo |
-| `-f, --force` | Discard uncommitted changes and force-unmount busy volumes |
+| `-f, --force` | Remove even with uncommitted changes, and force-unmount busy volumes. A clone's changes go to the trash with it (`clove restore` brings them back); --purge or `trash.keep = "0"` deletes them. A plain git worktree's changes are discarded |
 | `--keep-branch` | Keep the branch. By default it goes, unless it holds commits that are neither in the base nor pushed: then it stays, with a warning |
 | `--unlock` | Plain git worktrees: lift a `git worktree lock` to remove it (the lock goes back if removal fails) |
 | `--with-forks` | A clone with forks: remove its forks too (deepest first). Without this or --keep-forks, a terminal asks; a script or --json is refused |

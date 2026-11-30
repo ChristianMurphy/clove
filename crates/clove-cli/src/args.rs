@@ -377,7 +377,10 @@ pub struct RemoveArgs {
     /// Every clone of this repo.
     #[arg(long, conflicts_with = "clones")]
     pub all: bool,
-    /// Discard uncommitted changes and force-unmount busy volumes.
+    /// Remove even with uncommitted changes, and force-unmount busy volumes.
+    /// A clone's changes go to the trash with it (`clove restore` brings
+    /// them back); --purge or `trash.keep = "0"` deletes them. A plain git
+    /// worktree's changes are discarded.
     #[arg(short, long)]
     pub force: bool,
     /// Keep the branch. By default it goes, unless it holds commits that

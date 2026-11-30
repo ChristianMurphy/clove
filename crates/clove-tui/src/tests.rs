@@ -531,6 +531,28 @@ fn remove_dialog() {
 }
 
 #[test]
+fn forcing_a_dirty_clone_sends_its_changes_to_the_trash() {
+    let mut app = self::app();
+    for d in app.data.values_mut() {
+        d.config.trash.keep_secs = 2 * 86_400;
+    }
+    key(&mut app, KeyCode::Char('d'));
+    let (s, _) = render(&mut app, 120, 28);
+    assert!(s.contains("they go to the trash with the"), "{s}");
+    assert!(s.contains("(restorable for 2d)"), "{s}");
+    assert!(!s.contains("discard"), "{s}");
+    // Off, the trash keeps nothing: the dialog says they're gone for good.
+    let mut app = self::app();
+    key(&mut app, KeyCode::Char('d'));
+    let (s, _) = render(&mut app, 120, 28);
+    assert!(
+        s.contains("deleted with the clone,") && s.contains("for good"),
+        "{s}"
+    );
+    assert!(s.contains("discard & remove"), "{s}");
+}
+
+#[test]
 fn new_clone_form() {
     let mut app = app();
     let fx = key(&mut app, KeyCode::Char('n'));

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   byRepo,
   expiresIn,
+  forceText,
   isNameClash,
   justTrashed,
   keepFor,
@@ -82,5 +83,17 @@ describe("trash", () => {
       row({ name: "c", at: 50 }),
     ];
     expect(justTrashed(rows, "/code/mono", ["a", "b", "c"], 90).map((r) => r.id)).toEqual(["a-100"]);
+  });
+});
+
+describe("forceText", () => {
+  it("says the trash keeps forced changes, for as long as trash.keep", () => {
+    expect(forceText(false, 7 * 86_400)).toBe(
+      "Remove anyway: the changes go to the trash with it, restorable for 7 days",
+    );
+    expect(forceText(true, 3600)).toBe("Remove anyway: the changes go to the trash with them, restorable for 1 hour");
+  });
+  it("says they are deleted when the trash is off", () => {
+    expect(forceText(false, 0)).toBe("Delete the changes and remove anyway");
   });
 });

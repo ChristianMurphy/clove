@@ -52,6 +52,14 @@ are named after the branch, with `/` turned into `-`.
 `clove cd <clone>` only works in an interactive shell with clove's shell
 integration; use `clove path` from scripts and agents.
 
+Language servers start from where your session started. If that is the
+main checkout, they load the clone's files without their module or
+workspace. Errors like gopls `BrokenImport` or "No packages found" on the
+clone's files are expected noise then: trust builds and tests run in the
+clone. Start the session in the clone (or open it as
+the editor's root) to get real diagnostics. Don't add a `go.work` or
+similar file to the main checkout to silence them.
+
 Renaming moves the clone's folder, so its path changes: use the `path` that
 `clove rename --json` prints. It refuses while a process (a shell, editor,
 dev server or another agent) works in the clone; only rename a clone you
@@ -88,9 +96,11 @@ terminal; as an agent, resolve them yourself.
 Only remove clones you made in this session. Others may belong to the user
 or to another agent. `clove rm` refuses uncommitted changes; if a process
 still uses the clone it is removed as soon as nothing does. Don't pass
-`--force` unless the user asked to discard changes. A removed clone stays in
-the trash for `trash.keep` (7 days by default); don't `--purge` or empty
-the trash unless the user asked.
+`--force` unless the user asked to remove it with its changes: they go to
+the trash with the clone, and `clove restore` brings both back for
+`trash.keep` (7 days by default). With `--purge`, or `trash.keep = "0"`,
+they are deleted for good; don't `--purge` or empty the trash unless the
+user asked.
 
 `clove sessions <clone>` lists the agent sessions (Claude Code, Codex, pi,
 Antigravity) that made a clone, ran in it or on its branch: a quick way to

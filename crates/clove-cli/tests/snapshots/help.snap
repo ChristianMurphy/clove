@@ -208,7 +208,10 @@ Arguments:
 Options:
       --all              Every clone of this repo
   -C <DIR>               Run as if started in <DIR>
-  -f, --force            Discard uncommitted changes and force-unmount busy volumes
+  -f, --force            Remove even with uncommitted changes, and force-unmount busy volumes. A
+                         clone's changes go to the trash with it (`clove restore` brings them back);
+                         --purge or `trash.keep = "0"` deletes them. A plain git worktree's changes
+                         are discarded
       --json             Machine-readable output on stdout
       --keep-branch      Keep the branch. By default it goes, unless it holds commits that are
                          neither in the base nor pushed: then it stays, with a warning
