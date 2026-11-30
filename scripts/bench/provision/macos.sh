@@ -33,12 +33,6 @@ eval "$(mise env -s bash)"
 corepack enable --install-directory "$HOME/.local/bin"
 uv tool install -q "poetry==$POETRY_VERSION"
 
-# pnpm asks before it purges a node_modules it didn't create (one copied from
-# another checkout) and aborts without a TTY. The suite answers yes for every
-# contender. Env vars don't work for this key: pnpm reads "false" as a string.
-grep -qs '^confirm-modules-purge=false' "$HOME/.npmrc" || echo 'confirm-modules-purge=false' >>"$HOME/.npmrc"
-mkdir -p "$HOME/.config/pnpm"
-grep -qs '^confirm-modules-purge=false' "$HOME/.config/pnpm/rc" || echo 'confirm-modules-purge=false' >>"$HOME/.config/pnpm/rc"
 mix local.hex --force --if-missing >/dev/null
 mix local.rebar --force --if-missing >/dev/null
 
