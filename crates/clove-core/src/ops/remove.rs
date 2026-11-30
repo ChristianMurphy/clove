@@ -177,7 +177,7 @@ impl Clove {
             if Path::new(&top).canonicalize()? != meta.path.canonicalize()? {
                 bail!("Git checkout root does not match the clone path");
             }
-            git::is_dirty(&meta.path)
+            git::holds_work(&meta.path)
         })()
         .with_context(|| format!("cannot safely inspect the Git checkout for clone `{name}`"))?;
         if dirty {
