@@ -124,7 +124,7 @@ REPOS = {
         "commit": "b883ea22f980049fbcde03bd4e4e82a7bc22470f",
         "why": "A Rails app: Bundler for 400 gems with native extensions, yarn for the front end.",
         "toolchains": ["bundler", "ruby", "yarn"],
-        "check": "bundle check && test -d node_modules/@rails",
+        "check": "bundle check && test -d node_modules/vite",
     },
     "gitea": {
         "url": "https://github.com/go-gitea/gitea",
