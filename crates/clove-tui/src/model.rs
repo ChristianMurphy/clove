@@ -268,6 +268,11 @@ pub enum Msg {
     },
     /// A background PR check finished; reload to show it.
     PrsChecked,
+    /// A repo's setup suggestions, read from its clones' agent sessions.
+    Suggestions {
+        root: PathBuf,
+        result: Result<clove_core::suggest::Report, String>,
+    },
     /// A first load's list without git status, while the full one runs.
     Preview(Box<RepoData>),
     Event(u64, clove_core::Event),
@@ -757,6 +762,7 @@ pub enum Modal {
     Fork(ForkForm),
     Gc(GcView),
     Doctor(DoctorView),
+    Suggest(crate::modals::suggest::SuggestView),
     Settings(SettingsView),
     /// A clone's changes against its base.
     Diff(Box<crate::diffview::DiffView>),

@@ -49,6 +49,7 @@ pub mod shellrc;
 pub mod spare;
 pub mod stats;
 pub(crate) mod steps;
+pub mod suggest;
 pub(crate) mod toolchains;
 pub mod trash;
 pub mod update;

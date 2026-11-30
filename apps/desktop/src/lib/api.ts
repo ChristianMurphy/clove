@@ -82,6 +82,10 @@ export const api = {
   sessionSources: () => invoke("session_sources"),
   /** Agent sessions linked to each clone of the repo (refreshes the index). */
   sessions: (root: string) => invoke("clone_sessions", { root }),
+  /** Setup steps learned from the agent sessions in the repo's clones (`clove suggest`). */
+  suggestions: (root: string) => invoke("setup_suggestions", { root }),
+  /** Adds one to the personal config for the repo; returns that file. */
+  applySuggestion: (root: string, name: string) => invoke("apply_suggestion", { root, name }),
   /** The `limit` lines of a conversation before `end` (the last ones when null). */
   conversation: (id: string, end: number | null, limit = 200) =>
     invoke("session_conversation", { id, end, limit, start: null }),

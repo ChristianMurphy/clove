@@ -6,7 +6,7 @@
 
 ## Claude Code
 
-Installs a skill at `~/.claude/skills/clove/SKILL.md`, adds the instructions to `~/.claude/CLAUDE.md`, and adds native `WorktreeCreate` and `WorktreeRemove` hooks to `~/.claude/settings.json`. In repos clove manages, `claude --worktree` and subagent worktrees become clones. Elsewhere, the hooks make the same plain worktree Claude would.
+Installs a skill at `~/.claude/skills/clove/SKILL.md` and the `clove-tune` skill next to it, adds the instructions to `~/.claude/CLAUDE.md`, and adds native `WorktreeCreate` and `WorktreeRemove` hooks to `~/.claude/settings.json`. In repos clove manages, `claude --worktree` and subagent worktrees become clones. Elsewhere, the hooks make the same plain worktree Claude would.
 
 It also adds `UserPromptSubmit` and `PostToolUse` hooks (`clove hook attention`). When the clone a session works in, or a clone the session made with `clove new`, has a PR that needs attention (failing checks, changes requested, unresolved threads, conflicts), Claude gets one line of context about it, once per change. When that PR is merged or closed, Claude hears it once, even after clove removed the clone, so it stops asking you to merge. A running session gets it on its next tool call or prompt; an idle one when you next write to it. The hook reads clove's cache only and prints nothing otherwise. → [PRs that need attention](commands.md#prs-that-need-attention)
 
@@ -16,7 +16,7 @@ Adds the instructions to `~/.codex/AGENTS.md`. They tell Codex to run `clove prs
 
 ## OpenCode
 
-Installs `skills/clove/SKILL.md` and `plugins/clove.js` in OpenCode's config directory: `~/.config/opencode` by default, `$XDG_CONFIG_HOME/opencode` with an XDG config home, or `$OPENCODE_CONFIG_DIR` when set.
+Installs `skills/clove/SKILL.md`, `skills/clove-tune/SKILL.md` and `plugins/clove.js` in OpenCode's config directory: `~/.config/opencode` by default, `$XDG_CONFIG_HOME/opencode` with an XDG config home, or `$OPENCODE_CONFIG_DIR` when set.
 
 Adds the instructions to `AGENTS.md` there. If that file is absent and `~/.claude` is a directory (or `~/.claude/CLAUDE.md` exists), clove leaves `AGENTS.md` absent so OpenCode reads `~/.claude/CLAUDE.md`, which clove creates or updates.
 
@@ -32,9 +32,13 @@ Before uninstalling the plugin or downgrading OpenCode, remove any OpenCode work
 
 ## Pi
 
-Installs `skills/clove/SKILL.md` and `extensions/clove.js` in `~/.pi/agent`, or `$PI_CODING_AGENT_DIR` if set. It adds the instructions to the first existing global context file in Pi's order: `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD`. If none exists, it creates `AGENTS.md`.
+Installs `skills/clove/SKILL.md`, `skills/clove-tune/SKILL.md` and `extensions/clove.js` in `~/.pi/agent`, or `$PI_CODING_AGENT_DIR` if set. It adds the instructions to the first existing global context file in Pi's order: `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD`. If none exists, it creates `AGENTS.md`.
 
 Pi's `ExtensionAPI` has no native `WorktreeCreate` or `WorktreeRemove` hooks. The extension uses `before_agent_start` to add a repo-aware prompt guideline in repos clove manages, and registers the same `clove_new`, `clove_list` and `clove_remove` tools as the OpenCode plugin when a session starts in one. It leaves other repos alone. A second `before_agent_start` handler runs `clove hook attention --agent pi --session <id>` and, when the PR of the clone Pi is in or of one its session made needs attention, or was merged or closed, and Pi wasn't told yet, adds it as a message, so Pi hears it when you next prompt. `clove_new` passes the session id too, so clove knows which session made the clone.
+
+## Tuning a repo
+
+The `clove-tune` skill turns [setup suggestions](suggestions.md) into tested steps. Ask an agent to "tune clove for this repo": it runs `clove suggest --json`, merges and fixes the suggestions by reading the repo, tests each one in a clone it makes and removes (the failure without the step, the pass with it), and shows you the config diff before writing. It never touches other clones. Codex has no skills; `clove guide` gives it the same steps.
 
 ## After an upgrade
 
@@ -46,7 +50,7 @@ clove: updated the agent setup for clove 0.1.34 (Claude Code skill, Claude Code 
 
 The TUI and the app show it as a notice. When the service did it, the next CLI command, TUI or app start tells you. `--json` runs, hooks and the service stay quiet and leave the notice for later.
 
-Only pieces clove wrote and nobody changed since are rewritten. `~/.clove/agents.json` keeps the version that last wrote the setup and a hash of clove's part of each file. A piece that is missing (never installed, or taken out by `clove agents remove` or by hand) stays missing, and one you edited (a hook taken out of `settings.json`, say) stays as you left it; `clove doctor` and `clove agents status` still call it outdated, and `clove agents install` puts it back. An older clove (the app and the CLI at different versions) never rewrites what a newer one wrote.
+Only pieces clove wrote and nobody changed since are rewritten. `~/.clove/agents.json` keeps the version that last wrote the setup and a hash of clove's part of each file. A skill new in this version (like `clove-tune`) is added where clove's own skill is installed. Any other piece that is missing (never installed, or taken out by `clove agents remove` or by hand) stays missing, and one you edited (a hook taken out of `settings.json`, say) stays as you left it; `clove doctor` and `clove agents status` still call it outdated, and `clove agents install` puts it back. An older clove (the app and the CLI at different versions) never rewrites what a newer one wrote.
 
 When clove's version hasn't changed, the check reads that one small file and nothing else.
 

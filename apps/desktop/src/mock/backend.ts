@@ -46,6 +46,7 @@ import {
 } from "./fixtures";
 import { mockConversation, mockPaths, mockSessions, mockSources, mockUnwatch, mockWatch } from "./sessions";
 import { mockStats } from "./stats";
+import { mockSuggestions } from "./suggestions";
 
 const repos = seed();
 /** Roots in the order `set_repo_order` saved; others follow by name. */
@@ -227,6 +228,8 @@ const FIELDS: [string, string, string, FieldKind, string | null, string][] = [
   ["agents.auto_update", "update agents", "agents", { type: "bool" }, "true", "refresh agent setup on upgrade"],
 ];
 const LAYER_IDS: Layer[] = ["all", "team", "you"];
+// Suggestions "added to your config" per repo, so they leave the list.
+const appliedSuggestions = new Map<string, string[]>();
 const settings = new Map<string, Record<string, string>[]>();
 
 function mockFields(r: MockRepo): FieldState[] {
@@ -1217,6 +1220,20 @@ const commands: CommandHandlers = {
       root,
       get(root).clones.map((c) => c.name),
     );
+  },
+  setup_suggestions: (a) => {
+    const r = get(a.root);
+    const applied = appliedSuggestions.get(a.root) ?? [];
+    const all = mockSuggestions(
+      a.root,
+      repoName(a.root),
+      r.clones.map((c) => c.name),
+    );
+    return { ...all, suggestions: all.suggestions.filter((s) => !applied.includes(s.name)) };
+  },
+  apply_suggestion: (a) => {
+    appliedSuggestions.set(a.root, [...(appliedSuggestions.get(a.root) ?? []), a.name]);
+    return `/Users/ada/.config/clove/repos/${repoName(a.root)}.toml`;
   },
   session_conversation: (a) => mockConversation(a.id, a.end, a.limit, a.start),
   session_paths: (a) => mockPaths(a.cwd, a.paths),

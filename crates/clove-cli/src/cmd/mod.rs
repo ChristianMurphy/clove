@@ -22,6 +22,7 @@ mod sessions;
 mod shell_init;
 mod stats;
 mod status;
+mod suggest;
 mod trash;
 mod update;
 
@@ -72,6 +73,7 @@ pub fn run(ctx: &Ctx, cmd: Option<&Cmd>) -> Result<()> {
         Cmd::Prune(a) => prune::prune(ctx, a),
         Cmd::Log(a) => prune::log(ctx, a),
         Cmd::Stats(a) => stats::stats(ctx, a),
+        Cmd::Suggest(a) => suggest::suggest(ctx, a),
         Cmd::Gc(a) => prune::gc(ctx, a),
         Cmd::Config(a) => config::config(ctx, a),
         Cmd::Repos(a) => repos::repos(ctx, a),

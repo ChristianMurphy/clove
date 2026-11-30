@@ -74,6 +74,10 @@ pub enum Effect {
     LoadSessions {
         root: PathBuf,
     },
+    /// Read the repo's setup suggestions from its clones' agent sessions.
+    LoadSuggestions {
+        root: PathBuf,
+    },
     /// Hand the terminal to an agent rejoining session `id`; back when it exits.
     Resume {
         id: String,
@@ -110,6 +114,9 @@ pub const PROCS_OPEN_MS: u64 = 3000;
 pub const SESSIONS_MS: u64 = 60_000;
 /// The same while the sessions list is open (live markers move).
 pub const SESSIONS_OPEN_MS: u64 = 10_000;
+/// How often the setup suggestions are read again: only logs that changed
+/// are, but a busy agent's log changes all the time.
+pub const SUGGEST_MS: u64 = 15 * 60 * 1000;
 /// How often an open TUI looks for a new clove (clove-core caches the check
 /// for 5 minutes).
 pub const UPGRADE_CHECK_MS: u64 = 5 * 60 * 1000;
@@ -166,6 +173,8 @@ pub struct App {
     pub procs: HashMap<PathBuf, Procs>,
     /// Agent sessions linked to each clone, per repo.
     pub sessions: HashMap<PathBuf, clove_core::sessions::Links>,
+    /// Setup suggestions, per repo.
+    pub suggestions: HashMap<PathBuf, clove_core::suggest::Report>,
 }
 
 /// When to load, scan and check again: what ran last, and what runs now.
@@ -189,6 +198,9 @@ pub struct Polling {
     /// When the current repo's sessions were last linked; None: now.
     pub sessions_ms: Option<u64>,
     pub sessions_loading: bool,
+    /// When the current repo's setup suggestions were last read; None: now.
+    pub suggest_ms: Option<u64>,
+    pub suggest_loading: bool,
     /// The terminal has focus (terminals that don't say count as focused).
     pub focused: bool,
 }
@@ -267,6 +279,7 @@ impl App {
             folds: HashMap::new(),
             procs: HashMap::new(),
             sessions: HashMap::new(),
+            suggestions: HashMap::new(),
         }
     }
 
@@ -488,6 +501,21 @@ impl App {
                 .is_none_or(|t| self.now_ms.saturating_sub(t) >= every)
     }
 
+    /// Time to read the setup suggestions again: on opening them, then
+    /// every [`SUGGEST_MS`] while the main view shows.
+    pub fn needs_suggestions(&self) -> bool {
+        matches!(&self.modal, None | Some(Modal::Suggest(_)))
+            && self.poll.focused
+            && !self.poll.suggest_loading
+            && self
+                .current()
+                .is_some_and(|d| !d.clones.is_empty() || matches!(self.modal, Some(Modal::Suggest(_))))
+            && self
+                .poll
+                .suggest_ms
+                .is_none_or(|t| self.now_ms.saturating_sub(t) >= SUGGEST_MS)
+    }
+
     /// The agent sessions linked to clone `name` of the current repo, once linked.
     pub fn sessions_of(&self, name: &str) -> Option<&Vec<clove_core::sessions::Link>> {
         self.sessions.get(&self.repo()?.root)?.get(name)
@@ -700,6 +728,7 @@ impl App {
             }
             Msg::Procs { root, result } => self.on_procs(root, result),
             Msg::Sessions { root, result } => self.on_sessions(root, result),
+            Msg::Suggestions { root, result } => self.on_suggestions(root, result),
             Msg::Checkpoints { root, name, result } => self.on_checkpoints(root, name, result),
             Msg::Diff { root, name, result } => self.on_diff(root, name, result),
             Msg::DiffHighlighted => {}
@@ -899,6 +928,7 @@ impl App {
             Modal::Close(f) => self.close_key(f, k),
             Modal::Gc(g) => self.gc_key(g, k),
             Modal::Doctor(d) => self.doctor_key(d, k),
+            Modal::Suggest(v) => self.suggest_key(v, k),
             Modal::Removals(v) => self.removals_key(v, k),
             Modal::Trash(v) => self.trash_key(v, k),
             Modal::Stats(v) => self.stats_key(v, k),

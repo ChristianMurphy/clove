@@ -862,6 +862,31 @@ pub async fn clone_sessions(root: PathBuf) -> CmdResult<clove_core::sessions::Li
     block(move || Ok(Clove::open(&root)?.sessions()?.0)).await
 }
 
+/// Setup suggestions learned from the agent sessions that ran in the repo's
+/// clones (`clove suggest`). The first call reads each session; later ones
+/// only the logs that changed.
+#[tauri::command]
+pub async fn setup_suggestions(root: PathBuf) -> CmdResult<clove_core::suggest::Report> {
+    block(move || Clove::open(&root)?.suggestions()).await
+}
+
+/// Adds suggestion `name` to the personal config for the repo
+/// (`~/.config/clove/repos/<repo>.toml`); returns that file.
+#[tauri::command]
+pub async fn apply_suggestion(root: PathBuf, name: String) -> CmdResult<PathBuf> {
+    block(move || {
+        let c = Clove::open(&root)?;
+        let r = c.suggestions()?;
+        let s = r
+            .suggestions
+            .iter()
+            .find(|s| s.name == name)
+            .ok_or_else(|| anyhow::anyhow!("no suggestion named {name}"))?;
+        c.apply_suggestion(s)
+    })
+    .await
+}
+
 /// A page of a session's conversation: the `limit` lines before `end`
 /// (the last ones when null), or from `start` on when given (a live tail). The log's line index stays in memory, so
 /// paging back through a 500 MB log reads only the lines asked for.

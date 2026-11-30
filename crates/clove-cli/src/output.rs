@@ -187,6 +187,12 @@ pub struct SessionResume<'a> {
 }
 
 #[derive(Serialize)]
+pub struct Applied<'a> {
+    pub applied: &'a str,
+    pub path: &'a std::path::Path,
+}
+
+#[derive(Serialize)]
 pub struct PsStop {
     pub clones: BTreeMap<String, Stopped>,
     pub not_found: Vec<i32>,

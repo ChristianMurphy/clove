@@ -9,6 +9,7 @@ import { RepoGraph } from "@/components/repo-graph";
 import { Segmented } from "@/components/segmented";
 import { Shortcut } from "@/components/shortcut";
 import { RepoMark } from "@/components/sidebar";
+import { SuggestionsBadge } from "@/components/suggestions";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorktreeList } from "@/components/worktree-list";
@@ -83,6 +84,7 @@ export function RepoPage() {
           <Copy className="size-3 opacity-0 group-hover:opacity-70" />
         </button>
         <div data-tauri-drag-region className="h-full flex-1" />
+        <SuggestionsBadge root={repo.root} />
         <Segmented
           label="Repository view"
           value={view}

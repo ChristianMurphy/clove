@@ -27,6 +27,10 @@ struct Stamp {
     /// TUI or app start says so.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     unseen: Vec<String>,
+    /// Every target this version knew, installed or not: one missing from
+    /// it is new in a later version. Absent from stamps of older versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    known: Option<Vec<PathBuf>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -119,9 +123,22 @@ fn check_with(
 
 /// Rewrites the outdated targets clove left as they are. Without a stamp (a
 /// clove from before stamps wrote them) every outdated one counts as clove's.
+/// A skill new since the stamp is added where clove's own skill is.
 fn refresh(env: &Env, stamp: Option<&Stamp>) -> Vec<String> {
-    let keep: Vec<PathBuf> = agents::fingerprinted(env)
+    let all = agents::fingerprinted(env);
+    let state = |p: &Path| all.iter().find(|(t, _)| t.path == p).map(|(t, _)| t.state);
+    let known = stamp.and_then(|s| s.known.as_ref());
+    let new: Vec<PathBuf> = agents::extra_skills(env)
         .into_iter()
+        .filter(|(extra, main)| {
+            state(extra) == Some(State::Missing)
+                && state(main).is_some_and(|s| s != State::Missing)
+                && known.is_none_or(|k| !k.contains(extra))
+        })
+        .map(|(extra, _)| extra)
+        .collect();
+    let keep: Vec<PathBuf> = all
+        .iter()
         .filter(|(t, print)| {
             t.state == State::Outdated
                 && !t
@@ -130,7 +147,8 @@ fn refresh(env: &Env, stamp: Option<&Stamp>) -> Vec<String> {
                     .is_ok_and(|m| m.file_type().is_symlink())
                 && stamp.is_none_or(|s| s.written.get(&t.path) == Some(print))
         })
-        .map(|(t, _)| t.path)
+        .map(|(t, _)| t.path.clone())
+        .chain(new)
         .collect();
     if keep.is_empty() {
         return vec![];
@@ -144,9 +162,11 @@ fn refresh(env: &Env, stamp: Option<&Stamp>) -> Vec<String> {
 }
 
 fn stamp_of(env: &Env, version: &str) -> Stamp {
+    let all = agents::fingerprinted(env);
     Stamp {
         version: version.to_string(),
-        written: agents::fingerprinted(env)
+        known: Some(all.iter().map(|(t, _)| t.path.clone()).collect()),
+        written: all
             .into_iter()
             .filter(|(t, _)| t.state != State::Missing)
             .map(|(t, print)| (t.path, print))
@@ -260,6 +280,28 @@ mod tests {
         let settings = std::fs::read_to_string(h.claude("settings.json")).unwrap();
         assert!(settings.contains("\"theme\"") && settings.contains("clove hook attention"));
         assert_eq!(h.check("0.2.0", true), None, "silent once the version is stamped");
+    }
+
+    #[test]
+    fn a_new_skill_is_added_where_cloves_skill_is() {
+        let h = Home::new();
+        agents::apply_in(&h.home, true).unwrap();
+        let tune = h.claude("skills/clove-tune/SKILL.md");
+        std::fs::remove_dir_all(tune.parent().unwrap()).unwrap();
+        // A stamp from before the tune skill: it lists no `known` targets.
+        let old = Stamp {
+            version: "0.1.0".into(),
+            ..Default::default()
+        };
+        save(&h.state.join(STAMP), &old);
+        let u = h.check("0.2.0", true).unwrap();
+        assert_eq!(u.what, ["Claude Code tune skill"]);
+        assert_eq!(h.state("Claude Code tune skill"), State::Installed);
+
+        // Taken out by hand under a version that knew it: it stays out.
+        std::fs::remove_dir_all(tune.parent().unwrap()).unwrap();
+        assert_eq!(h.check("0.3.0", true), None);
+        assert_eq!(h.state("Claude Code tune skill"), State::Missing);
     }
 
     #[test]

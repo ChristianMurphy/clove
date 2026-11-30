@@ -186,6 +186,42 @@ export type Strength = "made" | "strong" | "medium" | "weak";
 /** A session linked to a clone (`clove_core::sessions::Link`). */
 export type SessionLink = AgentSession & { strength: Strength; why: string };
 
+/** One `clove suggest` suggestion: a step, and why (`suggest::Suggestion`). */
+export type SetupSuggestion = {
+  name: string;
+  kind: "install" | "codegen" | "build";
+  /** Where it runs in the worktree ("" for its root). */
+  dir: string;
+  step: Partial<Step> & { name: string };
+  /** The step as an `[[add_step]]` table. */
+  toml: string;
+  confidence: "low" | "medium" | "high";
+  score: number;
+  /** team: fits `.clove.toml`; you: names this machine's paths. */
+  scope: "team" | "you";
+  evidence: {
+    clones: string[];
+    sessions: { source: string; id: string }[];
+    runs: number;
+    early: number;
+    fixes: number;
+    confirmed: number;
+    commands: { text: string; count: number }[];
+    errors: { text: string; count: number }[];
+  };
+};
+
+export type SetupSuggestions = {
+  repo: string;
+  sessions: number;
+  clones: number;
+  suggestions: SetupSuggestion[];
+  /** Commands agents ran that a step already runs. */
+  covered: { step: string; dir: string; command: string; clones: number }[];
+  /** Some logs had more to read than one call reads; the next goes on. */
+  partial: boolean;
+};
+
 /** Linked sessions by clone name, strongest and latest first. */
 export type CloneSessions = Record<string, SessionLink[]>;
 
@@ -214,6 +250,8 @@ export type ConvItem =
       error: boolean;
       agent: string | null;
       view?: ToolView;
+      /** The folder it ran in, when the log says. */
+      cwd?: string;
       at: number;
     };
 

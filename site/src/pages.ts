@@ -16,6 +16,7 @@ const ORDER = [
   "commands",
   "configuration",
   "freshness",
+  "suggestions",
   "cleanup",
   "agents",
   "internals",

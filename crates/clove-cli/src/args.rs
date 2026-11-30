@@ -154,6 +154,11 @@ pub enum Cmd {
     /// How fast clones come: median and p90, where the time goes, which
     /// clones reran setup, golden image builds, and the recent creations.
     Stats(StatsArgs),
+    /// Setup steps to add, learned from the agent sessions that ran in this
+    /// repo's clones: installs, builds and codegen agents ran by hand in 2
+    /// clones or more, each with its evidence and an `[[add_step]]` to paste.
+    /// Reads the agents' logs on this machine; writes nothing unless --apply.
+    Suggest(SuggestArgs),
     /// Find leftovers from interrupted operations.
     Gc(GcArgs),
     /// Show the resolved config and where it comes from, or edit one layer.
@@ -750,6 +755,20 @@ pub struct StatsArgs {
     /// Every repo clove manages, not just this one.
     #[arg(long)]
     pub all_repos: bool,
+}
+
+#[derive(Args)]
+pub struct SuggestArgs {
+    /// A repo clove manages, by name (default: the one you are in).
+    #[arg(long, add = ArgValueCompleter::new(complete::repos))]
+    pub repo: Option<String>,
+    /// Add this suggestion to your config for the repo
+    /// (~/.config/clove/repos/<repo>.toml); asks first in a terminal.
+    #[arg(long, value_name = "NAME")]
+    pub apply: Option<String>,
+    /// With --apply: don't ask.
+    #[arg(short, long, requires = "apply")]
+    pub yes: bool,
 }
 
 #[derive(Args)]

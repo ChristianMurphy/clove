@@ -318,6 +318,35 @@ function Features() {
         />
       </Feature>
       <Feature
+        kicker="clove suggest"
+        title={<>Setup steps, {em("learned from your agents.")}</>}
+        copy="Agents in fresh clones keep building workspace packages, generating clients and installing stray projects by hand. clove reads their sessions, finds the fixes that showed up in more than one clone, and turns each into an [[add_step]] with its evidence. Ask an agent to tune clove and it tests them in a throwaway clone first."
+      >
+        <Term title="~/src/mono">
+          <L>
+            <Prompt cmd="clove" args="suggest" />
+          </L>
+          <L at={250} c="var(--muted)">
+            mono: read 41 agent sessions that ran in 23 clones
+          </L>
+          <L at={450}>1. prisma-generate-packages-api high</L>
+          <L at={550} c="var(--muted)">
+            {"   ran ×6 npx prisma generate"}
+          </L>
+          <L at={650} c="var(--muted)">
+            {"   after ×3 Error: Cannot find module '.prisma/client/default'"}
+          </L>
+          <L at={850}>2. build-api-deps high</L>
+          <L at={950} c="var(--muted)">
+            {"   ran ×4 pnpm --filter '@acme/api^...' build"}
+          </L>
+          <L at={1150} c="var(--bottle)">
+            {'   [[add_step]] name = "build-api-deps" ...'}
+          </L>
+        </Term>
+      </Feature>
+      <Feature
+        flip
         kicker="clove ps"
         title={<>What runs in a clone, {em("stopped before it goes.")}</>}
         copy="Shells, dev servers, editors and agents working in a clone, with the app they run under and their ports. Removing a clone stops them first; helpers like git's fsmonitor are stopped on their own."
@@ -339,7 +368,6 @@ function Features() {
         </Term>
       </Feature>
       <Feature
-        flip
         kicker="clove env · teardown"
         title={<>Every clone {em("on its own ports.")}</>}
         copy="Setup steps, clove run and your shell know which clone they're in: CLOVE_CLONE, CLOVE_BRANCH, a port offset no other clone has, and a CLOVE_ID that survives renames. A step's teardown stops what its setup started before the clone goes."

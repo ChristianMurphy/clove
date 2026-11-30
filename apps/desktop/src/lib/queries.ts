@@ -27,6 +27,7 @@ export const keys = {
   processes: (root: string) => ["processes", root] as const,
   sessions: (root: string) => ["sessions", root] as const,
   sessionSources: ["session-sources"] as const,
+  suggestions: (root: string) => ["suggestions", root] as const,
   config: (root: string) => ["config", root] as const,
   prs: (root: string) => ["prs", root] as const,
   service: ["service"] as const,
@@ -61,7 +62,17 @@ export function useRepoChanges() {
         predicate: (q) => {
           const k = String(q.queryKey[0]);
           if (only) return only.includes(k);
-          return !["prs-check", "doctor", "apps", "shell", "repo-candidates", "init-preview", "upgrade"].includes(k);
+          // Suggestions read agent logs: only the repo page and its dialog ask.
+          return ![
+            "prs-check",
+            "doctor",
+            "apps",
+            "shell",
+            "repo-candidates",
+            "init-preview",
+            "upgrade",
+            "suggestions",
+          ].includes(k);
         },
       });
     });
@@ -147,6 +158,39 @@ export function useSessions(root: string | undefined) {
     enabled: !!root,
     refetchInterval: active ? SESSIONS_MS : false,
     staleTime: 10_000,
+  });
+}
+
+/**
+ * Setup suggestions from the agent sessions in the repo's clones. Read when
+ * the repo page opens and when their dialog does, never on a timer, focus or
+ * file change; clove-core reads only what the logs gained since.
+ */
+export function useSuggestions(root: string | undefined) {
+  return useQuery({
+    queryKey: keys.suggestions(root ?? ""),
+    queryFn: () => api.suggestions(root as string),
+    enabled: !!root,
+    staleTime: 0,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: false,
+  });
+}
+
+/** Adds a suggestion to the personal config for the repo, and says so. */
+export function useApplySuggestion(root: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => api.applySuggestion(root, name),
+    onSuccess: (path, name) => {
+      toast.success(`Added ${name}`, { description: `${path}. Refresh the golden image to build it in.` });
+      void qc.invalidateQueries({ queryKey: keys.suggestions(root) });
+      void qc.invalidateQueries({ queryKey: keys.config(root) });
+      void qc.invalidateQueries({ queryKey: keys.status(root) });
+    },
+    onError: (e) => toast.error(String(e)),
   });
 }
 
