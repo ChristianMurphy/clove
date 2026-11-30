@@ -16,9 +16,7 @@ brew link -q --force --overwrite "php@$PHP_VERSION" >/dev/null 2>&1 || true
 # gtr refuses to run while a git config directory is group- or world-writable,
 # as Homebrew's etc is on CI runners and tart images.
 etc="$(brew --prefix)/etc"
-if [ -n "$(find "$etc" -maxdepth 0 -perm -g+w -o -maxdepth 0 -perm -o+w)" ]; then
-  chmod go-w "$etc" 2>/dev/null || sudo chmod go-w "$etc"
-fi
+chmod go-w "$etc" 2>/dev/null || sudo chmod go-w "$etc"
 
 mkdir -p "$HOME/.local/bin"
 export PATH="$HOME/.local/bin:$PATH"
