@@ -27,7 +27,7 @@ Keys of `~/.config/clove/config.toml`, `.clove.toml` and `~/.config/clove/repos/
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `detect` | bool | `true` | detect steps from repo files when none are configured |
-| `nested_installs` | integer | `10` | nested projects with their own lockfile whose installs are warmed, per kind (js, python, go, ...); a kind above it gets none and doctor names them; 0 turns them off |
+| `nested_installs` | integer | `25` | nested projects with their own lockfile whose installs are warmed, per kind (js, python, go, ...); a kind above it gets none, and init, config, status and doctor name them; 0 turns them off |
 
 ## freshness
 

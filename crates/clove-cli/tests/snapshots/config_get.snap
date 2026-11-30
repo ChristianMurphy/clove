@@ -14,7 +14,7 @@ exec  auto  default
 env  default
 copy  detected  default
 detect  true  default
-nested_installs  10  default
+nested_installs  25  default
 refresh.auto  false  team
 refresh.max_age  [T]  default
 refresh.max_behind  0  team

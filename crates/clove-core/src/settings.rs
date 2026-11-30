@@ -604,8 +604,11 @@ warm = \"pnpm install\"
             exec: config::Exec::Auto,
             env: Default::default(),
             steps: vec![],
+            step_origins: vec![],
+            step_overlaps: vec![],
             steps_detected: true,
             nested_installs: 10,
+            nested: Default::default(),
             copy: None,
             refresh: config::RefreshPolicy {
                 auto: true,

@@ -59,7 +59,8 @@ pub struct FileConfig {
     /// Replaces the detected steps.
     #[serde(rename = "step", skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<Step>,
-    /// Appended after the detected or configured steps.
+    /// Appended after the detected or configured steps; one named like an
+    /// earlier step replaces it, in its place.
     #[serde(rename = "add_step", skip_serializing_if = "Vec::is_empty")]
     pub add_steps: Vec<Step>,
 }
@@ -260,8 +261,8 @@ pub const FIELDS: &[Field] = &[
         "nested installs",
         "steps",
         Kind::Int,
-        Is("10"),
-        "nested projects with their own lockfile whose installs are warmed, per kind (js, python, go, ...); a kind above it gets none and doctor names them; 0 turns them off",
+        Is("25"),
+        "nested projects with their own lockfile whose installs are warmed, per kind (js, python, go, ...); a kind above it gets none, and init, config, status and doctor name them; 0 turns them off",
     ),
     field(
         "refresh.auto",
@@ -501,6 +502,121 @@ impl Default for Step {
     }
 }
 
+/// Where a resolved step comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepOrigin {
+    /// Detected from the repo's files.
+    Detected,
+    /// A `[[step]]`.
+    Configured,
+    /// An `[[add_step]]` with a new name.
+    Added,
+    /// An `[[add_step]]` named like an earlier step (detected, configured or
+    /// added by a lower layer): it took that step's place.
+    Overrides,
+}
+
+impl StepOrigin {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Detected => "detected",
+            Self::Configured => "configured",
+            Self::Added => "added",
+            Self::Overrides => "overrides",
+        }
+    }
+}
+
+/// `base` (detected or `[[step]]`s) plus every layer's `[[add_step]]`s, in
+/// layer order. One named like a step already there replaces it in place, so
+/// a detected step keeps its turn with the repo's own command.
+fn merge_steps(base: Vec<Step>, detected: bool, layers: &[FileConfig]) -> (Vec<Step>, Vec<StepOrigin>) {
+    let first = if detected {
+        StepOrigin::Detected
+    } else {
+        StepOrigin::Configured
+    };
+    let mut origins = vec![first; base.len()];
+    let mut steps = base;
+    for s in layers.iter().flat_map(|l| &l.add_steps) {
+        match steps.iter().position(|x| x.name == s.name) {
+            Some(i) => {
+                steps[i] = s.clone();
+                origins[i] = StepOrigin::Overrides;
+            }
+            None => {
+                steps.push(s.clone());
+                origins.push(StepOrigin::Added);
+            }
+        }
+    }
+    (steps, origins)
+}
+
+/// An added step that runs a detected step's tool in that step's directory,
+/// under another name, so both run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StepOverlap {
+    pub step: String,
+    pub detected: String,
+    pub dir: String,
+}
+
+impl StepOverlap {
+    pub fn message(&self) -> String {
+        format!(
+            "{} runs in {} like the detected {}, so both run: name it {} to replace it, or remove it",
+            self.step, self.dir, self.detected, self.detected
+        )
+    }
+}
+
+/// The dir a step's commands `cd` into first ("" for none).
+fn step_dir(s: &Step) -> Option<String> {
+    let cmd = s.warm.as_deref().or(s.setup.as_deref())?;
+    let (dir, _) = cmd.strip_prefix("cd ")?.split_once(" && ")?;
+    Some(
+        dir.trim()
+            .trim_matches(|c| c == '\'' || c == '"')
+            .trim_end_matches('/')
+            .to_string(),
+    )
+}
+
+/// Added steps whose command `cd`s into a detected step's directory and runs
+/// its tool there. A build step in that dir is flagged too: the message says
+/// how to replace, not that it must.
+fn overlaps(steps: &[Step], origins: &[StepOrigin]) -> Vec<StepOverlap> {
+    let mut out = vec![];
+    for (s, o) in steps.iter().zip(origins) {
+        if *o != StepOrigin::Added {
+            continue;
+        }
+        let Some(dir) = step_dir(s) else { continue };
+        let runs = |bin: &str| {
+            [&s.warm, &s.setup]
+                .into_iter()
+                .flatten()
+                .any(|c| c.split_whitespace().any(|w| w == bin))
+        };
+        for (d, od) in steps.iter().zip(origins) {
+            let bin = d.tool.as_deref().and_then(crate::toolchains::get).map(|t| t.bin);
+            if *od == StepOrigin::Detected
+                && step_dir(d).as_deref() == Some(dir.as_str())
+                && bin.is_some_and(runs)
+            {
+                out.push(StepOverlap {
+                    step: s.name.clone(),
+                    detected: d.name.clone(),
+                    dir: dir.clone(),
+                });
+            }
+        }
+    }
+    out
+}
+
 fn is_true(b: &bool) -> bool {
     *b
 }
@@ -517,9 +633,15 @@ pub struct Config {
     pub exec: Exec,
     pub env: BTreeMap<String, String>,
     pub steps: Vec<Step>,
+    /// Where each of `steps` comes from, in the same order.
+    pub step_origins: Vec<StepOrigin>,
+    /// Added steps that look like a detected one under another name: both run.
+    pub step_overlaps: Vec<StepOverlap>,
     pub steps_detected: bool,
     /// Nested projects detection installs at most.
     pub nested_installs: usize,
+    /// What detection warms and leaves out; empty when steps are configured.
+    pub nested: detect::NestedPlan,
     /// Explicit copy pathspecs, or None to detect env-like ignored files.
     pub copy: Option<Vec<String>>,
     pub refresh: RefreshPolicy,
@@ -645,14 +767,16 @@ impl Config {
         let nested_installs =
             pick(&layers, |l| l.nested_installs).map_or(detect::DEFAULT_NESTED_INSTALLS, |n| n as usize);
         let configured = layers.iter().rev().find(|l| !l.steps.is_empty());
-        let (mut steps, steps_detected) = match configured {
-            Some(l) => (l.steps.clone(), false),
-            None if detect_on => (detect::steps(repo_root, nested_installs), true),
-            None => (vec![], false),
+        let (steps, steps_detected, nested) = match configured {
+            Some(l) => (l.steps.clone(), false, Default::default()),
+            None if detect_on => {
+                let d = detect::detect(repo_root, nested_installs);
+                (d.steps, true, d.plan)
+            }
+            None => (vec![], false, Default::default()),
         };
-        for l in &layers {
-            steps.extend(l.add_steps.iter().cloned());
-        }
+        let (mut steps, step_origins) = merge_steps(steps, steps_detected, &layers);
+        let step_overlaps = overlaps(&steps, &step_origins);
         for s in &mut steps {
             if s.tool.is_none() {
                 s.tool = crate::toolchains::infer(s).map(str::to_string);
@@ -670,8 +794,11 @@ impl Config {
             exec: detect::resolve_exec(exec, repo_root),
             env,
             steps,
+            step_origins,
+            step_overlaps,
             steps_detected,
             nested_installs,
+            nested,
             copy: pick(&layers, |l| l.copy.clone()),
             refresh: RefreshPolicy {
                 auto: pick(&layers, |l| l.refresh.as_ref().and_then(|r| r.auto)).unwrap_or(true),
@@ -810,6 +937,92 @@ mod layer_tests {
         assert_eq!(tools, [Some("pnpm"), None]);
         assert!(c.steps_detected);
         assert_eq!(c.sources.len(), 3);
+        assert_eq!(c.step_origins, [StepOrigin::Detected, StepOrigin::Added]);
+    }
+
+    #[test]
+    fn an_add_step_named_like_a_step_replaces_it_in_place() {
+        let step = |name: &str, warm: &str| Step {
+            name: name.into(),
+            warm: Some(warm.into()),
+            ..Default::default()
+        };
+        let detected = vec![
+            step("mix", "mix deps.get"),
+            step("bun-assets", "cd assets && bun install"),
+        ];
+        let team = FileConfig {
+            add_steps: vec![
+                step("bun-assets", "cd assets && bun install --frozen-lockfile"),
+                step("services", "docker compose up -d"),
+            ],
+            ..Default::default()
+        };
+        let you = FileConfig {
+            add_steps: vec![step("services", "true")],
+            ..Default::default()
+        };
+        let (steps, origins) = merge_steps(detected.clone(), true, &[team, you]);
+        let got: Vec<(&str, &str)> = steps
+            .iter()
+            .map(|s| (s.name.as_str(), s.warm.as_deref().unwrap()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("mix", "mix deps.get"),
+                ("bun-assets", "cd assets && bun install --frozen-lockfile"),
+                ("services", "true"),
+            ]
+        );
+        use StepOrigin::*;
+        assert_eq!(origins, [Detected, Overrides, Overrides]);
+        let (_, origins) = merge_steps(detected, false, &[]);
+        assert_eq!(origins, [Configured, Configured]);
+    }
+
+    #[test]
+    fn an_added_step_under_another_name_for_a_detected_project_is_flagged() {
+        let step = |name: &str, warm: &str, tool: Option<&str>| Step {
+            name: name.into(),
+            warm: Some(warm.into()),
+            tool: tool.map(Into::into),
+            ..Default::default()
+        };
+        let detected = vec![
+            step("pnpm", "pnpm install --frozen-lockfile", Some("pnpm")),
+            step(
+                "pnpm-packages-scylladb-manager-ui-web",
+                "cd packages/scylladb/manager-ui/web && pnpm install --frozen-lockfile",
+                Some("pnpm"),
+            ),
+        ];
+        let you = FileConfig {
+            add_steps: vec![
+                step(
+                    "pnpm-scylladb-manager-ui-web",
+                    "cd packages/scylladb/manager-ui/web && pnpm install --ignore-workspace --frozen-lockfile",
+                    None,
+                ),
+                step(
+                    "backboard-prisma",
+                    "cd packages/backboard && pnpm run generate:prisma",
+                    None,
+                ),
+                step("pnpm", "pnpm install", None),
+            ],
+            ..Default::default()
+        };
+        let (steps, origins) = merge_steps(detected, true, &[you]);
+        assert_eq!(
+            overlaps(&steps, &origins),
+            [StepOverlap {
+                step: "pnpm-scylladb-manager-ui-web".into(),
+                detected: "pnpm-packages-scylladb-manager-ui-web".into(),
+                dir: "packages/scylladb/manager-ui/web".into(),
+            }],
+            "the same name overrides; another dir is no overlap"
+        );
     }
 }
 

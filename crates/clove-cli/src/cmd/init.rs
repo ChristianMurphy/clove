@@ -211,20 +211,7 @@ fn print_plan(p: &clove_core::InitPreview) {
             eprintln!("    {:<w$}  {}", s.name, paint(DIM, cmd));
         }
     }
-    if !p.nested_skipped.is_empty() {
-        let shown: Vec<_> = p.nested_skipped.iter().take(4).map(String::as_str).collect();
-        let more = p.nested_skipped.len() - shown.len();
-        eprintln!(
-            "  nested  {} projects not warmed: {}{}",
-            p.nested_skipped.len(),
-            shown.join(", "),
-            if more > 0 {
-                format!(" and {more} more")
-            } else {
-                String::new()
-            }
-        );
-    }
+    print_nested_notes(&p.nested_notes);
     if !p.copy.is_empty() {
         eprintln!("  copy    {}", p.copy.join(", "));
     }
@@ -243,5 +230,21 @@ fn print_plan(p: &clove_core::InitPreview) {
     for m in &p.machine {
         let color = if m.level == Level::Fail { RED } else { YELLOW };
         eprintln!("  {} {}: {}", paint(color, "!"), m.name, m.detail);
+    }
+}
+
+/// Nested projects detection left out, and why: every dir, so nothing is
+/// dropped without a word.
+pub fn print_nested_notes(notes: &[clove_core::detect::NestedNote]) {
+    for n in notes {
+        let mark = if n.warn {
+            paint(YELLOW, "!")
+        } else {
+            paint(DIM, "·")
+        };
+        eprintln!("  nested  {mark} {}", n.what);
+        for d in &n.dirs {
+            eprintln!("            {}", paint(DIM, d));
+        }
     }
 }

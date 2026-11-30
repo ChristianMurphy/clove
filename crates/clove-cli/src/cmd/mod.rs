@@ -6,7 +6,7 @@ mod diff;
 mod doctor;
 mod goto;
 mod hook;
-mod init;
+pub(crate) mod init;
 mod list;
 mod mount;
 mod new;
