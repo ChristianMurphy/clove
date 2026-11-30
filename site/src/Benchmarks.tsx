@@ -497,12 +497,12 @@ export function Benchmarks() {
           <Section
             id="releases"
             kicker="release history"
-            title="clove new, release by release"
+            title="clove, release by release"
             copy={
               <>
-                On every release tag, {code("bench_new")} times {code("clove new")} on a synthetic
-                repo with 5,000 tracked files and 20,000 ignored ones, to catch slowdowns early.
-                macOS only for now.
+                Each release's own CLI, timed on the same synthetic monorepo: 36,000 tracked files,
+                100,000 ignored ones and a uv project. A smaller repo is below it. Every new release
+                is added when it ships, to catch slowdowns early. macOS only for now.
               </>
             }
           >
