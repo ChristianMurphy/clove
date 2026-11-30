@@ -117,7 +117,7 @@ def target_tart(args):
         raise SystemExit("copying this checkout into the VM failed")
     script = f"""set -euo pipefail
 {pre}
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH:/usr/sbin:/sbin"
 cd ~/clove-bench-src
 [ -f ~/.cargo/env ] && . ~/.cargo/env
 eval "$(cd ~ && mise env -s bash)"
