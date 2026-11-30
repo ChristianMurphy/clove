@@ -185,6 +185,7 @@ REPOS = {
         "drop": {
             "mix-iframe": "a separate app for the iframe server; `mix setup` doesn't touch it",
             "mix-proto": "protobuf definitions; `mix setup` doesn't touch them",
+            "cargo-rel-app-src-tauri": "the desktop app's Rust build, which its guide doesn't ask for",
         },
         "add": [{
             "name": "assets",
