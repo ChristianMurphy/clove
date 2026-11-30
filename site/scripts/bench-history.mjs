@@ -38,6 +38,11 @@ function semver(a, b) {
 
 const round = (ms) => Math.round(ms * 10) / 10;
 
+function push(lists, k, v) {
+  if (!lists[k]) lists[k] = [];
+  lists[k].push(v);
+}
+
 function quantile(sorted, q) {
   const i = (sorted.length - 1) * q;
   const lo = Math.floor(i);
@@ -59,8 +64,7 @@ function stats(samples) {
 function mode(runs) {
   const steps = {};
   for (const r of runs)
-    for (const row of r.steps)
-      for (const [k, v] of Object.entries(row)) (steps[k] ??= []).push(v);
+    for (const row of r.steps) for (const [k, v] of Object.entries(row)) push(steps, k, v);
   const out = {
     new: stats(runs.flatMap((r) => r.new_ms)),
     rm: stats(runs.flatMap((r) => r.rm_ms)),
@@ -98,7 +102,8 @@ async function add(args) {
   }
   const byWorkload = Map.groupBy(reports, (r) => r.workload ?? "small");
   for (const [workload, group] of byWorkload) {
-    const w = (history.workloads[workload] ??= { method: null, releases: [], skipped: [] });
+    history.workloads[workload] ??= { method: null, releases: [], skipped: [] };
+    const w = history.workloads[workload];
     const r0 = group[0];
     w.method = {
       ...r0.params,
@@ -141,7 +146,7 @@ function addRelease(w, reports, tag, runner, run) {
   const failed = rows.filter((x) => x.error);
   const initSteps = {};
   for (const x of ok)
-    for (const [k, v] of Object.entries(x.init_steps ?? {})) (initSteps[k] ??= []).push(v);
+    for (const [k, v] of Object.entries(x.init_steps ?? {})) push(initSteps, k, v);
   w.releases.push({
     version,
     date: ok.find((x) => x.published)?.published ?? null,

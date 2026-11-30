@@ -246,16 +246,13 @@ setup = "echo ok > .bench-env"
 `;
   } else {
     deepTree(template, 100000, 7, ["pkgs", "@scope"], ["js", "js", "js", "d.ts", "json", "map"]);
-    deepTree(seed, 36000, 42, ["apps", "packages", "services", "libs", "tools"], [
-      "ts",
-      "tsx",
-      "js",
-      "json",
-      "md",
-      "py",
-      "go",
-      "css",
-    ]);
+    deepTree(
+      seed,
+      36000,
+      42,
+      ["apps", "packages", "services", "libs", "tools"],
+      ["ts", "tsx", "js", "json", "md", "py", "go", "css"],
+    );
     // No npm/pnpm lockfile, so no release detects a node step: node_modules
     // comes from the add_step below; uv.lock is detected by each release.
     fs.writeFileSync(path.join(seed, "deps.lock"), "{}\n");
@@ -288,7 +285,8 @@ function download(tag) {
   const view = spawnSync("gh", ["release", "view", tag, "--json", "publishedAt,assets"], {
     encoding: "utf8",
   });
-  if (view.status !== 0 && /not found/i.test(view.stderr)) return { skipped: "tag without a release" };
+  if (view.status !== 0 && /not found/i.test(view.stderr))
+    return { skipped: "tag without a release" };
   const meta = JSON.parse(view.stdout);
   const asset = meta.assets.find((a) => a.name === `clove-${tag}-${TARGET}.tar.gz`);
   if (!asset) return { skipped: `no ${TARGET} release asset` };
@@ -429,7 +427,8 @@ function benchRelease(name, bin) {
       r.new_ms.push(round(nw.ms));
       r.rm_ms.push(round(rm.ms));
       r.steps.push(steps);
-      if (info?.failed_steps?.length) (r.failed_steps ??= []).push(...info.failed_steps);
+      if (info?.failed_steps?.length)
+        r.failed_steps = [...(r.failed_steps ?? []), ...info.failed_steps];
       if (m === "spare" && !("claim spare" in steps)) r.missed_spare++;
     }
     return r;
