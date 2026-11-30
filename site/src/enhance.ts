@@ -1,6 +1,8 @@
 // Progressive enhancement for the prerendered page: copy buttons and the
 // reveal-on-enter animations. Without it, the page shows everything, still.
 
+import { benchTooltips } from "./bench/tooltip";
+
 function copyButtons() {
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
     if (!navigator.clipboard) continue;
@@ -178,4 +180,5 @@ export function enhance() {
   copyButtons();
   reveals();
   navState();
+  benchTooltips();
 }
