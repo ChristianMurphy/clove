@@ -13,7 +13,7 @@
 // Workloads:
 //   small  bench_new's repo: 5,000 tracked files, 20,000 ignored; explicit
 //          steps; git as found on the PATH.
-//   mono   a monorepo-sized one: 36,000 tracked files in a deep tree of mixed
+//   mono   a monorepo-sized one (~10 min per release with 10 cycles): 36,000 tracked files in a deep tree of mixed
 //          sizes, 100,000 ignored under node_modules, and a uv project with
 //          three editable packages that each release sets up with its own
 //          detected uv step; git is /usr/bin/git, the Xcode launcher.
@@ -285,7 +285,11 @@ setup = "echo ok > .bench-env"
 /* ------------------------------------------------------------ binaries */
 
 function download(tag) {
-  const meta = JSON.parse(sh("gh", ["release", "view", tag, "--json", "publishedAt,assets"]));
+  const view = spawnSync("gh", ["release", "view", tag, "--json", "publishedAt,assets"], {
+    encoding: "utf8",
+  });
+  if (view.status !== 0 && /not found/i.test(view.stderr)) return { skipped: "tag without a release" };
+  const meta = JSON.parse(view.stdout);
   const asset = meta.assets.find((a) => a.name === `clove-${tag}-${TARGET}.tar.gz`);
   if (!asset) return { skipped: `no ${TARGET} release asset` };
   const dir = path.join(work, "bin", tag);
@@ -406,9 +410,9 @@ function benchRelease(name, bin) {
   log(`${name}: init ${Math.round(init.ms)} ms`);
 
   let n = 0;
-  const mode = (m) => {
+  const mode = (m, count = cycles) => {
     const r = { new_ms: [], rm_ms: [], steps: [], missed_spare: 0 };
-    for (let i = 0; i < warmup + cycles; i++) {
+    for (let i = 0; i < warmup + count; i++) {
       if (m === "spare") spareReady();
       quiet();
       const branch = `bench-${m}-${++n}`;
@@ -450,7 +454,8 @@ function benchRelease(name, bin) {
        c=$(git commit-tree $(git write-tree) -p origin/main -m moved)
        git update-ref refs/remotes/origin/main $c`,
     );
-    res.moved = mode("moved");
+    // Half the cycles: on this repo each one takes ~10 s, rm included.
+    res.moved = mode("moved", Math.ceil(cycles / 2));
   }
   return res;
 }

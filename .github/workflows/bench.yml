@@ -61,7 +61,8 @@ jobs:
               sleep 30
             done
           elif [ "$tags" = all ]; then
-            tags=$(gh release list --limit 500 --json tagName -q '.[].tagName' | sort -V | tr '\n' ' ')
+            # Tags, not releases: a tag without a release is listed as skipped.
+            tags=$(gh api "repos/$GH_REPO/tags" --paginate -q '.[].name' | grep '^v' | sort -V | tr '\n' ' ')
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
           workloads="$INPUT_WORKLOAD"
