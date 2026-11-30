@@ -139,6 +139,8 @@ jobs:
         run: |
           node site/scripts/bench-history.mjs add results/*/bench-release.json --runner macos-26 \
             --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # Formatted as the site's lint wants it.
+          cd site && npx --yes @biomejs/biome@2.6.9 format --write src/data/bench-history.json
       - name: Open a PR
         run: |
           set -- $TAGS

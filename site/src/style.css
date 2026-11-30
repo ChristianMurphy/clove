@@ -578,6 +578,18 @@ html:not(.js) .spark {
   border-collapse: collapse;
   font-size: 0.95rem;
 }
+/* On a phone, wide tables scroll on their own and long paths break, so the
+   page doesn't scroll sideways. */
+@media (max-width: 760px) {
+  .doc table {
+    display: block;
+    overflow-x: auto;
+  }
+  .doc :not(pre) > code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 .doc th,
 .doc td {
   text-align: left;
