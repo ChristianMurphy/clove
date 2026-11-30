@@ -168,8 +168,11 @@ fn config() -> Config {
             watch: vec!["pnpm-lock.yaml".into()],
             ..Default::default()
         }],
+        step_origins: vec![clove_core::config::StepOrigin::Detected],
+        step_overlaps: vec![],
         steps_detected: true,
         nested_installs: 10,
+        nested: Default::default(),
         copy: None,
         refresh: RefreshPolicy {
             auto: true,
@@ -766,6 +769,36 @@ fn writes(fx: &[Effect]) -> Vec<(String, Layer, Option<String>)> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn settings_show_where_steps_come_from_and_what_was_left_out() {
+    use clove_core::config::StepOrigin;
+    use clove_core::detect::NestedNote;
+    let mut app = app();
+    for d in app.data.values_mut() {
+        d.config.step_origins = vec![StepOrigin::Overrides];
+        d.config.step_overlaps = vec![clove_core::config::StepOverlap {
+            step: "web".into(),
+            detected: "pnpm-web".into(),
+            dir: "web".into(),
+        }];
+        d.config.nested.notes = vec![NestedNote {
+            warn: true,
+            what: "go: 3 nested projects, more than nested_installs (2), so none get installed".into(),
+            dirs: vec!["svc/a".into(), "svc/b".into(), "svc/c".into()],
+        }];
+    }
+    key(&mut app, KeyCode::Char('s'));
+    let (s, _) = render(&mut app, 120, 80);
+    for want in [
+        "deps  overrides",
+        "! web runs in web like the detected pnpm-web",
+        "! go: 3 nested projects",
+        "svc/c",
+    ] {
+        assert!(s.contains(want), "{want:?} missing:\n{s}");
+    }
 }
 
 #[test]

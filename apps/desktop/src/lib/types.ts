@@ -368,7 +368,7 @@ export type InitPreview = {
   base_found: boolean;
   steps: PreviewStep[];
   steps_detected: boolean;
-  nested_skipped: string[];
+  nested_notes: NestedNote[];
   copy: string[];
   exec: "auto" | "direnv" | "mise" | "none";
   image_size: string;
@@ -458,6 +458,12 @@ export type Freshness = {
   refreshing: number | null;
 };
 
+/** Nested projects detection left out, and why. `warn`: they get nothing warmed. */
+export type NestedNote = { warn: boolean; what: string; dirs: string[] };
+
+/** Where a step comes from: an add_step named like an earlier step overrides it in place. */
+export type StepOrigin = "detected" | "configured" | "added" | "overrides";
+
 export type Config = {
   base: string;
   clone_root: string;
@@ -468,7 +474,13 @@ export type Config = {
   exec: "auto" | "direnv" | "mise" | "none";
   env: Record<string, string>;
   steps: Step[];
+  /** Per step, in the same order. */
+  step_origins: StepOrigin[];
+  /** Added steps that install a detected project under another name: both run. */
+  step_overlaps: { step: string; detected: string; dir: string }[];
   steps_detected: boolean;
+  nested_installs: number;
+  nested: { notes: NestedNote[] };
   /** Configured copy pathspecs, or null when env-like ignored files are detected. */
   copy: string[] | null;
   refresh: { auto: boolean; max_age_secs: number; max_behind: number };

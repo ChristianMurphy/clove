@@ -112,8 +112,8 @@ So for Rust on macOS this is a clove limitation, not a benchmark setting: any bu
 Starting from the detected steps showed four problems in `clove init`'s detection on these repos:
 
 - **next.js**: three `cargo build --workspace --all-targets` (the Turbopack workspace and two others), hours of compiling no JavaScript contributor runs. Rust builds are detected for any `Cargo.lock` up to three levels down.
-- **cal.com**: `bun install` in `packages/embeds/embed-core`, which has a stray `bun.lock` but is part of the yarn workspace. bun runs the root's postinstall again from there, which repeats the Prisma and type builds and failed: in `clove init` on Linux, in the warm-up on macOS.
-- **airflow**: its two UIs live five levels down, past the three levels detection looks at, so their installs and builds had to be added by hand.
+- **cal.com**: `bun install` in `packages/embeds/embed-core`, which has a stray `bun.lock` but is part of the yarn workspace. bun runs the root's postinstall again from there, which repeats the Prisma and type builds and failed: in `clove init` on Linux, in the warm-up on macOS. Detection now leaves workspace members to their workspace.
+- **airflow**: its two UIs live five levels down, past the three levels detection looked at, so their installs and builds had to be added by hand. Detection now looks at any depth; the builds are still steps to add.
 - **zed**: `pnpm install` in `script/danger` fails (`ERR_PNPM_IGNORED_BUILDS`): the project pins no pnpm version, and the one corepack picks refuses unapproved build scripts. And `cargo build --workspace --all-targets` builds every test and example, where the docs build only the app.
 
 ### Caveats

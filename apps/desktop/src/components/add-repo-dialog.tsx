@@ -11,6 +11,7 @@ import { isMac } from "@/lib/platform";
 import { useInitPreview, useRepoCandidates, useRepos } from "@/lib/queries";
 import type { InitPreview } from "@/lib/types";
 import { setUi, useUi } from "@/lib/ui";
+import { NestedNotes } from "./nested-notes";
 import { OpCard, StatusIcon } from "./ops-panel";
 import { Shortcut } from "./shortcut";
 
@@ -248,13 +249,11 @@ function PreviewDetails({ p }: { p: InitPreview }) {
             {p.steps_detected ? "detected from the repo's files" : "from .clove.toml"}
           </div>
         </dd>
-        {p.nested_skipped.length > 0 && (
+        {p.nested_notes.length > 0 && (
           <>
-            <dt className="text-muted-foreground">Not warmed</dt>
+            <dt className="text-muted-foreground">Nested</dt>
             <dd className="text-muted-foreground">
-              {p.nested_skipped.length} nested projects (too many to build by default):{" "}
-              <span className="font-mono text-[11.5px]">{p.nested_skipped.slice(0, 6).join(", ")}</span>
-              {p.nested_skipped.length > 6 && ` and ${p.nested_skipped.length - 6} more`}
+              <NestedNotes notes={p.nested_notes} />
             </dd>
           </>
         )}

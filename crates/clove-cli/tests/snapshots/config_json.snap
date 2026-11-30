@@ -23,8 +23,21 @@ exit: 0
       ]
     }
   ],
+  "step_origins": [
+    "configured"
+  ],
+  "step_overlaps": [],
   "steps_detected": false,
-  "nested_installs": 10,
+  "nested_installs": 25,
+  "nested": {
+    "installs": [],
+    "skipped_installs": [],
+    "skipped_groups": [],
+    "builds": [],
+    "skipped_builds": [],
+    "members": [],
+    "notes": []
+  },
   "copy": null,
   "refresh": {
     "auto": false,

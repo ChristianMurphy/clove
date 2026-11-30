@@ -860,8 +860,8 @@ Arguments:
             pathspecs
           - detect:             detect steps from repo files when none are configured
           - nested_installs:    nested projects with their own lockfile whose installs are warmed,
-            per kind (js, python, go, ...); a kind above it gets none and doctor names them; 0 turns
-            them off
+            per kind (js, python, go, ...); a kind above it gets none, and init, config, status and
+            doctor name them; 0 turns them off
           - refresh.auto:       refresh in the background when a new clone finds the image stale
           - refresh.max_age:    stale after this long, e.g. 12h, 2d
           - refresh.max_behind: stale when the base is this many commits past the golden commit
@@ -910,8 +910,8 @@ Arguments:
             pathspecs
           - detect:             detect steps from repo files when none are configured
           - nested_installs:    nested projects with their own lockfile whose installs are warmed,
-            per kind (js, python, go, ...); a kind above it gets none and doctor names them; 0 turns
-            them off
+            per kind (js, python, go, ...); a kind above it gets none, and init, config, status and
+            doctor name them; 0 turns them off
           - refresh.auto:       refresh in the background when a new clone finds the image stale
           - refresh.max_age:    stale after this long, e.g. 12h, 2d
           - refresh.max_behind: stale when the base is this many commits past the golden commit
@@ -973,8 +973,8 @@ Arguments:
             pathspecs
           - detect:             detect steps from repo files when none are configured
           - nested_installs:    nested projects with their own lockfile whose installs are warmed,
-            per kind (js, python, go, ...); a kind above it gets none and doctor names them; 0 turns
-            them off
+            per kind (js, python, go, ...); a kind above it gets none, and init, config, status and
+            doctor name them; 0 turns them off
           - refresh.auto:       refresh in the background when a new clone finds the image stale
           - refresh.max_age:    stale after this long, e.g. 12h, 2d
           - refresh.max_behind: stale when the base is this many commits past the golden commit

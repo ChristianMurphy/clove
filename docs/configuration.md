@@ -11,7 +11,8 @@ Every key with its type and default: [configuration reference](reference/configu
   - Ruby (Bundler), PHP (Composer), Go, Gradle or Maven (with a wrapper, or `mvn` installed), .NET (`packages.lock.json`), Dart or Flutter, Elixir (Mix), SwiftPM, CocoaPods, Zig
   - Rust builds: cargo
 - Anything else (codegen, a build) is a step you add. `clove suggest` proposes some, from what agents ran by hand in your clones. → [Setup suggestions](suggestions.md)
-- `clove config` shows what it found; `clove config --write` saves it to `.clove.toml` so the team gets the same setup.
+- `clove config` shows what it found, where each step comes from (detected, configured, added, or an override of a detected one) and which nested projects it left out; `clove config --write` saves the steps to `.clove.toml` so the team gets the same setup.
+- **Run order:** environments, then installs kind by kind with JavaScript last, then builds. JavaScript goes last because a JS project can import what another package manager puts in the tree: Phoenix assets import `deps/phoenix` from `mix deps.get`, Laravel assets read `vendor/` from Composer.
 
 ```toml
 base = "origin/main"
@@ -36,13 +37,15 @@ setup = "make generate"
 watch = ["proto/"]
 ```
 
-**Nested projects** with their own lockfile (a `site/`, a Tauri app, a monorepo's packages kept outside its workspace) are warmed too:
+**Nested projects** with their own lockfile (a `site/`, a Tauri app, a monorepo's packages kept outside its workspace, a frontend seven levels down with `--ignore-workspace`) are warmed too, at any depth:
 
-- **Dependency installs** (everything above but environments and cargo): up to `nested_installs` per kind (JavaScript, Python, Go, JVM, ...), 10 by default. Clones share them, and each reruns only when its own lockfile changes. A kind with more nested projects than the limit gets none of them installed, rather than an arbitrary few, and the other kinds are unaffected; `clove status` and `clove doctor` name the skipped ones. Raise the limit, or add steps for the ones you work on. `0` turns nested installs off.
+- **Which lockfiles count:** ones git tracks and doesn't ignore. Git's index is the walk, so untracked copies, other worktrees and submodules' contents are never seen, and every `.gitignore` applies. Lockfiles below a dir named like a sample, a copy or build output are skipped: `node_modules`, `vendor`, `third_party`, `target`, `dist`, `.venv`, `fixtures`, `__fixtures__`, `testdata`, `test`, `tests`, `__tests__`, `__mocks__`, `__snapshots__`, `examples`, `samples`, `templates`, `scaffolds` and a few spellings of each.
+- **Workspace members are left to their workspace.** A lockfile in a dir that a parent project's workspace lists as a member (pnpm's `pnpm-workspace.yaml`, `workspaces` in `package.json` for npm, yarn and bun, uv's `[tool.uv.workspace]`, `go.work`, cargo's `[workspace]`) is a stray: the parent's install covers it, and installing it again can rerun the root's scripts. A project outside the globs, or excluded with `!`, keeps its own step; for pnpm, one below a `pnpm-workspace.yaml` with no workspace file of its own installs with `--ignore-workspace`, since a plain `pnpm install` there would install the parent workspace.
+- **Dependency installs** (everything above but environments and cargo): up to `nested_installs` per kind (JavaScript, Python, Go, JVM, ...), 25 by default. Clones share them, and each reruns only when its own lockfile changes. A kind with more nested projects than the limit gets none of them installed, rather than an arbitrary few, and the other kinds are unaffected. Nothing goes silently: `clove init`, `clove config`, `clove status`, `clove doctor`, the terminal UI's settings and the app's settings list every project left out, and why. Raise the limit, or add steps for the ones you work on. `0` turns nested installs off.
 - **Rust builds** (cargo): up to 3, since compiling is the costly part.
 
 ```toml
-nested_installs = 15
+nested_installs = 40
 ```
 
 **Local-only files** like `.env` or `.envrc.local` never reach a fresh checkout. clove:
@@ -78,7 +81,13 @@ auto_update = true   # after an upgrade, refresh what `clove agents install` wro
 ```
 
 - Steps run inside the repo's environment (`direnv exec` or `mise exec`).
-- `[[step]]` replaces the detected steps; `[[add_step]]` appends to them.
+- `[[step]]` replaces the detected steps; `[[add_step]]` appends to them. An `[[add_step]]` named like a detected step (or one from `[[step]]`, or an `[[add_step]]` in an earlier layer) replaces that step in its place, so it keeps its turn in the run order. `clove config` marks it `overrides`. An `[[add_step]]` under another name that runs a detected step's tool in that step's directory (`cd <dir> && pnpm install`) doesn't replace it, so both run; `clove config`, the terminal UI and the app flag it and name the detected step to rename it to. For example, to build only the default crate instead of every target:
+
+  ```toml
+  [[add_step]]
+  name = "cargo"          # the detected step's name
+  warm = "cargo build"
+  ```
 - `tool` names the toolchain a step runs: `mise`, `direnv`, `pnpm`, `bun`, `yarn`, `npm`, `deno`, `uv`, `poetry`, `pdm`, `bundler`, `composer`, `go`, `gradle`, `maven`, `dotnet`, `flutter`, `dart`, `mix`, `swiftpm`, `cocoapods`, `zig` or `cargo`. Detected steps have it. It makes `clove doctor` check the tool is on PATH and applies what clove does for it: pnpm's shared store, Poetry's in-project venv, moving Python venvs into each clone before setup. Left out, it comes from the step's name for the original eight (`uv`, `uv-api`) or, for pnpm, from a command that runs it. `clove doctor` flags an id it doesn't know.
 - Settings layer in this order, last wins:
   1. `~/.config/clove/config.toml`: personal defaults for every repo

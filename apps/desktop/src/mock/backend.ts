@@ -22,6 +22,7 @@ import type {
   GoldenStatus,
   InitPreview,
   Layer,
+  NestedNote,
   OpRequest,
   Refs,
   Renamed,
@@ -94,6 +95,19 @@ function mockCheckpoint(root: string, name: string, label: string | null, auto =
   return cp;
 }
 /** Processes "holding" a mock clone, so a plain rewind is refused. */
+const MONOREPO_NOTES: NestedNote[] = [
+  {
+    warn: true,
+    what: "go: 27 nested projects, more than nested_installs (25), so none get installed",
+    dirs: Array.from({ length: 27 }, (_, i) => `services/svc-${String(i).padStart(2, "0")}`),
+  },
+  {
+    warn: false,
+    what: "members of a parent workspace, installed with it",
+    dirs: ["packages/embed/core (root workspace)"],
+  },
+];
+
 const MOCK_BUSY: Record<string, string> = {
   "feat-onboarding-checklist": "zsh (pid 48213), node (pid 48390)",
 };
@@ -985,7 +999,7 @@ const commands: CommandHandlers = {
           : []),
       ],
       steps_detected: true,
-      nested_skipped: name === "monorepo" ? ["apps/a", "apps/b", "apps/c", "packages/ui", "packages/db"] : [],
+      nested_notes: name === "monorepo" ? MONOREPO_NOTES : [],
       copy: [".env.local"],
       exec: "mise",
       image_size: "300G",
@@ -1009,7 +1023,13 @@ const commands: CommandHandlers = {
         exec: "auto",
         env: {},
         steps: r.status.steps,
+        step_origins: r.status.steps.map((s) =>
+          s.name === "services" ? "added" : r.status.steps_detected ? "detected" : "configured",
+        ),
+        step_overlaps: [],
         steps_detected: r.status.steps_detected,
+        nested_installs: 25,
+        nested: { notes: r.status.name === "mono" ? MONOREPO_NOTES : [] },
         copy: null,
         refresh: { auto: true, max_age_secs: 86_400, max_behind: 100 },
         prune: { auto: false },
