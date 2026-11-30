@@ -223,7 +223,9 @@ class Ctx:
 
     def find_local_files(self):
         out = sh(["git", "ls-files", "-o", "-i", "--exclude-standard"], cwd=self.repo).splitlines()
-        return [f for f in out if f and (Path(f).name in LOCAL_FILES or Path(f).name.startswith(".env."))]
+        # Not the .env files packages ship inside node_modules and the like.
+        return [f for f in out if f and (Path(f).name in LOCAL_FILES or Path(f).name.startswith(".env."))
+                and not any(part in T.DEP_DIRS for part in Path(f).parts[:-1])]
 
     def find_dep_dirs(self):
         out = sh(["git", "ls-files", "-o", "-i", "--exclude-standard", "--directory"], cwd=self.repo).splitlines()
