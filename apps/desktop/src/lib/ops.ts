@@ -10,7 +10,17 @@ import { listen } from "./bridge";
 import { ms } from "./format";
 import { getPrefs } from "./prefs";
 import { restoreFromTrash } from "./restore";
-import type { CloneInfo, ErrorKind, OpEvent, OpFinished, OpRequest, OpStarted, Rewound, UpdateResult } from "./types";
+import type {
+  CloneInfo,
+  Closed,
+  ErrorKind,
+  OpEvent,
+  OpFinished,
+  OpRequest,
+  OpStarted,
+  Rewound,
+  UpdateResult,
+} from "./types";
 
 export type StepState = {
   name: string;
@@ -81,6 +91,8 @@ export function describe(req: OpRequest): { title: string; subject: string } {
       };
     case "remove":
       return { title: "Remove clone", subject: req.name };
+    case "close":
+      return { title: "Close PR and remove", subject: req.name };
     case "remove_worktree":
       return { title: "Remove git worktree", subject: repoName(req.path) };
     case "adopt":
@@ -314,6 +326,10 @@ export function doneTitle(op: Op): string {
     }
     case "remove":
       return trashId(op.result) ? `Moved ${op.subject} to the trash` : `Removed ${op.subject}`;
+    case "close": {
+      const d = op.result as Closed | null;
+      return d?.done.join(" · ") || `Closed ${op.subject}`;
+    }
     case "remove_worktree":
       return `Removed ${op.subject}`;
     case "adopt": {

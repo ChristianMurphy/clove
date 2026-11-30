@@ -62,6 +62,12 @@ pub enum Cmd {
     /// lacks stays, with a warning.
     #[command(visible_alias = "rm")]
     Remove(RemoveArgs),
+    /// Give up on a clone's pull request: close the PR on GitHub (via `gh`),
+    /// move the clone to the trash, delete its branch, and delete the remote
+    /// branch if it still points at the clone's commit. A merged or closed PR
+    /// is left as is; with no PR it does the rest. Refuses uncommitted
+    /// changes unless --force. Asks first, unless -y.
+    Close(CloseArgs),
     /// Bring a removed clone back from the trash at its path, files as they
     /// were (uncommitted and ignored ones too) with its checkpoints,
     /// registered with git again, its branch recreated if it was deleted.
@@ -461,6 +467,24 @@ pub struct AdoptArgs {
     /// Stay in the current directory (with shell integration, adopt cds by default).
     #[arg(long)]
     pub no_cd: bool,
+}
+
+#[derive(Args)]
+pub struct CloseArgs {
+    #[arg(add = ArgValueCompleter::new(complete::clones))]
+    pub clone: String,
+    /// Leave the branch on the remote.
+    #[arg(long)]
+    pub keep_remote: bool,
+    /// Comment posted on the PR as it closes.
+    #[arg(long, value_name = "TEXT")]
+    pub comment: Option<String>,
+    /// Close even with uncommitted changes: they go to the trash with the clone.
+    #[arg(short, long)]
+    pub force: bool,
+    /// Don't ask; needed without a terminal, and with --json.
+    #[arg(short, long)]
+    pub yes: bool,
 }
 
 #[derive(Args)]

@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::modals::adopt::AdoptForm;
+use crate::modals::close::{CloseForm, CloseItem};
 use crate::modals::doctor::DoctorView;
 use crate::modals::fork::ForkForm;
 use crate::modals::gc::GcView;
@@ -114,6 +115,11 @@ pub enum Task {
         /// Lift its `git worktree lock` first.
         unlock: bool,
     },
+    /// Close the clone's PR, remove it and its branches (`clove close`).
+    Close {
+        name: String,
+        opts: clove_core::CloseOptions,
+    },
     /// Give a clone a new name; its branch follows unless `keep_branch`.
     Rename {
         name: String,
@@ -202,6 +208,7 @@ pub enum Outcome {
     Rewound(clove_core::Rewound),
     Forked(CloneInfo),
     Renamed(Box<clove_core::Renamed>),
+    Closed(Box<clove_core::Closed>),
     Stopped(clove_core::Stopped),
     Restored(Box<clove_core::Restored>),
     Purged(Vec<clove_core::TrashItem>),
@@ -444,6 +451,7 @@ impl Job {
             Task::Rewind { name, id, .. } => format!("rewind {name} to {id}"),
             Task::Fork { from, name } => format!("fork {from} as {name}"),
             Task::Rename { name, to, .. } => format!("rename {name} to {to}"),
+            Task::Close { name, .. } => format!("close the PR of {name} and remove it"),
             Task::StopProcs { name, pids: None, .. } => format!("stop processes in {name}"),
             Task::StopProcs {
                 name, pids: Some(p), ..
@@ -486,6 +494,7 @@ impl Job {
     pub fn verb(&self) -> &'static str {
         match &self.task {
             Task::Remove { .. } | Task::RemoveTree { .. } | Task::RemoveWorktree { .. } => "removing",
+            Task::Close { .. } => "closing",
             Task::Checkpoint { .. } => "checkpointing",
             Task::Rewind { .. } => "rewinding",
             Task::Fork { .. } => "forking",
@@ -511,6 +520,7 @@ impl Job {
             | Task::StopProcs { name, .. }
             | Task::Fork { from: name, .. }
             | Task::Rename { name, .. }
+            | Task::Close { name, .. }
             | Task::Mount { name }
             | Task::Unmount { name }
             | Task::Update { name, .. } => Some(name),
@@ -739,6 +749,7 @@ pub enum Modal {
     New(NewForm),
     Remove(RemoveForm),
     Rename(RenameForm),
+    Close(CloseForm),
     Adopt(AdoptForm),
     Rewind(RewindView),
     Procs(ProcsView),
@@ -776,6 +787,8 @@ pub enum Hit {
     RemoveRow(RemoveItem),
     /// A rename-dialog row or button: focus it, toggle or press it.
     RenameRow(RenameItem),
+    /// A close-dialog row or button: focus it, toggle or press it.
+    CloseRow(CloseItem),
     /// A settings row: focus it.
     SettingsRow(SettingsAction),
     /// A "save to" choice in settings.

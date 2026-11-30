@@ -48,6 +48,17 @@ pub enum OpRequest {
         #[serde(default)]
         no_teardown: bool,
     },
+    /// `clove close`: close the clone's PR, remove it, delete its branches.
+    Close {
+        root: PathBuf,
+        name: String,
+        #[serde(default)]
+        force: bool,
+        #[serde(default)]
+        keep_remote: bool,
+        #[serde(default)]
+        comment: Option<String>,
+    },
     /// `git worktree remove` on a plain worktree, never forced.
     RemoveWorktree {
         root: PathBuf,
@@ -275,6 +286,34 @@ pub fn run(op: &OpRequest, r: &dyn clove_core::Reporter) -> anyhow::Result<serde
                     serde_json::json!({ "when_free": users })
                 }
             }
+        }
+        OpRequest::Close {
+            root,
+            name,
+            force,
+            keep_remote,
+            comment,
+        } => {
+            let opts = clove_core::CloseOptions {
+                force: *force,
+                keep_remote: *keep_remote,
+                comment: comment.clone(),
+            };
+            let c = Clove::open(root)?;
+            let plan = c.close_plan(name, &opts)?;
+            let done = c.close(&plan, &opts, r)?;
+            if !done.when_free.is_empty() {
+                let root = root.clone();
+                std::thread::spawn(move || {
+                    if let Ok(c) = Clove::open(&root) {
+                        let _ = c.wait_and_remove_pending(
+                            std::time::Duration::from_secs(12 * 3600),
+                            &clove_core::Silent,
+                        );
+                    }
+                });
+            }
+            serde_json::to_value(done)?
         }
         OpRequest::RemoveWorktree {
             root,

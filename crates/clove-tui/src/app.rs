@@ -896,6 +896,7 @@ impl App {
             Modal::Sessions(v) => self.sessions_key(v, k),
             Modal::Fork(f) => self.fork_key_input(f, k),
             Modal::Rename(f) => self.rename_key(f, k),
+            Modal::Close(f) => self.close_key(f, k),
             Modal::Gc(g) => self.gc_key(g, k),
             Modal::Doctor(d) => self.doctor_key(d, k),
             Modal::Removals(v) => self.removals_key(v, k),
@@ -1004,6 +1005,7 @@ impl App {
                     vec![]
                 }
                 Some(Hit::RenameRow(item)) => self.rename_row_click(item),
+                Some(Hit::CloseRow(item)) => self.close_row_click(item),
                 Some(Hit::Candidate(i)) => self.add_repo_click(i),
                 Some(Hit::Toast(i)) => {
                     if i < self.toasts.len() {

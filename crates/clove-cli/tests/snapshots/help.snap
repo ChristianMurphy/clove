@@ -22,6 +22,10 @@ Commands:
                changes only when --force (they're listed). Locked ones and commits on no branch
                always stay. The branch goes too unless --keep-branch; one holding unpushed commits
                the base lacks stays, with a warning [alias: rm]
+  close        Give up on a clone's pull request: close the PR on GitHub (via `gh`), move the clone
+               to the trash, delete its branch, and delete the remote branch if it still points at
+               the clone's commit. A merged or closed PR is left as is; with no PR it does the rest.
+               Refuses uncommitted changes unless --force. Asks first, unless -y
   restore      Bring a removed clone back from the trash at its path, files as they were
                (uncommitted and ignored ones too) with its checkpoints, registered with git again,
                its branch recreated if it was deleted. Refuses when the name is taken
@@ -223,6 +227,29 @@ Options:
                          removal goes on)
       --purge            Delete for good instead of moving to the trash
   -h, --help             Print help
+--- stderr
+$ clove close --help
+exit: 0
+--- stdout
+Give up on a clone's pull request: close the PR on GitHub (via `gh`), move the clone to the trash,
+delete its branch, and delete the remote branch if it still points at the clone's commit. A merged
+or closed PR is left as is; with no PR it does the rest. Refuses uncommitted changes unless --force.
+Asks first, unless -y
+
+Usage: clove close [OPTIONS] <CLONE>
+
+Arguments:
+  <CLONE>  
+
+Options:
+  -C <DIR>              Run as if started in <DIR>
+      --keep-remote     Leave the branch on the remote
+      --comment <TEXT>  Comment posted on the PR as it closes
+      --json            Machine-readable output on stdout
+  -f, --force           Close even with uncommitted changes: they go to the trash with the clone
+  -v, --verbose         Show every line of step output
+  -y, --yes             Don't ask; needed without a terminal, and with --json
+  -h, --help            Print help
 --- stderr
 $ clove restore --help
 exit: 0

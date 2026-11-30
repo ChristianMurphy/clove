@@ -14,6 +14,7 @@ import type {
   Cleanup,
   CloneInfo,
   CloneProcess,
+  Closed,
   CloveEvent,
   Discovered,
   FieldKind,
@@ -478,6 +479,56 @@ async function runOp(id: string, op: OpRequest): Promise<unknown> {
       r.clones = r.clones.filter((x) => x.name !== op.name);
       if (op.delete_branch && c.branch) dropBranch(id, r, c.branch, !c.ahead, r.status.base);
       return { trash: toTrash(r, c, "hand", null) };
+    }
+    case "close": {
+      const r = get(op.root);
+      const c = r.clones.find((x) => x.name === op.name);
+      if (!c) throw new Error(`no clone named \`${op.name}\``);
+      if (c.dirty && !op.force) {
+        await sleep(150);
+        throw new Error(
+          `\`${op.name}\` has uncommitted changes; commit them, or \`clove close --force ${op.name}\`: they go to the trash with the clone`,
+        );
+      }
+      const check = r.prs.find((m) => m.clone === c.name);
+      const pr = check?.pr ?? null;
+      const was = pr?.state;
+      const done: string[] = [];
+      const steps = [];
+      if (pr?.state === "open") steps.push({ step: "gh pr close", ms: 380 });
+      steps.push({ step: "unmount", ms: c.mounted ? 420 : 30 }, { step: "move to trash", ms: 60 });
+      if (c.branch && !op.keep_remote) steps.push({ step: "git push --delete", ms: 300 });
+      await play(id, steps);
+      if (pr?.state === "open") {
+        pr.state = "closed";
+        done.push(`closed PR #${pr.number}`);
+      }
+      r.clones = r.clones.filter((x) => x.name !== op.name);
+      toTrash(r, c, "hand", pr ? `clove close: PR #${pr.number}` : "clove close");
+      done.push(`moved ${c.name} to the trash: \`clove restore ${c.name}\` brings it back`);
+      if (c.branch) {
+        dropBranch(id, r, c.branch, true, r.status.base);
+        done.push(`deleted branch ${c.branch}`);
+        done.push(op.keep_remote ? `kept origin/${c.branch}` : `deleted origin/${c.branch}`);
+      }
+      const result: Closed = {
+        clone: c.name,
+        pr: pr
+          ? {
+              action: was === "open" ? "close" : was === "merged" ? "already_merged" : "already_closed",
+              number: pr.number,
+              url: pr.url,
+            }
+          : { action: "no_pr" },
+        remote: c.branch
+          ? { action: op.keep_remote ? "keep" : "delete", remote: "origin", branch: c.branch }
+          : { action: "absent" },
+        trashed: true,
+        when_free: [],
+        remote_deleted: !!c.branch && !op.keep_remote,
+        done,
+      };
+      return result;
     }
     case "remove_worktree": {
       const r = get(op.root);

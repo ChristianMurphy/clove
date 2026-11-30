@@ -35,6 +35,8 @@ clove rm feat-login              # unmount, move it to the trash, and delete the
                                  # --purge deletes for good instead of moving it to the trash
                                  # with forks: --with-forks removes them too (deepest first), --keep-forks leaves them; a terminal asks
                                  # runs the steps' teardown first: --strict-teardown keeps the clone if one fails, --no-teardown skips them
+clove close feat-login           # give up on it: close its PR, trash the clone, delete its branch here and on origin (asks; -y skips)
+                                 # --keep-remote keeps origin's branch, --comment "superseded by #12" posts on the PR
 clove prune                      # remove clones whose PR is merged, and their branches
 clove restore feat-login         # bring it back from the trash, files and checkpoints as they were (--as <name> when the name is taken)
 clove trash                      # removed clones that can come back: age, disk held (checkpoints included), how they went
@@ -169,6 +171,18 @@ Cost: nothing extra per call. The fields ride on the PR watcher's one GraphQL re
 - **It refuses while something works in the clone** (a shell, an editor, a dev server, an agent), naming them: they'd lose their working directory. Close them, or pass `--force`. A shell with clove's shell integration that runs the rename from inside the clone follows it to the new path.
 - **If it fails partway, everything goes back.** A rename that was killed is put back by the next rename or `clove gc --apply` (`clove doctor` points at it).
 - In the terminal UI, `N` renames the selected clone; in the desktop app, "Rename…" is in the clone's menu (on the list and on the map) and the command palette, and `r` renames the selected clone on the list.
+
+## Closing a PR
+
+`clove close <clone>` is for work you're dropping. It asks GitHub (through `gh`) for the clone's PR and shows what it will do, then:
+
+1. closes the PR, with `--comment` if given. A PR that's merged or closed already is left as it is; with no PR, this step is skipped.
+2. moves the clone to the trash, like `clove rm`. Uncommitted changes are refused unless `--force`, which sends them to the trash with the clone.
+3. deletes the local branch, and the remote one only if it still points at the clone's commit: if someone pushed since, it stays. The push carries a lease on that commit, so a push that lands in between still wins. `--keep-remote` leaves it.
+
+It asks before acting; `-y` skips that, and is needed without a terminal or with `--json`. The JSON says what happened to the PR (`close`, `already_merged`, `already_closed`, `no_pr`), the remote branch (`delete`, `keep_moved`, `keep`, `absent`) and the clone. `clove restore` brings the clone and its branch back; GitHub keeps the PR's commits, and a closed PR can be reopened.
+
+The terminal UI has it on `C`, and the app in a clone's menu as "Close PR and remove…". Both list the three steps before going ahead.
 
 ## Shell integration
 

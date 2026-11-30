@@ -522,6 +522,36 @@ fn stacked_detail() {
 }
 
 #[test]
+fn close_dialog_lists_what_it_does_and_needs_force_when_dirty() {
+    let mut app = app();
+    key(&mut app, KeyCode::Char('C'));
+    assert!(matches!(app.modal, Some(Modal::Close(_))));
+    assert_hints_bound(&app, "close");
+    let (s, _) = render(&mut app, 120, 32);
+    for want in [
+        "close feat-login",
+        "1. close its PR on GitHub, if it has one open",
+        "2. move feat-login to the trash",
+        "3. delete branch feat/login, and origin/feat/login",
+        "[ ] keep the remote branch",
+        "[ ] force: even with uncommitted changes",
+        "close PR & remove",
+    ] {
+        assert!(s.contains(want), "{want:?} missing:\n{s}");
+    }
+    // Dirty and not forced: it refuses and stays open.
+    let fx = key(&mut app, KeyCode::Enter);
+    assert!(fx.is_empty(), "{fx:?}");
+    assert!(matches!(app.modal, Some(Modal::Close(_))));
+    assert!(app.toasts.last().unwrap().text.contains("uncommitted changes"));
+    key(&mut app, KeyCode::Up);
+    key(&mut app, KeyCode::Char(' '));
+    let fx = key(&mut app, KeyCode::Enter);
+    assert!(matches!(fx.first(), Some(Effect::Spawn { .. })), "{fx:?}");
+    assert!(app.modal.is_none());
+}
+
+#[test]
 fn remove_dialog() {
     let mut app = app();
     key(&mut app, KeyCode::Char('d'));
@@ -3806,8 +3836,8 @@ fn sessions_relink_slowly_and_only_while_focused() {
 fn bound(app: &App, k: KeyEvent) -> bool {
     use crate::keys::{ASK, find};
     use crate::modals::{
-        doctor, fork, gc, help, job, log, new, procs, remove, rename, resolve, rewind, sessions, settings,
-        stats, trash,
+        close, doctor, fork, gc, help, job, log, new, procs, remove, rename, resolve, rewind, sessions,
+        settings, stats, trash,
     };
     match &app.modal {
         None if app.list.filtering => find(crate::list::FILTER, k).is_some(),
@@ -3816,6 +3846,7 @@ fn bound(app: &App, k: KeyEvent) -> bool {
         Some(Modal::New(_)) => find(new::KEYS, k).is_some(),
         Some(Modal::Remove(_)) => find(remove::KEYS, k).is_some(),
         Some(Modal::Rename(_)) => find(rename::KEYS, k).is_some(),
+        Some(Modal::Close(_)) => find(close::KEYS, k).is_some(),
         Some(Modal::Adopt(_)) => find(ASK, k).is_some(),
         Some(Modal::Fork(_)) => find(fork::KEYS, k).is_some(),
         Some(Modal::Rewind(v)) if v.busy.is_some() => find(ASK, k).is_some(),
