@@ -122,7 +122,8 @@ class Ctx:
                    DO_NOT_TRACK="1", GIT_TERMINAL_PROMPT="0",
                    # pnpm asks before it purges a node_modules it didn't make (a
                    # copied one), and aborts without a TTY. Answer yes, for everyone.
-                   npm_config_confirm_modules_purge="false")
+                   # pnpm 11 reads pnpm_config_*, older ones npm_config_*.
+                   npm_config_confirm_modules_purge="false", pnpm_config_confirm_modules_purge="false")
         env.pop("CI", None)
         if sys.platform == "darwin":
             # Keg-only Homebrew libraries that mysqlclient (airflow) and pg (mastodon) build against.
