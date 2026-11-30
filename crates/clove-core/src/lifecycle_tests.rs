@@ -525,6 +525,23 @@ fn assert_work(wt: &Path) {
 }
 
 #[test]
+fn trash_sizes_are_measured_once_for_every_caller() {
+    let (_t, c) = repo();
+    new(&c, "feat/x");
+    force_rm(&c, "feat-x");
+    let id = c.trash_entries()[0].id.clone();
+    let bytes = c.trash()[0].bytes;
+    assert!(bytes > 0);
+    // Measuring again would see this; within the TTL nobody measures again.
+    let extra = c.layout().trash_entry(&id).join("extra");
+    std::fs::write(&extra, vec![0u8; 1 << 20]).unwrap();
+    assert_eq!(c.trash()[0].bytes, bytes);
+    assert_eq!(c.trash_summary().bytes, bytes);
+    assert_eq!(c.status().unwrap().trash.bytes, bytes);
+    std::fs::remove_file(extra).unwrap();
+}
+
+#[test]
 fn rm_goes_to_the_trash_and_restore_brings_it_back_as_it_was() {
     let (_t, c) = repo();
     let info = new(&c, "feat/x");

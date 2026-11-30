@@ -116,6 +116,10 @@ fn live_checkpoint_refs(name: &str) -> String {
     format!("refs/clove/checkpoints/{name}/")
 }
 
+pub(crate) fn trash_bytes_key(root: &std::path::Path, id: &str) -> String {
+    format!("trash-bytes:{}:{id}", root.display())
+}
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('.') && sanitize_name(id) == id
 }
@@ -172,9 +176,15 @@ impl Clove {
     }
 
     fn item(&self, entry: TrashEntry) -> TrashItem {
-        let bytes = self
-            .store()
-            .map_or(0, |s| s.trash_bytes(&self.layout(), &entry.id));
+        let bytes = self.store().map_or(0, |s| {
+            let (layout, id) = (self.layout(), entry.id.clone());
+            crate::memo::get_aged_saved(
+                &trash_bytes_key(&self.root, &entry.id),
+                &self.trash_dir_of(&entry.id),
+                crate::memo::TRASH_SIZE_TTL,
+                move || s.trash_bytes(&layout, &id),
+            )
+        });
         TrashItem {
             expires_at: entry.at + self.config.trash.keep_secs,
             bytes,
@@ -183,6 +193,12 @@ impl Clove {
             ),
             entry,
         }
+    }
+
+    /// The entries of [`Self::trash`] without their sizes, which can take
+    /// seconds to measure.
+    pub fn trash_entries(&self) -> Vec<TrashEntry> {
+        self.entries()
     }
 
     /// Removed clones that can come back, newest first.

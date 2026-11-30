@@ -90,6 +90,16 @@ pub(crate) fn allocated_bytes(path: &Path) -> u64 {
 /// Uses APFS's ATTR_CMNEXT_PRIVATESIZE; falls back to allocated size.
 #[cfg(target_os = "macos")]
 pub(crate) fn private_bytes(path: &Path) -> u64 {
+    // The kernel walks every extent of the file for this, under a lock all
+    // callers share: on a big image one call takes seconds of system time,
+    // and concurrent calls only make each other slower. One at a time.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    private_bytes_now(path)
+}
+
+#[cfg(target_os = "macos")]
+fn private_bytes_now(path: &Path) -> u64 {
     let Ok(c) = CString::new(path.as_os_str().as_bytes()) else {
         return 0;
     };
@@ -404,5 +414,51 @@ mod private_size_tests {
             f.sync_all().unwrap();
         }
         assert!(super::private_bytes(&b) >= 4 << 20);
+    }
+
+    /// `cargo test -p clove-core --release -- --ignored private_size_under_load --nocapture`
+    /// A clone with 100k extents of its own, measured by 20 threads at once
+    /// (a UI's refetches piling up), raw and one call at a time.
+    #[test]
+    #[ignore]
+    fn private_size_under_load() {
+        use std::io::{Seek, SeekFrom, Write};
+        use std::time::Instant;
+        const BLOCKS: u64 = 100_000;
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (d.path().join("a"), d.path().join("b"));
+        let blk = vec![7u8; 4096];
+        let mut f = std::fs::File::create(&a).unwrap();
+        for i in 0..BLOCKS {
+            f.seek(SeekFrom::Start(i * 8192)).unwrap();
+            f.write_all(&blk).unwrap();
+        }
+        f.sync_all().unwrap();
+        super::clonefile(&a, &b).unwrap();
+        let mut f = std::fs::OpenOptions::new().write(true).open(&b).unwrap();
+        for i in (0..BLOCKS).step_by(2) {
+            f.seek(SeekFrom::Start(i * 8192)).unwrap();
+            f.write_all(&[9u8; 4096]).unwrap();
+        }
+        f.sync_all().unwrap();
+        let run = |name: &str, measure: fn(&std::path::Path) -> u64| {
+            let start = Instant::now();
+            std::thread::scope(|s| {
+                for _ in 0..20 {
+                    s.spawn(|| {
+                        for _ in 0..5 {
+                            measure(&b);
+                        }
+                    });
+                }
+            });
+            let ms = start.elapsed().as_millis();
+            println!("{name}: 100 calls on 20 threads in {ms} ms");
+        };
+        let one = Instant::now();
+        super::private_bytes_now(&b);
+        println!("one call alone: {} ms", one.elapsed().as_millis());
+        run("raw", super::private_bytes_now);
+        run("one at a time", super::private_bytes);
     }
 }

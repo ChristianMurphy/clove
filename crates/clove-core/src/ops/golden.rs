@@ -407,7 +407,7 @@ impl Clove {
         if !self.clone_names()?.is_empty() {
             bail!("remove the clones first (`clove ls`), or `clove rm --all`");
         }
-        let trashed = self.trash().len();
+        let trashed = self.trash_entries().len();
         if trashed > 0 {
             bail!(
                 "the trash holds {trashed} removed clone{}; `clove trash empty` deletes them for good",
