@@ -141,15 +141,16 @@ class Clove(Tool):
     def one_time(self):
         c = self.ctx
         if c.clove_inited():
-            return {}
+            return c.clove_init_record()
         self.write_config()
         t = time.monotonic()
         before = c.free()
         _, out = run("clove init -y --json", cwd=c.repo, env=c.env, log=c.log)
         s = time.monotonic() - t
-        c.mark_clove_inited()
         info = json.loads(out) if out.strip().startswith("{") else {}
-        return {"clove_init_s": s, "clove_init_disk_bytes": before - c.free(), "clove_init_timings": info.get("timings")}
+        got = {"clove_init_s": s, "clove_init_disk_bytes": before - c.free(), "clove_init_timings": info.get("timings")}
+        c.mark_clove_inited(got)
+        return got
 
     def prepare_run(self):
         """Untimed: the spare state this mode expects."""

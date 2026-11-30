@@ -191,8 +191,15 @@ class Ctx:
     def clove_inited(self):
         return (self.work / ".clove-inited").exists()
 
-    def mark_clove_inited(self):
-        (self.work / ".clove-inited").touch()
+    def mark_clove_inited(self, record):
+        # Kept with the work dir, so a result file started over keeps the init cost.
+        (self.work / ".clove-inited").write_text(json.dumps(record))
+
+    def clove_init_record(self):
+        try:
+            return json.loads((self.work / ".clove-inited").read_text() or "{}")
+        except (OSError, ValueError):
+            return {}
 
     # --- preparation ------------------------------------------------------
     def plan_steps(self, detected):
