@@ -1,5 +1,6 @@
 mod agents;
 mod checkpoints;
+mod close;
 mod config;
 mod diff;
 mod doctor;
@@ -44,6 +45,7 @@ pub fn run(ctx: &Ctx, cmd: Option<&Cmd>) -> Result<()> {
         Cmd::List(a) => list::list(ctx, a),
         Cmd::Adopt(a) => new::adopt(ctx, a),
         Cmd::Remove(a) => remove::remove(ctx, a),
+        Cmd::Close(a) => close::close(ctx, a),
         Cmd::Rename(a) => rename::rename(ctx, a),
         Cmd::Restore(a) => trash::restore(ctx, a),
         Cmd::Trash(a) => trash::trash(ctx, a),

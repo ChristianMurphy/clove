@@ -14,6 +14,8 @@ export type UiState = {
    */
   remove: { root: string; clones: CloneInfo[]; forks?: CloneInfo[] } | null;
   rename: { root: string; clone: CloneInfo } | null;
+  /** Close a clone's PR, then remove it and its branches (`clove close`). */
+  close: { root: string; clone: CloneInfo } | null;
   /** Remove plain git worktrees (one, or several picked). */
   removeWorktree: { root: string; worktrees: OtherWorktree[] } | null;
   /** Turn a plain git worktree into a clone. */
@@ -58,6 +60,7 @@ let state: UiState = {
   addRepo: false,
   remove: null,
   rename: null,
+  close: null,
   removeWorktree: null,
   adopt: null,
   openBulbs: {},

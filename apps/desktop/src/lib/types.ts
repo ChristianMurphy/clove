@@ -260,6 +260,18 @@ export type Rewound = {
   total_ms: number;
 };
 
+/** What `clove close` did (`clove_core::Closed`). */
+export type Closed = {
+  clone: string;
+  pr: { action: "close" | "already_merged" | "already_closed" | "no_pr"; number?: number; url?: string };
+  remote: { action: "delete" | "keep_moved" | "keep" | "absent"; remote?: string; branch?: string; tip?: string };
+  trashed: boolean;
+  when_free: string[];
+  remote_deleted: boolean;
+  /** One line per thing done or left alone. */
+  done: string[];
+};
+
 /** What a rename did (`clove_core::Renamed`). */
 export type Renamed = {
   from: string;
@@ -362,6 +374,7 @@ export type OpRequest =
       detach?: boolean;
     }
   | { kind: "remove"; root: string; name: string; force?: boolean; delete_branch?: boolean; no_teardown?: boolean }
+  | { kind: "close"; root: string; name: string; force?: boolean; keep_remote?: boolean; comment?: string | null }
   | { kind: "remove_worktree"; root: string; path: string; delete_branch?: boolean; force?: boolean; unlock?: boolean }
   | { kind: "adopt"; root: string; path: string; name?: string | null }
   | { kind: "deinit"; root: string }

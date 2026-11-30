@@ -7,8 +7,8 @@ use crate::fmt::{self, pad, trunc, trunc_left, width};
 use crate::keys::Hint;
 use crate::layout::{Cells, Cols, columns, empty_state, key_hit, kv, line_width, panel, put, row, scrollbar};
 use crate::modals::{
-    adopt, doctor, fork, gc, help, job, log, new, procs, remove, rename, resolve, rewind, sessions, settings,
-    stats, trash,
+    adopt, close, doctor, fork, gc, help, job, log, new, procs, remove, rename, resolve, rewind, sessions,
+    settings, stats, trash,
 };
 use crate::model::*;
 use crate::theme::*;
@@ -2090,6 +2090,7 @@ pub(crate) fn hints(app: &App) -> Vec<Hint> {
         Some(Modal::Sessions(_)) => sessions::hints(),
         Some(Modal::Adopt(a)) => adopt::hints(a),
         Some(Modal::Rename(f)) => rename::hints(f),
+        Some(Modal::Close(f)) => close::hints(f),
         Some(Modal::Remove(f)) => remove::hints(f),
         Some(Modal::Job(_)) => job::hints(),
         Some(Modal::Gc(g)) => gc::hints(g),
@@ -2308,6 +2309,7 @@ fn draw_modal(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, s: &Screen)
         Modal::Sessions(v) => sessions::draw(f, app, out, area, v),
         Modal::Fork(form) => fork::draw(f, app, out, area, form),
         Modal::Rename(r) => rename::draw(f, app, out, area, r),
+        Modal::Close(r) => close::draw(f, app, out, area, r),
         Modal::ResolveOffer(o) => resolve::draw(f, out, area, o),
         Modal::Gc(g) => gc::draw(f, app, out, area, g),
         Modal::Doctor(d) => doctor::draw(f, app, out, area, d),

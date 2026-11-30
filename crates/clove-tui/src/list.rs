@@ -149,6 +149,7 @@ impl App {
             Main::Fold(open) => self.fork_key(open),
             Main::FoldAll => self.toggle_all_forks(),
             Main::Rename => self.open_rename(),
+            Main::Close => self.open_close(),
             Main::Filter => self.list.filtering = true,
             Main::Help => self.modal = Some(Modal::Help),
             Main::Diff => return self.open_diff(),
@@ -505,6 +506,7 @@ pub enum Main {
     Fold(bool),
     FoldAll,
     Rename,
+    Close,
     Filter,
     Help,
     Diff,
@@ -578,6 +580,9 @@ pub const MAIN: &[Binding<Main>] = &[
         "N",
         "rename (its branch may follow)",
     ),
+    bind(&[Any(Char('C'))], "C", "close PR", Main::Close)
+        .tip("close its PR on GitHub, then remove it and its branches (asks first)")
+        .help("clones", "C", "close PR and remove (asks first)"),
     bind(&[Any(Char('/'))], "/", "filter", Main::Filter)
         .tip("filter clones by name or branch")
         .help("clones", "/", "filter by name or branch"),

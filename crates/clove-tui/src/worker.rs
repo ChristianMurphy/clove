@@ -329,6 +329,11 @@ fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Res
                 .map(|d| Outcome::Renamed(Box::new(d)))
                 .map_err(e)
         }
+        Task::Close { name, opts } => c
+            .close_plan(&name, &opts)
+            .and_then(|plan| c.close(&plan, &opts, r))
+            .map(|d| Outcome::Closed(Box::new(d)))
+            .map_err(e),
         Task::Update { name, step } => match step {
             UpdateStep::Run => c
                 .update(&name, &clove_core::update::UpdateOptions::default(), r)

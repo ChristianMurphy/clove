@@ -549,7 +549,7 @@ fn ensure_object(root: &Path, oid: &str, number: u32) {
 }
 
 /// (owner, repo) of the base's remote when it is on GitHub and `gh` exists.
-fn github_repo(root: &Path, base: &str) -> Option<(String, String)> {
+pub(crate) fn github_repo(root: &Path, base: &str) -> Option<(String, String)> {
     let remote = git::split_remote_ref(root, base)
         .map(|(r, _)| r)
         .unwrap_or_else(|| "origin".into());
@@ -573,7 +573,7 @@ fn which(bin: &str) -> bool {
 /// One GraphQL request for every (id, branch): PRs whose head is the branch
 /// (newest first, same repo only), or the PR itself for `pr/N` branches,
 /// with what PR attention needs (checks, review, mergeability).
-fn lookup_prs(
+pub(crate) fn lookup_prs(
     root: &Path,
     owner: &str,
     repo: &str,

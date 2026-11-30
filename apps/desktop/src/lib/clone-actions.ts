@@ -11,6 +11,7 @@ import {
   GitBranch,
   GitFork,
   GitPullRequestArrow,
+  GitPullRequestClosed,
   HardDrive,
   History,
   type LucideIcon,
@@ -47,6 +48,7 @@ export type CloneActionId =
   | "fork"
   | "mount"
   | "rename"
+  | "close"
   | "remove";
 
 /** Menus put a separator between groups. */
@@ -262,6 +264,15 @@ export function cloneActions(c: CloneInfo, env: CloneActionEnv, fx: CloneEffects
       keys: ["r"],
       enabled: true,
       run: () => fx.setUi({ rename: { root, clone: c } }),
+    },
+    {
+      id: "close",
+      label: "Close PR and remove…",
+      icon: GitPullRequestClosed,
+      group: "disk",
+      enabled: !!c.branch,
+      destructive: true,
+      run: () => fx.setUi({ close: { root, clone: c } }),
     },
     {
       id: "remove",

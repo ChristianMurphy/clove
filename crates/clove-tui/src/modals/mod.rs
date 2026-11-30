@@ -2,6 +2,7 @@
 //! work.
 
 pub mod adopt;
+pub mod close;
 pub mod doctor;
 pub mod fork;
 pub mod gc;

@@ -271,6 +271,7 @@ function RootPage({ go, close }: { go: (p: Page) => void; close: () => void }) {
 const KEYWORDS: Partial<Record<CloneActionId, string>> = {
   sessions: "agent sessions claude codex conversation resume transcript",
   processes: "processes in use running shells servers ports stop kill",
+  close: "pull request pr abandon give up delete branch",
 };
 
 function ClonePage({ repo, clone: c, close }: { repo: RepoSummary; clone: CloneInfo; close: () => void }) {

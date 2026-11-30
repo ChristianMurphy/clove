@@ -21,6 +21,7 @@ Global options, accepted by every command:
 | [`list`](#clove-list) | List clones, then the repo's other git worktrees (ones clove didn't make) |
 | [`adopt`](#clove-adopt) | Turn a plain git worktree into a clone on the same branch. Uncommitted changes move with it; the worktree is removed (`git worktree remove`) once the clone exists. A locked one is refused |
 | [`remove`](#clove-remove) | Remove clones: unmount, move them to the trash (`clove restore` brings one back until `trash.keep` passes) and drop the git registration; --purge deletes at once. A plain git worktree (path or folder name) goes with `git worktree remove`; with uncommitted changes only when --force (they're listed). Locked ones and commits on no branch always stay. The branch goes too unless --keep-branch; one holding unpushed commits the base lacks stays, with a warning |
+| [`close`](#clove-close) | Give up on a clone's pull request: close the PR on GitHub (via `gh`), move the clone to the trash, delete its branch, and delete the remote branch if it still points at the clone's commit. A merged or closed PR is left as is; with no PR it does the rest. Refuses uncommitted changes unless --force. Asks first, unless -y |
 | [`restore`](#clove-restore) | Bring a removed clone back from the trash at its path, files as they were (uncommitted and ignored ones too) with its checkpoints, registered with git again, its branch recreated if it was deleted. Refuses when the name is taken |
 | [`trash`](#clove-trash) | Removed clones that `clove restore` can bring back: name, age, the disk each holds, and how it went. `clove trash empty` deletes them |
 | [`rename`](#clove-rename) | Rename a clone: its folder, mount point and git registration move to the new name. The branch follows when it was named after the clone and never pushed. Refuses while processes use the clone (they would lose their working directory), unless --force |
@@ -145,6 +146,22 @@ clove remove [OPTIONS] [CLONES]...
 | `--no-teardown` | Skip the steps' teardown commands |
 | `--strict-teardown` | Keep the clone when a teardown command fails (by default it warns and the removal goes on) |
 | `--purge` | Delete for good instead of moving to the trash |
+
+## clove close
+
+Give up on a clone's pull request: close the PR on GitHub (via `gh`), move the clone to the trash, delete its branch, and delete the remote branch if it still points at the clone's commit. A merged or closed PR is left as is; with no PR it does the rest. Refuses uncommitted changes unless --force. Asks first, unless -y
+
+```
+clove close [OPTIONS] <CLONE>
+```
+
+| Argument | Description |
+|---|---|
+| `<CLONE>` |  |
+| `--keep-remote` | Leave the branch on the remote |
+| `--comment <TEXT>` | Comment posted on the PR as it closes |
+| `-f, --force` | Close even with uncommitted changes: they go to the trash with the clone |
+| `-y, --yes` | Don't ask; needed without a terminal, and with --json |
 
 ## clove restore
 
