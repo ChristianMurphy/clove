@@ -47,13 +47,13 @@ The steps start from what `clove init` detects at the pinned commit. Detected st
 |---|---|---|
 | [vercel/next.js](https://github.com/vercel/next.js) | pnpm, turbo | The largest JS monorepo here: pnpm workspaces and turbo, 35k tracked files. |
 | [calcom/cal.com](https://github.com/calcom/cal.com) | yarn, Prisma | A yarn (Berry) monorepo whose install writes 5 GB. |
-| [microsoft/TypeScript](https://github.com/microsoft/TypeScript) | npm | Few dependencies, 80k tracked files, and a compiler build before work. |
+| [microsoft/TypeScript](https://github.com/microsoft/TypeScript) | npm | Few dependencies, 70k tracked files, and a compiler build before work. |
 | [monicahq/monica](https://github.com/monicahq/monica) | Composer, PHP, bun | A Laravel app: Composer, bun and a Vite build. |
 | [apache/airflow](https://github.com/apache/airflow) | uv, pnpm, npm, Go, Gradle | A Python monorepo with two React UIs and Go and Java SDKs: twelve steps. |
 | [python-poetry/poetry](https://github.com/python-poetry/poetry) | Poetry | One `poetry install`: the small Python case. |
 | [mastodon/mastodon](https://github.com/mastodon/mastodon) | Bundler, yarn | A Rails app with native gems and a yarn front end. |
 | [go-gitea/gitea](https://github.com/go-gitea/gitea) | Go, pnpm, uv | A Go server with a pnpm front end, both built by `make build`. |
-| [square/okhttp](https://github.com/square/okhttp) | Gradle | Kotlin on Gradle with its build cache and configuration cache on. |
+| [mockito/mockito](https://github.com/mockito/mockito) | Gradle, Java | Java on Gradle, with its build cache on: a library most JVM projects test with. |
 | [jellyfin/jellyfin](https://github.com/jellyfin/jellyfin) | .NET | `dotnet restore` and `dotnet build` of a 40-project solution. |
 | [livebook-dev/livebook](https://github.com/livebook-dev/livebook) | Mix, bun | An Elixir app: Mix deps, compile, and assets. |
 | [zed-industries/zed](https://github.com/zed-industries/zed) | cargo | A large Rust workspace with a 20 GB `target/`. |
@@ -61,14 +61,14 @@ The steps start from what `clove init` detects at the pinned commit. Detected st
 What each runs, beyond the detected installs:
 
 - **next.js**: dropped the three detected `cargo build`s (its guide has contributors use the prebuilt SWC binary; the Turbopack workspace takes hours). Added `pnpm build`. `NEXT_SKIP_NATIVE_POSTINSTALL=0` lets the install fetch the SWC binary as on a laptop.
-- **cal.com**: dropped `bun install` in `packages/embeds/embed-core`, a yarn workspace member with a stray `bun.lock`, which fails. Prep: `.env` from `.env.example` with generated secrets, as its README says. `yarn dx` needs Docker and a database, so it's out.
-- **TypeScript**: added `npx hereby local`, its guide's build of the compiler.
+- **cal.com**: dropped `bun install` in `packages/embeds/embed-core`, a yarn workspace member with a stray `bun.lock`, which fails. Detection now leaves workspace members to their workspace. Prep: `.env` from `.env.example` with generated secrets, as its README says. `yarn dx` needs Docker and a database, so it's out.
+- **TypeScript**: added `npx hereby local`, its guide's build of the compiler (hereby is its build tool).
 - **monica**: added `bun run build` (the Vite assets). Prep: `.env` with a generated `APP_KEY`. Migrations need a database and are out.
-- **airflow**: added the UI assets (`compile_ui_assets.py`), which live past the three levels detection looks at. Python pinned to 3.12 with `UV_PYTHON`. System libraries from its guide are installed by the provisioning scripts.
+- **airflow**: added the UI assets (`compile_ui_assets.py`). They live five levels down, past the three levels detection looked at when this ran; it now looks at any depth, but the builds are still steps to add. Python pinned to 3.12 with `UV_PYTHON`. System libraries from its guide are installed by the provisioning scripts.
 - **poetry**: nothing added. `POETRY_VIRTUALENVS_IN_PROJECT=true` for everyone, as clove sets for Poetry steps, so each worktree gets its own `.venv` instead of one per path in Poetry's cache.
 - **mastodon**: nothing added: `bundle install` and `yarn install`. The database setup is out.
 - **gitea**: dropped the detected direnv and nix steps (its `.envrc` loads a nix flake its guide doesn't require). Added `make build`.
-- **okhttp**: added `./gradlew assemble`. clove doesn't run builds in clones, so for clove it runs after `clove new`.
+- **mockito**: added `./gradlew assemble`. clove doesn't run builds in clones, so for clove it runs after `clove new`. It replaced okhttp, whose `assemble` needs the Android SDK.
 - **jellyfin**: no `packages.lock.json`, so clove detects nothing. Added its guide's `dotnet restore` (every clone, as clove's dotnet toolchain does, since `obj/` holds absolute paths) and `dotnet build`, which runs after `clove new`.
 - **livebook**: dropped the detected Mix installs in `iframe/` and `proto/`, which `mix setup` doesn't touch. Added `mix assets.setup`; `mix compile` runs after `clove new`.
 - **zed**: the detected `cargo build --workspace --all-targets` became `cargo build` (what its guide's `cargo run` builds). Dropped the Danger install (CI only, fails) and a maintainer script's `uv sync`. `cargo build` runs after `clove new`.
@@ -105,7 +105,134 @@ Every result file records its machine (`machine` in the file): OS and version, C
 - **macOS, tart**: a macOS VM in tart on the same Mac. clove mounts disk images, which is fine in a VM and prompts nobody.
 - **GitHub Actions**: `macos-26` (3 vCPU, 7 GB) and `ubuntu-24.04` (4 vCPU, 16 GB, ext4) runners. Small and noisy; one clove release measured twice as slow on one run as on another. Use them as a cross-check, not as the headline.
 
-RESULTS_PLACEHOLDER
+### Results
+
+Medians of the timed runs. Every result file also has the quartiles, min, max and the raw runs. `n/a`: the contender can't run there. `fail`: every run failed. `*`: some runs failed. `(partial)`: the repo hasn't finished all its runs. clove is built from this branch at the time of the run; it reports 0.1.22, and each result file has the commit (`clove_commit`).
+
+Linux has all 12 repos. macOS has 8: typescript has part of its runs, and cal.com, airflow and zed haven't run yet. They'll be added here and on the page when the suite resumes.
+
+#### Linux
+
+`orb`: the OrbStack machine (15 CPUs, 8 GB shared with other OrbStack containers, btrfs). `tart`: a tart Ubuntu 24.04 VM on the same Mac (10 vCPUs, 32 GB, btrfs data disk). cal.com, airflow and zed ran in tart because OrbStack's 8 GB ran out on cal.com's install. poetry ran on both as a cross-check.
+
+Time to ready:
+
+| repo | vm | worktree | clove | worktrunk | gtr | wtp | rift |
+|---|---|---|---|---|---|---|---|
+| next.js | orb | 4.7s | 136ms | 5.6s | 4.9m | 4.7s | 14s |
+| cal.com | tart | 44s | 137ms | 15s | 18s | 43s | 11s |
+| typescript | orb | 2.1m | 58ms | 2.1m | 2.1m | 2.1m | 2.1m |
+| monica | orb | 3.4s | 58ms | 2.7s | 2.7s | 3.4s | 2.1s |
+| airflow | tart | 38s | 208ms | 20s | 32s | 38s | fail |
+| poetry | orb | 1.3s | 38ms | 531ms | 644ms | 1.4s | 413ms |
+| poetry | tart | 1.5s | 141ms | 550ms | 669ms | 1.5s | 459ms |
+| mastodon | orb | 4.9s | 66ms | 2.4s | 2.6s | 4.9s | 1.3s |
+| gitea | orb | 13s | 58ms | 14s | 13s | 13s | 3.2s |
+| mockito | orb | 17s | 8.8s | 16s | 16s | 17s | 16s |
+| jellyfin | orb | 44s | 44s | 44s | 45s | 45s | 45s |
+| livebook | orb | 31s | 3.6s | 10s | 10s | 31s | 9.4s |
+| zed | tart | 2.6m | 1.8m | 1.7m | 2.7m | 2.7m | 21s |
+
+New disk per worktree:
+
+| repo | vm | worktree | clove | worktrunk | gtr | wtp | rift |
+|---|---|---|---|---|---|---|---|
+| next.js | orb | 584M | 5.2M | 666M | 689M | 583M | 2.6G |
+| cal.com | tart | 2.8G | 1.0M | 291M | 291M | 2.8G | 92M |
+| typescript | orb | 5.7G | 928K | 5.7G | 5.7G | 5.7G | 5.4G |
+| monica | orb | 366M | 708K | 110M | 113M | 366M | 672K |
+| airflow | tart | 425M | 0 | 394M | 417M | 425M | fail |
+| poetry | orb | 150M | 484K | 14M | 14M | 150M | 188K |
+| poetry | tart | 145M | 944K | 8.9M | 8.9M | 145M | 0 |
+| mastodon | orb | 723M | 2.0M | 152M | 155M | 723M | 1.6M |
+| gitea | orb | 609M | 1.1M | 636M | 639M | 608M | 548M |
+| mockito | orb | 68M | 15M | 68M | 68M | 68M | 62M |
+| jellyfin | orb | 73M | 61M | 76M | 74M | 24M | 52M |
+| livebook | orb | 184M | 720K | 69M | 72M | 184M | 19M |
+| zed | tart | 22G | 15G | 1.1G | 20G | 22G | 1.5G |
+
+#### macOS
+
+A macOS 26.6 VM in tart on the same Mac (10 vCPUs, 32 GB, APFS). `spare` is clove with a spare clone mounted ahead of time, untimed. typescript is partial: 3 of its 5 timed runs per contender are done.
+
+Time to ready:
+
+| repo | worktree | clove | spare | worktrunk | gtr | wtp | rift |
+|---|---|---|---|---|---|---|---|
+| next.js | 30s | 959ms | 437ms | 45s | 44s | 31s | 21s |
+| typescript (partial) | 2.3m | 702ms | 186ms | 2.3m | 2.3m | 2.3m | 2.4m |
+| monica | 6.5s | 433ms | 177ms | 7.9s | 9.6s | 6.4s | 6.5s |
+| poetry | 1.4s | 434ms | 151ms | 806ms | 1.6s | 1.5s | 418ms |
+| mastodon | 6.2s | 546ms | 202ms | 5.0s | 7.4s | 6.2s | 2.0s |
+| gitea | 15s | 539ms | 195ms | 17s | 18s | 15s | 2.3s |
+| mockito | 17s | 9.7s | 9.5s | 17s | 18s | 17s | 17s |
+| jellyfin | 41s | 41s | 40s | 41s | 43s | 41s | 41s |
+| livebook | 34s | 4.1s | 3.7s | 12s | 14s | 34s | 10s |
+
+New disk per worktree:
+
+| repo | worktree | clove | spare | worktrunk | gtr | wtp | rift |
+|---|---|---|---|---|---|---|---|
+| next.js | 718M | 13M | 12M | 612M | 614M | 718M | 323M |
+| typescript (partial) | 6.3G | 4.8M | 4.7M | 6.3G | 6.3G | 6.3G | 5.9G |
+| monica | 414M | 3.7M | 3.6M | 92M | 92M | 414M | 16M |
+| poetry | 132M | 3.9M | 3.8M | 13M | 13M | 132M | 1.7M |
+| mastodon | 884M | 5.6M | 5.6M | 136M | 136M | 884M | 22M |
+| gitea | 695M | 3.8M | 3.7M | 692M | 692M | 695M | 20M |
+| mockito | 72M | 71M | 71M | 72M | 72M | 72M | 65M |
+| jellyfin | 77M | 59M | 60M | 78M | 77M | 77M | 54M |
+| livebook | 154M | 16M | 16M | 45M | 45M | 154M | 31M |
+
+#### GitHub runners (cross-check)
+
+Five repos, 5 timed runs, on `ubuntu-24.04` (4 vCPUs, ext4: rift doesn't run, worktrunk and gtr copy in full) and `macos-26` (3 vCPUs). macOS next.js and cal.com hit the 6-hour job limit before the last runs, mostly in gtr (47 and 75 minutes per worktree), so their medians come from fewer runs.
+
+Time to ready, Ubuntu:
+
+| repo | worktree | clove | worktrunk | gtr | wtp |
+|---|---|---|---|---|---|
+| next.js | 10s | 233ms | 25s | 21.1m | 11s |
+| cal.com | 66s | 71ms | 51s | 25.3m | 70s |
+| monica | 8.4s | 35ms | 7.3s | 7.8s | 8.6s |
+| poetry | 1.9s | 28ms | 837ms | 1.1s | 1.9s |
+| gitea | 37s | 47ms | 38s | 38s | 37s |
+
+Time to ready, macOS:
+
+| repo | worktree | clove | spare | worktrunk | gtr | wtp | rift |
+|---|---|---|---|---|---|---|---|
+| next.js (partial) | 57s | 2.0s | 631ms | 96s | 47.7m | 50s | 38s |
+| cal.com (partial) | 3.3m | 3.3s | 635ms | 100s | 75.3m | 2.8m | 72s |
+| monica | 20s | 909ms | 214ms | 17s | 18s | 16s | 9.5s |
+| poetry | 3.3s | 718ms | 210ms | 1.7s | 3.5s | 2.4s | 740ms |
+| gitea | 48s | 790ms | 252ms | 60s | 66s | 51s | 5.1s |
+
+### What the numbers say
+
+- **When the setup is installs and codegen, clove skips it.** On next.js, cal.com, TypeScript, monica, airflow, poetry, mastodon and gitea, `clove new` finds that no watched input changed since the golden commit and runs nothing. That's 40 to 210 ms on Linux and 0.4 to 1 s on macOS (150 to 450 ms with a spare), and 1 to 15 MB of new disk. The others take seconds to minutes and write 100 MB to 6 GB per worktree.
+- **Copying the warm checkout's dependencies helps on a file system with reflinks.** worktrunk and gtr copy the ignored folders with reflinks or clonefile, then run the same setup, which finds little to do. cal.com drops from 44 s to 15 to 18 s on Linux btrfs, mastodon from 4.9 s to 2.5 s. On ext4 (the GitHub runner) they copy in full and save nothing: cal.com takes 51 s and 5.1 GB with worktrunk.
+- **Copying folder by folder gets slow with many folders.** gtr copies each of next.js's 85 dependency folders on its own: 4.9 min per worktree on Linux, 21 min on the Ubuntu runner, 47 min on the macOS runner. worktrunk's parallel per-file reflinks take 5.6 s on Linux.
+- **rift is the closest to clove.** It makes one copy-on-write copy of the warm checkout, build outputs included. gitea's `make build` then finds its binary up to date (2 to 3 s against 13 to 15 s), and zed's `cargo build` takes 21 s on Linux. A rift copy isn't a git worktree, though: it has its own `.git`, and commits made there stay there. It needs btrfs or XFS on Linux. On airflow every run failed: in the copy, pnpm 10 decides to purge a project's `node_modules`, asks for confirmation, and aborts without a terminal.
+- **wtp is the baseline plus a hook.** It copies the env files and runs the same setup, so its numbers match `git worktree add`.
+- **Builds that clove leaves to the developer still cost something.** clove carries the golden image's build output into the clone, and the build does what's left. Gradle in mockito takes 9 s against 16 to 17 s, `mix compile` in livebook 4 s against 10 to 34 s. jellyfin's `dotnet restore` and `dotnet build` take the same 40 to 45 s for every contender: `obj/` holds absolute paths, so restore runs in every clone and the build starts over.
+- **TypeScript's Go build doesn't follow worktrees.** Go keys its build cache on each package's directory unless `-trimpath` is set, so every new worktree compiles the compiler again: over 2 min and 6 GB for every contender. clove skips the build step, since nothing it watches changed, and reuses the golden image's binary.
+- **`clove init` costs about one setup of the main checkout.** It's paid once per repo, and again when the golden image is refreshed. The times are in each result file (`one_time`) and on each repo card.
+
+### clove issues found
+
+- **zed rebuilds a lot in a clone.** On Linux, `cargo build` in a fresh clone recompiled 234 crates (1.8 min, 15 GB), against 21 s and 1.5 GB in a rift copy of the same checkout. Some crates' build outputs record paths into the golden image, so cargo sees them as out of date in the clone. This is a known clove issue and we're working on it.
+- **Detection ran steps in the wrong order.** livebook's `assets/package.json` depends on `file:../deps/phoenix`, which `mix deps.get` creates. Detection puts the JS group before Elixir, so `bun install` in `assets/` runs first and fails.
+- **Detection picks up builds contributors don't run.** next.js: three Rust workspaces. livebook: the Tauri desktop app (`rel/app/src-tauri`). zed: `--workspace --all-targets`. gitea: direnv and nix steps from an `.envrc` that loads a nix flake its guide doesn't require.
+- **Detection misses projects without a lockfile clove knows.** jellyfin has no `packages.lock.json`, so nothing is detected; its guide's `dotnet restore` and `dotnet build` were added by hand. airflow's UIs sat past the three levels detection looked at when it ran; detection now looks at any depth.
+
+### Caveats
+
+- **Different machines.** Linux results come from two VMs on the same Mac (the `vm` column). Compare contenders within a row, not rows across machines. poetry ran on both: clove took 38 ms in OrbStack and 141 ms in tart, the others within 15%.
+- **Warm caches.** The package caches are warm, as on a laptop that has worked on the repo before. A lockfile change means downloads for every contender, clove included, and this suite doesn't time them.
+- **"Ready" stops before services.** Anything that needs Docker or a database (cal.com's `yarn dx`, mastodon's and monica's migrations) is left out for everyone.
+- **Disk is free space on the volume**, which other processes also touch, so read anything under ~20 MB as small. On btrfs, deletes free their space late. The harness waits for free space to settle before each run, and a few runs still show a small negative number. Go's build cache grows by the TypeScript compiler's 5 GB per worktree; the harness deletes each run's additions afterwards, so every run starts from the same cache.
+- **Build servers are off.** jellyfin runs with `UseSharedCompilation=false` and no MSBuild node reuse, and mockito without the Gradle or Kotlin daemon, for every contender. Left on, they keep compiling in the background into the next contender's run. A developer usually has them on, so absolute build times are higher than on a laptop.
+- **rift on airflow is recorded as a failure.** With `CI=true` pnpm would purge without asking, but that changes the other tools' behavior too.
 
 ### Rerun it
 
@@ -153,7 +280,8 @@ Options: `--repos a,b|all`, `--tools a,b|all` (`git-worktree`, `clove`, `clove-s
 
 ```sh
 scripts/bench/run site      # writes site/src/data/bench-suite.json
-scripts/bench/run table     # the markdown tables in this page
+scripts/bench/run doc --os linux --metric ready_s scripts/bench/results/linux-{orbstack,tart}   # a table above
+scripts/bench/run table     # every machine, time and disk together
 ```
 
 Each repo runs in its own folder under the work dir and is deleted when it's done (`--keep` keeps it). zed needs ~70 GB free while it runs, the others under 20 GB.
@@ -188,8 +316,6 @@ Each repo runs in its own folder under the work dir and is deleted when it's don
 | `one_time[]` | per repo and machine: `clove_init_s`, `clove_init_disk_bytes`, `rift_init_s`, `main_setup_s`, `fetch_s`, `clove_version`, `clove_commit`, `plan`, `started_at`, `finished_at` |
 
 Times are seconds, sizes bytes. A contender that can't run on a machine has `supported: false` and a `reason`, and null stats.
-
-The older real-repo data, `site/src/data/bench-repos.json` (from the previous `bench_repos.py`), stays until the page moves to `bench-suite.json`.
 
 ## Synthetic repo
 
@@ -333,4 +459,3 @@ The history holds CI runs only. The M4 Max numbers above come from another machi
 
 - `site/src/data/bench-suite.json`, the suite's results, built by `scripts/bench/run site` (schema [above](#data)).
 - `site/src/data/bench-history.json`, one entry per release: version, commit, date, runner, machine, and the per-step medians of `bench_new` for cold and spare.
-- `site/src/data/bench-repos.json`, the previous real-repo benchmark, until the page reads `bench-suite.json`.
