@@ -121,11 +121,13 @@ pub fn decide(
             remote: r.into(),
             branch: b.into(),
         },
-        Some((r, b, Some(tip))) if head.is_some_and(|h| h == tip) => RemoteStep::Delete {
-            remote: r.into(),
-            branch: b.into(),
-            tip: tip.into(),
-        },
+        Some((r, b, Some(tip))) if head.is_some_and(|h| !h.is_empty() && tip.starts_with(h)) => {
+            RemoteStep::Delete {
+                remote: r.into(),
+                branch: b.into(),
+                tip: tip.into(),
+            }
+        }
         Some((r, b, Some(tip))) => RemoteStep::KeepMoved {
             remote: r.into(),
             branch: b.into(),
@@ -179,7 +181,21 @@ impl Clove {
     pub fn close_plan(&self, name: &str, o: &CloseOptions) -> Result<ClosePlan> {
         let info = self.info_live(name)?;
         let branch = info.branch.clone();
-        let head = info.head.clone();
+        // `info.head` is abbreviated; the remote's tip is a full id.
+        let head = git::out(&info.path, &["rev-parse", "HEAD"])
+            .or_else(|_| {
+                git::out(
+                    &self.root,
+                    &[
+                        "rev-parse",
+                        &format!("refs/heads/{}", branch.as_deref().unwrap_or("-")),
+                    ],
+                )
+            })
+            .ok()
+            .map(|h| h.trim().to_string())
+            .filter(|h| !h.is_empty())
+            .or(info.head.clone());
         let dirty = if o.force {
             Some(false)
         } else {
@@ -485,6 +501,19 @@ mod tests {
                 branch: "feat/x".into(),
                 tip: "def".into()
             }
+        );
+        let short = decide(
+            "feat-x",
+            None,
+            Some("ab"),
+            ORIGIN,
+            Some(false),
+            &Default::default(),
+        )
+        .unwrap();
+        assert!(
+            matches!(short.1, RemoteStep::Delete { .. }),
+            "an abbreviated head still matches"
         );
         let (_, r) = decide("feat-x", None, None, ORIGIN, Some(false), &Default::default()).unwrap();
         assert!(
