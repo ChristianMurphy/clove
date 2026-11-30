@@ -2,131 +2,194 @@
 
 [← README](../README.md)
 
-The charts and the real-repo numbers are on [clove.fast/benchmarks](https://clove.fast/benchmarks/). Two benchmarks:
+The charts are on [clove.fast/benchmarks](https://clove.fast/benchmarks/). Two benchmarks:
 
-- [Real repositories](#real-repositories): `git worktree add` plus each project's own setup, against `clove new`, on public repos at pinned commits. This is where the numbers to quote come from.
+- [The suite](#the-suite): how long it takes, and how much disk, to get a worktree ready to work in, on 12 public repos at pinned commits. clove against a plain `git worktree add` plus setup, and against worktrunk, git-worktree-runner, wtp and rift. This is where the numbers to quote come from.
 - [Synthetic repo](#synthetic-repo): `bench_new` times `clove new` + `clove rm` step by step on a generated repo. Use it to catch regressions in the clone path.
 
-## Real repositories
+## The suite
 
-`scripts/bench_repos.py` runs one repo at a time. It mounts disk images or a btrfs pool, so run it through the `bench-repos` workflow (Actions, run by hand), not on your machine. The workflow takes a repo filter (`next.js,zed` or `all`), the OSes and the number of runs, and uploads one JSON file per repo and OS. `scripts/bench_repos.py table *.json` prints the table below.
+`scripts/bench/run` is the entry point. It runs locally on macOS and Linux, in an OrbStack or tart VM from a Mac, and in GitHub Actions. Results are JSON files under `scripts/bench/results/<machine>/<repo>.json`, and `scripts/bench/run site` turns them into `site/src/data/bench-suite.json` for the page.
 
-Each repo is set up the way a user would set clove up for it: the steps `clove init` detects, plus the codegen and build steps its contributing guide runs before you can work, as golden steps with `watch` on their inputs. Detected steps that don't belong to a contributor's setup, or that fail, are dropped, and the list under [repos](#repos) says which. The baseline runs the same steps' commands in a fresh worktree.
+### What "ready" means
 
-For each repo the script:
+A worktree is ready when a build or a test run could start in it:
 
-1. fetches the pinned commit (`--depth 1`), makes it `origin/main`, and runs the one-time prep its guide asks for in the main checkout (cal.com: `.env` with generated secrets);
-2. reads the detected steps from `clove config`, drops and adds as below, and writes the result to the repo's personal config (`~/.config/clove/repos/<repo>.toml`). Detected behaviour that comes with a step's `tool` stays: uv's venv move, pnpm's shared store. clove copies the ignored `.env` files into the image and clones as usual;
-3. warms the package managers' caches, untimed: one worktree with every step but the Rust build, then removes it. The baseline then installs from a warm pnpm store, yarn and npm caches, uv cache and cargo registry, so it doesn't time the network;
-4. **baseline**, N times: `git worktree add -b <branch>`, copy the main checkout's ignored `.env` files, then every step's `warm` command in order, timed together. New disk is the drop in free space on the volume, measured after `sync`;
-5. `clove init`, once, timed;
-6. **clove**, N times each: `clove new <branch>` with the spare off (cold), then on macOS with a spare mounted ahead of time (spare). Timed from outside, so CLI start-up counts. Setup steps whose `watch` paths didn't change are skipped, as for any branch cut from the golden commit. For zed, the same `cargo build` follows in the clone, timed with it, since cargo steps have no setup;
-7. the first `git status` in every worktree and clone.
+1. it exists, on a new branch off `origin/main`;
+2. the main checkout's ignored env files (`.env`, `.env.*`, `.envrc.local`, `.dev.vars`) are in it;
+3. the repo's setup has run: dependencies installed, codegen done, and the builds its contributing guide runs before work.
 
-Settings: `fetch = false`, no background service, no auto refresh.
+The clock starts before the contender's create command and stops when all three are done. For contenders with a post-create hook, that's when the command returns, since every hook used here is synchronous. For the others it includes the setup the harness runs right after.
+
+Then, untimed: the first `git status` (timed separately), the size of the worktree with `du`, and the repo's `check`, a quick command that proves the worktree is usable (the compiler runs, the Python package imports from this worktree and not from the main checkout, the built binary exists). A run whose setup or check fails is recorded as failed, with the error, and left out of the medians.
+
+### Fairness rules
+
+- **Same machine, one run at a time.** Each repo runs alone on the machine; nothing else in the suite runs in parallel.
+- **Same setup.** The harness writes the repo's setup as one script, `setup.sh` (it's in each result file). Every contender except clove runs that script, from its own post-create hook where it has one. clove runs the same steps as its configured steps; it skips the ones whose watched inputs didn't change since the golden commit, which is the feature being measured. Builds that clove leaves to the developer (cargo, dotnet, mix, gradle) run after `clove new`, inside the timed part.
+- **Same warm caches.** Before any timed run, the full setup runs once in the main checkout. That fills the package managers' caches (pnpm store, yarn, npm, bun, uv, Poetry, Bundler, Composer, Go modules and build cache, Gradle, NuGet, Hex, cargo registry) for everyone, and it's the warm checkout that worktrunk, gtr and rift copy from. Network downloads are not what this measures.
+- **Warm-up, then interleaved repetitions.** Each repetition runs every contender once. The order rotates by one each repetition (A B C, then B C A, ...), so machine noise and cache effects spread over all of them. The first repetition is a warm-up and is left out of the summary. Default: 1 warm-up and 7 timed runs per contender. zed gets 3 timed runs and no warm-up: one build is 10 to 30 minutes, and the main checkout's build already warms everything.
+- **Same definition of done for all**, checked the same way: setup.sh writes a line per step to a log and `ok` at the end; a run without `ok` failed, whatever the tool's exit code (wtp exits 0 when a hook fails).
+- **Medians and spread.** The summary reports the median, the quartiles (p25, p75), min and max of the timed runs. The raw runs stay in the result file.
+- **Each tool as its docs recommend.** Configs are below and in each result file (`tools.<name>.config`). Where a tool can't run on a machine, the result says `supported: false` and why; there's no number for it.
+
+### What disk means
+
+- **New disk** (`disk_bytes`): the drop in free space on the work volume between just before the create command and just after the worktree is ready, measured after `sync`. Before each run the harness waits until free space stops moving (deletes on btrfs and APFS finish late). Other processes write to the same volume, so read anything under ~20 MB as "small".
+- **Apparent size** (`du_bytes`): `du -sk` of the worktree. Copy-on-write copies, clones of the package caches and hardlinks count in full here, so this is what the worktree would cost without sharing.
+- **One-time costs** are reported apart: `clove init` (time and disk), `rift init`, and the main checkout's setup.
 
 ### Repos
 
-| repo | commit | tracked files |
+The steps start from what `clove init` detects at the pinned commit. Detected steps that fail or that contributors don't run are dropped, with the reason in `scripts/bench/suite/repos.py`. The build and codegen steps each contributing guide runs before work are added. The exact list per repo is in each result file (`setup.steps`).
+
+| repo | toolchains | why it's here |
 |---|---|---|
-| [vercel/next.js](https://github.com/vercel/next.js) | `7225f67` | 35,534 |
-| [calcom/cal.com](https://github.com/calcom/cal.com) | `ae027bb` | 7,712 |
-| [apache/airflow](https://github.com/apache/airflow) | `d900cf2` | 15,795 |
-| [PrefectHQ/prefect](https://github.com/PrefectHQ/prefect) | `53237ab` | 5,561 |
-| [zed-industries/zed](https://github.com/zed-industries/zed) | `fff0e17` | 4,425 |
+| [vercel/next.js](https://github.com/vercel/next.js) | pnpm, turbo | The largest JS monorepo here: pnpm workspaces and turbo, 35k tracked files. |
+| [calcom/cal.com](https://github.com/calcom/cal.com) | yarn, Prisma | A yarn (Berry) monorepo whose install writes 5 GB. |
+| [microsoft/TypeScript](https://github.com/microsoft/TypeScript) | npm | Few dependencies, 80k tracked files, and a compiler build before work. |
+| [monicahq/monica](https://github.com/monicahq/monica) | Composer, PHP, bun | A Laravel app: Composer, bun and a Vite build. |
+| [apache/airflow](https://github.com/apache/airflow) | uv, pnpm, npm, Go, Gradle | A Python monorepo with two React UIs and Go and Java SDKs: twelve steps. |
+| [python-poetry/poetry](https://github.com/python-poetry/poetry) | Poetry | One `poetry install`: the small Python case. |
+| [mastodon/mastodon](https://github.com/mastodon/mastodon) | Bundler, yarn | A Rails app with native gems and a yarn front end. |
+| [go-gitea/gitea](https://github.com/go-gitea/gitea) | Go, pnpm, uv | A Go server with a pnpm front end, both built by `make build`. |
+| [square/okhttp](https://github.com/square/okhttp) | Gradle | Kotlin on Gradle with its build cache and configuration cache on. |
+| [jellyfin/jellyfin](https://github.com/jellyfin/jellyfin) | .NET | `dotnet restore` and `dotnet build` of a 40-project solution. |
+| [livebook-dev/livebook](https://github.com/livebook-dev/livebook) | Mix, bun | An Elixir app: Mix deps, compile, and assets. |
+| [zed-industries/zed](https://github.com/zed-industries/zed) | cargo | A large Rust workspace with a 20 GB `target/`. |
 
-What each side runs. "Detected" is what `clove init` found at that commit; the baseline runs the same list.
+What each runs, beyond the detected installs:
 
-- **next.js.** Detected: `pnpm install` at the root and in four nested projects (`.github`, `rspack`, `rspack/crates/binding`, `turbopack/benchmark-apps`), and three `cargo build --workspace --all-targets` (the root, `rspack`, `scripts/send-trace-to-jaeger`). Dropped: the three cargo builds. Its guide has contributors use the prebuilt SWC binary and build Rust only for Rust changes, and the Turbopack workspace takes hours on a runner. Added: `pnpm build` (its guide's build of every package), watching `packages/`, `turbo.json` and `pnpm-lock.yaml`. `NEXT_SKIP_NATIVE_POSTINSTALL=0` lets the install fetch the SWC binary as it does on a laptop; `CI=true` on the runner would skip it.
-- **cal.com.** Detected: `yarn install --immutable` (its postinstall runs `prisma generate` and builds the app-store CLI and platform types) and `bun install` in `packages/embeds/embed-core`. Dropped: the bun install, which fails (see [what detection got wrong](#what-detection-got-wrong)). Added: nothing. Prep: `.env` from `.env.example` with `NEXTAUTH_SECRET` and `CALENDSO_ENCRYPTION_KEY` generated, as the README says; clove copies it into clones, the baseline copies it by hand. `yarn dx` needs Docker and a database, so it's out.
-- **airflow.** Detected: `uv sync` at the root, in `dev/breeze` and `providers-summary-docs`; `pnpm install` in four nested projects; `npm ci` in `ts-sdk/docs`; `go mod download` in two Go modules; Gradle dependencies for `java-sdk`. Added: the UI assets (`scripts/ci/prek/compile_ui_assets.py`: `pnpm install` + `pnpm build` of the main UI and the simple auth manager UI), watching both UI folders. clove's detection looks three levels down and misses them. System packages from its guide are installed first (unixODBC, pkgconf, MySQL client, graphviz, librdkafka; Kerberos and the like on Linux), and Python is pinned to 3.12 with `UV_PYTHON`: the macOS runner's newest, 3.15, is outside airflow's range.
-- **prefect.** Detected: `uv sync` and `npm ci` in `ui` and `ui-v2`. Added: nothing. Building the UI is optional in its guide. Meant as the small case, which the UI installs changed. Python 3.12 as for airflow.
-- **zed.** Detected: `pnpm install` in `script/danger`, `uv sync` in `script/update_top_ranking_issues`, and `cargo build --workspace --all-targets`. Dropped: the Danger install, a CI-only tool that fails. Changed: the cargo step builds the default member (`cargo build`, which is what its guide's `cargo run` builds); every test and example target doesn't fit twice in a runner's time and disk. zed's `script/linux` installs its system packages on Linux.
+- **next.js**: dropped the three detected `cargo build`s (its guide has contributors use the prebuilt SWC binary; the Turbopack workspace takes hours). Added `pnpm build`. `NEXT_SKIP_NATIVE_POSTINSTALL=0` lets the install fetch the SWC binary as on a laptop.
+- **cal.com**: dropped `bun install` in `packages/embeds/embed-core`, a yarn workspace member with a stray `bun.lock`, which fails. Prep: `.env` from `.env.example` with generated secrets, as its README says. `yarn dx` needs Docker and a database, so it's out.
+- **TypeScript**: added `npx hereby local`, its guide's build of the compiler.
+- **monica**: added `bun run build` (the Vite assets). Prep: `.env` with a generated `APP_KEY`. Migrations need a database and are out.
+- **airflow**: added the UI assets (`compile_ui_assets.py`), which live past the three levels detection looks at. Python pinned to 3.12 with `UV_PYTHON`. System libraries from its guide are installed by the provisioning scripts.
+- **poetry**: nothing added. `POETRY_VIRTUALENVS_IN_PROJECT=true` for everyone, as clove sets for Poetry steps, so each worktree gets its own `.venv` instead of one per path in Poetry's cache.
+- **mastodon**: nothing added: `bundle install` and `yarn install`. The database setup is out.
+- **gitea**: dropped the detected direnv and nix steps (its `.envrc` loads a nix flake its guide doesn't require). Added `make build`.
+- **okhttp**: added `./gradlew assemble`. clove doesn't run builds in clones, so for clove it runs after `clove new`.
+- **jellyfin**: no `packages.lock.json`, so clove detects nothing. Added its guide's `dotnet restore` (every clone, as clove's dotnet toolchain does, since `obj/` holds absolute paths) and `dotnet build`, which runs after `clove new`.
+- **livebook**: dropped the detected Mix installs in `iframe/` and `proto/`, which `mix setup` doesn't touch. Added `mix assets.setup`; `mix compile` runs after `clove new`.
+- **zed**: the detected `cargo build --workspace --all-targets` became `cargo build` (what its guide's `cargo run` builds). Dropped the Danger install (CI only, fails) and a maintainer script's `uv sync`. `cargo build` runs after `clove new`.
 
-### Results
+prefect, in the earlier version of this benchmark, is out: uv is covered by airflow, and poetry is the small Python case now.
 
-Medians of 5 runs (zed: 2). clove is built from `6d87a9c`, v0.1.34 plus four commits; the binary reports 0.1.22, the version placeholder in `Cargo.toml`. "Disk" is new disk per worktree or clone, as the drop in free space.
+### Contenders
 
-macOS: GitHub's `macos-26` arm64 runner (Apple M1, virtualized, 3 vCPU, 7 GB, macOS 26.7.2), APFS disk images.
+Versions are pinned in `scripts/bench/provision/versions.env`.
 
-| repo | worktree + setup | disk | `clove new` | with spare | disk |
-|---|---|---|---|---|---|
-| next.js | 38 s | 711 MB | 1.0 s | 436 ms | 13 MB |
-| cal.com | 2.6 min | 5.1 GB | 2.0 s | 388 ms | 7.8 MB |
-| airflow | 3.0 min | 647 MB | 847 ms | 398 ms | 13 MB |
-| prefect | 28 s | 1.4 GB | 731 ms | 306 ms | 12 MB |
-| zed | 19.6 min | 20 GB | 7.4 min | 4.4 min | 9.9 GB |
-
-Linux: GitHub's `ubuntu-24.04` x86_64 runner (4 vCPU, 16 GB, an AMD EPYC or Intel Xeon depending on the job), the btrfs pool in a loop-mounted image on ext4.
-
-| repo | worktree + setup | disk | `clove new` | disk |
-|---|---|---|---|---|
-| next.js | 11 s | 932 MB | 239 ms | 13 MB |
-| cal.com | 59 s | 5.1 GB | 64 ms | 5.2 MB |
-| airflow | 86 s | 629 MB | 162 ms | 16 MB |
-| prefect | 31 s | 1.5 GB | 321 ms | 11 MB |
-| zed | 9.7 min | 22 GB | 32 s | 1.6 GB |
-
-For zed, the `clove new` column includes the `cargo build` that follows it (see [below](#zed-and-cargo)).
-
-Where the baseline's time goes, macOS medians per step:
-
-- next.js: root `pnpm install` 18 s, the nested installs 10 s, `pnpm build` 3.7 s.
-- cal.com: `yarn install` 151 s.
-- airflow: UI assets 74 s, Gradle 39 s, root `uv sync` 29 s, nested `uv sync` 15 s, the JS installs 19 s.
-- prefect: `npm ci` in `ui` 8 s and `ui-v2` 14 s, `uv sync` 4 s.
-
-`clove init`, once per repo:
-
-| repo | macOS | Linux |
+| contender | version | how it gets a worktree ready |
 |---|---|---|
-| next.js | 2.4 min | 32 s |
-| cal.com | 3.5 min | 63 s |
-| airflow | 4.5 min | 2.2 min |
-| prefect | 52 s | 38 s |
-| zed | 21 min | 10.1 min |
+| `git worktree add` + setup | git | `git worktree add -b`, copy the env files, run `setup.sh`. The baseline. |
+| [clove](https://github.com/pierre-borckmans/clove) | this checkout | `clove new <branch> --no-fetch`, spare off; then the repo's `after_new` builds. |
+| clove (spare) | this checkout | the same with a spare clone mounted ahead of time, untimed. macOS only. |
+| [worktrunk](https://github.com/max-sixty/worktrunk) | 0.83.0 | `wt switch --create`, with `wt step copy-ignored` (reflinks every ignored file from the main checkout) and `setup.sh` as `pre-start` hooks. |
+| [git-worktree-runner](https://github.com/coderabbitai/git-worktree-runner) | 3.1.0 | `git gtr new`, with `gtr.copy.include` for the env files, `gtr.copy.includeDirs` for the dependency folders, and `setup.sh` as `gtr.hook.postCreate`. |
+| [wtp](https://github.com/satococoa/wtp) | 2.11.1 | `wtp add -b`, with `.wtp.yml` `post_create` hooks: copy the env files, run `setup.sh`. |
+| [rift](https://github.com/anomalyco/rift) | 0.0.13 | `rift init` once; `rift create --copy-all` makes a copy-on-write copy of the warm main checkout; then `git switch -c` and `setup.sh`. |
 
-The first `git status` was as fast or faster in a clone than in a fresh worktree. On macOS: airflow 2.3 s in a worktree against 0.25 s in a clone, cal.com 0.77 s against 0.15 s, next.js 0.72 s against 0.6 s.
+Choices, and why:
 
-### What the numbers say
+- **worktrunk** recommends `post-start` hooks, but they run in the background, so `wt switch` would return before anything is installed. `pre-start` runs the same hooks and blocks, which is what "ready" needs. Hooks are in a user config (`WORKTRUNK_CONFIG_PATH`), so no approval prompt. Removal uses `--foreground`.
+- **git-worktree-runner**: `includeDirs` lists the ignored dependency folders found in the main checkout (`node_modules`, `.venv`, `vendor`, `target`, `_build`, `deps`, `obj`, `bin`, `build`, `dist`, ...). gtr copies them with `cp -c` (clonefile) on macOS and `cp --reflink=auto` on Linux. Its settings go in the repo's `.git/config`, which needs no `gtr trust`.
+- **wtp** copies with a plain byte copy that follows symlinks, so copying a pnpm `node_modules` fails and copying any `node_modules` costs its full size. Its README's setup copies `.env` and runs the install; that's what it does here.
+- **rift** makes a copy of the whole directory, `.git` included, not a git worktree, and creates no branch: the harness runs `git switch -c` in the copy, timed. `--copy-all` copies ignored folders too; rift's default leaves out `node_modules`, `target`, `.venv` and other build folders. It needs reflinks: on Linux only btrfs or XFS (`rift init` turns the checkout into a btrfs subvolume), and it ships no linux-arm64 binary (the provisioning builds the tag). It has `postcreate` hooks; running `setup.sh` right after create is the same.
+- **Left out**: gwq copies with a plain copy and skips symlinked folders, like wtp; git-twig reflinks tracked files but copies no ignored files and has no hooks, so with setup it's the baseline. grove, cow and ovnfs are macOS-only or need a daemon.
 
-- **The gain follows what the setup writes.** cal.com's yarn install writes 5.1 GB of real files: 1 to 2.6 minutes per worktree, against 64 ms on Linux and 0.4 to 2 s on macOS per clone. prefect's two `npm ci` copy 1.4 GB. airflow builds two UIs and resolves Gradle dependencies: 3 minutes on macOS.
-- **pnpm, uv and turbo already share work between worktrees.** pnpm and uv clone or hardlink from their caches, so next.js costs 711 MB and 38 s on macOS, 11 s on Linux. turbo keeps one cache for all worktrees of a repo, so after the first build, `pnpm build` in a new worktree restores its outputs (3.7 s) instead of building.
-- **`clove new` skips every step**, since no lockfile or watched path changed between the golden commit and the new branch. What's left is the mount (macOS), the checkout, copying `.env` and moving uv venvs (0.1 to 0.3 s).
-- **The small case is a project with only cheap installs.** prefect stopped being one once the detected UI installs ran: 28 s. Its `uv sync` alone takes 1.7 to 4 s, against 0.3 to 0.7 s for a clone.
-- **On macOS, most of a cold `clove new` is the mount** (0.4 to 1.5 s). The spare takes it out: 0.3 to 0.45 s for every repo. Linux has no mount per clone: 60 to 320 ms.
-- **`clove init` costs more than a baseline worktree.** It installs into a new volume, where pnpm and uv can't clone or hardlink from their caches and copy instead, and creating, indexing and unmounting the image adds 10 to 20 s on macOS.
+### Machines
 
-### Zed and cargo
+Every result file records its machine (`machine` in the file): OS and version, CPU, CPUs and memory the run saw, the Mac it ran on for a VM, the runner for CI, and the file system of the work folder.
 
-The golden image's `target/` comes along in a clone, but cargo still rebuilds some crates there, so zed's clove side is `clove new` followed by `cargo build`, timed together. `CARGO_LOG=cargo::core::compiler::fingerprint=info` on a fresh clone gives the reasons (the workflow's `--iterations 0` runs just that). The result: on Linux a clone is 32 s and 1.6 GB from a build, against 9.7 min and 22 GB for a worktree; on macOS 4.4 to 7.4 min and about 10 GB, against 19.6 min and 20 GB.
+- **Linux, OrbStack**: an Ubuntu 24.04 machine in OrbStack on an Apple M4 Max Mac (64 GB). OrbStack's machines share one VM, here with 8 GB of memory. The work folder is on OrbStack's btrfs, so reflinks work: worktrunk, gtr and rift copy for free. On ext4 (a GitHub runner, most Linux laptops), worktrunk and gtr fall back to full copies and rift doesn't run.
+- **macOS, tart**: a macOS VM in tart on the same Mac. clove mounts disk images, which is fine in a VM and prompts nobody.
+- **GitHub Actions**: `macos-26` (3 vCPU, 7 GB) and `ubuntu-24.04` (4 vCPU, 16 GB, ext4) runners. Small and noisy; one clove release measured twice as slow on one run as on another. Use them as a cross-check, not as the headline.
 
-- **On both systems, `cli` and `zed` rebuild.** Their build scripts watch `.git/logs/HEAD`, and in a clone, as in any git worktree, `.git` is a file pointing at the main repository. Compiling and linking `zed` is most of the 27 to 36 s on Linux.
-- **On macOS, about 130 crates rebuild.** `release_channel` includes `crates/zed/RELEASE_CHANNEL` through a path that leaves its crate, and cargo records such paths as absolute. About 1,500 files in the clone's `target/` name the golden worktree, `~/.clove/repos/<id>/mnt/golden/zed`. macOS unmounts the golden image after `clove init`, so cargo finds the file missing and rebuilds `release_channel` and everything above it (`settings`, `language`, `client`, `project`, ...). `gpui_apple`'s build script also prints absolute `rerun-if-changed` paths, which change with the clone's path.
-- **On Linux the golden stays mounted** at `<repo>.clove/.clove-golden/zed`, so the same absolute paths resolve and cargo counts those crates as fresh. The flip side: a clone's `release_channel` is checked against the golden's `RELEASE_CHANNEL`, so editing that file in a clone wouldn't trigger a rebuild.
+RESULTS_PLACEHOLDER
 
-So for Rust on macOS this is a clove limitation, not a benchmark setting: any build output that records an absolute path into the golden worktree goes stale once the image is unmounted. Keeping the golden image mounted at its path would give macOS the Linux behaviour, stale-path caveat included.
+### Rerun it
 
-### What detection got wrong
+Linux, in OrbStack from a Mac:
 
-Starting from the detected steps showed four problems in `clove init`'s detection on these repos:
+```sh
+orb create ubuntu:noble clove-bench
+orb -m clove-bench bash -c "$PWD/scripts/bench/provision/linux.sh"
+scripts/bench/run --target orb --machine linux-orbstack --resume            # all repos
+scripts/bench/run --target orb --machine linux-orbstack --repos poetry,gitea --tools clove,worktrunk
+```
 
-- **next.js**: three `cargo build --workspace --all-targets` (the Turbopack workspace and two others), hours of compiling no JavaScript contributor runs. Rust builds are detected for any `Cargo.lock` up to three levels down.
-- **cal.com**: `bun install` in `packages/embeds/embed-core`, which has a stray `bun.lock` but is part of the yarn workspace. bun runs the root's postinstall again from there, which repeats the Prisma and type builds and failed: in `clove init` on Linux, in the warm-up on macOS. Detection now leaves workspace members to their workspace.
-- **airflow**: its two UIs live five levels down, past the three levels detection looked at, so their installs and builds had to be added by hand. Detection now looks at any depth; the builds are still steps to add.
-- **zed**: `pnpm install` in `script/danger` fails (`ERR_PNPM_IGNORED_BUILDS`): the project pins no pnpm version, and the one corepack picks refuses unapproved build scripts. And `cargo build --workspace --all-targets` builds every test and example, where the docs build only the app.
+`--target orb` copies this checkout into the machine, builds clove there, runs the suite and writes results back into `scripts/bench/results/`. It never touches your `~/.clove`.
 
-### Caveats
+macOS, in a tart VM (clove mounts disk images; run that in a VM, not on your Mac):
 
-- **Runners are noisy.** Across 5 runs on macOS, cal.com's baseline ranged from 2.0 to 3.2 min, airflow's from 2.9 to 3.2 min, and a cold `clove new` of airflow once took 5.3 s against 0.8 s for the others. The Linux runs were tight within a job but not across machines: zed's baseline took 9.7 min on one runner and 13.6 min on an earlier one. Compare medians from the same job.
-- **Warm caches flatter the baseline.** The package caches and turbo's cache are warm, as on a laptop that has worked on the repo before. A lockfile change means downloads that this benchmark doesn't time, on both sides.
-- **"Ready" stops before services.** cal.com's `yarn dx` and anything else that needs Docker or a database is left out, on both sides.
-- **Disk is free space on the volume**, which other processes also touch: read anything under ~20 MB as "small". A spare's blocks are written when it's made, before the timed `clove new`, so its disk isn't shown. `du` on a baseline worktree reports 2 to 5 GB for the JS and Python repos: the difference with the disk column is clones or hardlinks of the package caches, which cost no new disk.
-- **The runners are small.** A 3-vCPU, 7 GB VM is slower than a developer Mac. The ratios matter more than the absolute times.
+```sh
+tart clone ghcr.io/cirruslabs/macos-tahoe-base:latest clove-bench-macos
+tart set clove-bench-macos --cpu 10 --memory 32768 --disk-size 200
+tart run clove-bench-macos --no-graphics --dir=clove:$PWD &
+tart exec clove-bench-macos bash -c '"/Volumes/My Shared Files/clove/scripts/bench/provision/macos.sh"'
+scripts/bench/run --target tart --machine macos-tart --resume
+```
 
-### Repos left out
+On a Linux machine or a macOS VM directly (`BENCH_IN_VM=1` on macOS):
 
-None of the planned repos had to go. Each runs in its own job: macOS runners have ~95 GB free, Linux ~100 GB after removing preinstalled toolchains, and zed's 20 GB `target/` fits on both. n8n was the alternative to cal.com; it is another pnpm monorepo, and cal.com covers yarn. airflow needed its system packages and a pinned Python before `uv sync` would build on a runner.
+```sh
+scripts/bench/provision/linux.sh        # or macos.sh
+cargo build --release -p clove-cli && export PATH="$PWD/target/release:$PATH"
+scripts/bench/run --machine my-laptop --repos next.js --runs 7
+```
+
+In GitHub Actions, one job per repo and OS:
+
+```sh
+scripts/bench/run --target ci --repos all --ci-os macos,linux    # gh workflow run bench-repos.yml
+gh run download <run id> -D runs && cp -R runs/*/* scripts/bench/results/
+```
+
+Options: `--repos a,b|all`, `--tools a,b|all` (`git-worktree`, `clove`, `clove-spare`, `worktrunk`, `gtr`, `wtp`, `rift`), `--runs N`, `--warmup N`, `--work DIR` (default `/var/tmp/clove-bench`), `--keep` (keep the work folder). `scripts/bench/run list` lists repos and contenders.
+
+**Resume.** The result file is rewritten after every run. A repo whose file is `complete` is skipped. With `--resume`, an unfinished file keeps its runs and the suite picks up at the next missing (repetition, contender); the main checkout and `clove init` are reused if their work folder survived, else redone. `--force` reruns complete repos. A repo that fails doesn't stop the others; the run ends with the list to rerun.
+
+**Rebuild the site data** from every result file:
+
+```sh
+scripts/bench/run site      # writes site/src/data/bench-suite.json
+scripts/bench/run table     # the markdown tables in this page
+```
+
+Each repo runs in its own folder under the work dir and is deleted when it's done (`--keep` keeps it). zed needs ~70 GB free while it runs, the others under 20 GB.
+
+### Data
+
+**Result file** (`scripts/bench/results/<machine>/<repo>.json`, schema `clove-bench/1`), one per repo and machine:
+
+| key | what |
+|---|---|
+| `repo`, `url`, `commit`, `why`, `toolchains`, `tracked_files` | the repo |
+| `machine` | `id`, `target` (`local`, `orb`, `tart`, `ci`), `os`, `os_version`, `arch`, `cpu`, `cpus`, `mem_gb`, `host` (the Mac a VM runs on), `model`, `runner` |
+| `fs` | file system of the work folder (`btrfs`, `apfs`, `ext4`) |
+| `clove_commit` | the clove build measured |
+| `plan` | `runs`, `warmup`, `order` |
+| `setup` | `detected`, `dropped` (name: reason), `added`, `steps` (as clove config), `after_new`, `local_files`, `dep_dirs`, `check`, `setup_sh` |
+| `tools.<name>` | `url`, `version`, `config` (text), `supported`, `reason` |
+| `one_time` | `fetch_s`, `main_setup_s`, `main_setup_steps`, `clove_init_s`, `clove_init_disk_bytes`, `clove_init_timings`, `rift_init_s` |
+| `runs[]` | one per (repetition, contender): `rep`, `tool`, `order`, `warmup`, `ok`, `error`, `ready_s`, `create_s`, `setup_s` (when the harness ran setup), `steps` (seconds per step), `disk_bytes`, `du_bytes`, `status_s`, `check_ok`, `check_s`, `rm_s`, `clove` (`clove new`'s own timings) |
+| `summary.<tool>` | `runs`, `failed`, and `{median, p25, p75, min, max, n}` for `ready_s`, `disk_bytes`, `du_bytes`, `status_s`, over the non-warm-up runs that succeeded |
+| `complete`, `started_at`, `finished_at` | |
+| `cargo_diagnosis` | zed only: crates cargo recompiles in a fresh clone, and the first reasons |
+
+**Site data** (`site/src/data/bench-suite.json`, schema `clove-bench-site/1`), built by `scripts/bench/run site`:
+
+| key | what |
+|---|---|
+| `tools[]` | `id`, `label`, `url`, `versions` (per machine id), `config` |
+| `machines[]` | `id`, `os`, `target`, `arch`, `host`, `model`, `runner`, `cpu`, `cpus`, `mem_gb`, `os_version`, `fs` |
+| `repos[]` | `id`, `url`, `commit`, `why`, `toolchains`, `tracked_files`, `steps`, `detected`, `dropped`, `added`, `after_new`, `check` |
+| `results[]` | one per repo, machine and tool: `repo`, `machine`, `os`, `tool`, `supported`, `reason`, `complete`, `runs`, `failed`, `ready_s`, `disk_bytes`, `du_bytes`, `status_s` (each `{median, p25, p75, min, max, n}` or null), `raw[]` (`ready_s`, `disk_bytes`, `ok`, `error` per timed run) |
+| `one_time[]` | per repo and machine: `clove_init_s`, `clove_init_disk_bytes`, `rift_init_s`, `main_setup_s`, `fetch_s`, `clove_version`, `clove_commit`, `plan`, `started_at`, `finished_at` |
+
+Times are seconds, sizes bytes. A contender that can't run on a machine has `supported: false` and a `reason`, and null stats.
+
+The older real-repo data, `site/src/data/bench-repos.json` (from the previous `bench_repos.py`), stays until the page moves to `bench-suite.json`.
 
 ## Synthetic repo
 
@@ -171,7 +234,7 @@ Mac16,6, Apple M4 Max, 64 GB, macOS 27.2, clove 0.1.22 (9cdbcd5). Defaults: 5000
 
 ## Per release
 
-The `bench` workflow runs `bench_new` on GitHub's `macos-26` runner, the same as the real repos, for every release tag (`v*`), and by hand from Actions. It is macOS only, like `bench_new`. It is not a gate: runners are noisy. The real repos (`bench-repos`) run by hand only.
+The `bench` workflow runs `bench_new` on GitHub's `macos-26` runner for every release tag (`v*`), and by hand from Actions. It is macOS only, like `bench_new`. It is not a gate: runners are noisy. The suite (`bench-repos` workflow) runs by hand only.
 
 On a tag, a second job adds the run's medians to `site/src/data/bench-history.json` with `site/scripts/bench-history.mjs`, pushes `bench/<tag>` and opens a PR against `main`. The site charts that file. It never pushes to `main`.
 
@@ -184,12 +247,8 @@ The history holds CI runs only. The M4 Max numbers above come from another machi
 
 ## On the site
 
-[The benchmarks page](https://clove.fast/benchmarks/) reads two files:
+[The benchmarks page](https://clove.fast/benchmarks/) reads:
 
-- `site/src/data/bench-history.json`, one entry per release: version, commit, date, runner, machine, and the per-step medians for cold and spare.
-- `site/src/data/bench-repos.json`, one row per repo and OS, built from the `bench-repos` workflow's JSON files. A row is replaced only when a new file has the same repo and OS:
-
-```
-$ gh run download <run id> -D runs
-$ node site/scripts/bench-repos.mjs runs
-```
+- `site/src/data/bench-suite.json`, the suite's results, built by `scripts/bench/run site` (schema [above](#data)).
+- `site/src/data/bench-history.json`, one entry per release: version, commit, date, runner, machine, and the per-step medians of `bench_new` for cold and spare.
+- `site/src/data/bench-repos.json`, the previous real-repo benchmark, until the page reads `bench-suite.json`.
