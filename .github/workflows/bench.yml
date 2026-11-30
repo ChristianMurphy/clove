@@ -1,9 +1,10 @@
 name: bench
 # Times released clove CLIs (site/scripts/bench-release.mjs) on macOS runners:
-# `clove new` and `clove rm` on a synthetic repo, cold and with a spare. Several
-# jobs, each on its own runner, run every release asked for in a shuffled
-# order. On a release tag, or by hand with tags, the record job adds the
-# results to site/src/data/bench-history.json through a PR.
+# `clove init`, `clove new` and `clove rm` on two synthetic repos, a mono-sized
+# one and bench_new's small one. Several jobs, each on its own runner, share
+# the releases asked for (each release in `per` of them) and run them in a
+# shuffled order. On a release tag, or by hand with tags, the record job adds
+# the results to site/src/data/bench-history.json through a PR.
 #
 # Triggered by the tag push, not `release: published`: release.yml publishes
 # with GITHUB_TOKEN, and events from GITHUB_TOKEN start no workflows. The plan
@@ -16,9 +17,15 @@ on:
       tags:
         description: release tags to bench ("v0.1.33 v0.1.34", or "all"); empty builds and benches this ref and records nothing
         default: ""
+      workload:
+        description: mono, small or both
+        default: both
       jobs:
-        description: jobs (runners); each runs every tag
-        default: "4"
+        description: jobs (runners) per workload
+        default: "3"
+      per:
+        description: jobs each release runs in (empty means all of them)
+        default: ""
       cycles:
         description: timed new + rm cycles per mode and job, after one warm-up
         default: "10"
@@ -34,12 +41,13 @@ jobs:
     timeout-minutes: 120
     outputs:
       tags: ${{ steps.tags.outputs.tags }}
-      jobs: ${{ steps.tags.outputs.jobs }}
+      matrix: ${{ steps.tags.outputs.matrix }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       INPUT_TAGS: ${{ inputs.tags }}
-      INPUT_JOBS: ${{ inputs.jobs || '4' }}
+      INPUT_JOBS: ${{ inputs.jobs || '3' }}
+      INPUT_WORKLOAD: ${{ inputs.workload || 'both' }}
     steps:
       - id: tags
         run: |
@@ -56,8 +64,12 @@ jobs:
             tags=$(gh release list --limit 500 --json tagName -q '.[].tagName' | sort -V | tr '\n' ' ')
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
-          echo "jobs=$(seq 0 $((INPUT_JOBS - 1)) | jq -sc .)" >> "$GITHUB_OUTPUT"
-          echo "benching: ${tags:-this ref}; $INPUT_JOBS jobs"
+          workloads="$INPUT_WORKLOAD"
+          [ "$workloads" = both ] && workloads="mono small"
+          matrix=$(for w in $workloads; do for j in $(seq 0 $((INPUT_JOBS - 1))); do
+            jq -nc --arg w "$w" --argjson j "$j" '{workload: $w, job: $j}'; done; done | jq -sc .)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "benching: ${tags:-this ref}; $workloads; $INPUT_JOBS jobs each"
 
   bench:
     needs: plan
@@ -66,17 +78,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAGS: ${{ needs.plan.outputs.tags }}
       CYCLES: ${{ inputs.cycles || '10' }}
+      JOBS: ${{ inputs.jobs || '3' }}
+      PER: ${{ inputs.per }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - uses: astral-sh/setup-uv@v6
       - if: env.TAGS == ''
         uses: dtolnay/rust-toolchain@stable
       - if: env.TAGS == ''
@@ -90,11 +105,12 @@ jobs:
           local=()
           [ -z "$TAGS" ] && local=(--local "$(git rev-parse --short HEAD)=target/release/clove")
           node site/scripts/bench-release.mjs --tags "$TAGS" "${local[@]}" \
-            --job "${{ matrix.job }}" --cycles "$CYCLES" --out bench-release.json
+            --workload "${{ matrix.workload }}" --job "${{ matrix.job }}" --jobs "$JOBS" \
+            --per "${PER:-$JOBS}" --cycles "$CYCLES" --out bench-release.json
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bench-release-${{ matrix.job }}
+          name: bench-release-${{ matrix.workload }}-${{ matrix.job }}
           path: bench-release.json
 
   record:

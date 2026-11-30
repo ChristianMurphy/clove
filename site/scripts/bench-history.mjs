@@ -1,13 +1,14 @@
-// Adds release bench results (bench-release.mjs output, one file per job) to
-// src/data/bench-history.json, the per-release history the /benchmarks/ page
-// charts. The bench workflow runs it after its jobs.
+// Adds release bench results (bench-release.mjs output, one file per job and
+// workload) to src/data/bench-history.json, the per-release history the
+// /benchmarks/ page charts, one section per workload. The bench workflow runs
+// it after its jobs.
 //
 //   node scripts/bench-history.mjs add job-0.json job-1.json ... \
 //     --runner macos-26 [--run <actions run url>] [--reset]
 //
 // A release in the files replaces its entry; --reset starts the file over.
-// Each value is the median of every timed cycle of every job; p25 and p75 are
-// over the same cycles.
+// new and rm: the median of every timed cycle of every job, p25 and p75 over
+// the same cycles. init runs once per job: its stats are across jobs.
 import { readFile, writeFile } from "node:fs/promises";
 
 const FILE = new URL("../src/data/bench-history.json", import.meta.url);
@@ -68,6 +69,8 @@ function mode(runs) {
   };
   const missed = runs.reduce((a, r) => a + (r.missed_spare ?? 0), 0);
   if (missed) out.missed_spare = missed;
+  const failed = runs.flatMap((r) => r.failed_steps ?? []);
+  if (failed.length) out.failed_steps = [...new Set(failed)];
   return out;
 }
 
@@ -84,64 +87,77 @@ async function add(args) {
   const runner = flag(args, "runner");
   const run = flag(args, "run", null);
 
-  let history = { method: null, releases: [], skipped: [] };
+  let history = { workloads: {} };
   if (!args.includes("--reset")) {
     try {
       const old = JSON.parse(await readFile(FILE, "utf8"));
-      if (!Array.isArray(old)) history = old;
+      if (old.workloads) history = old;
     } catch (e) {
       if (e.code !== "ENOENT") throw e;
     }
   }
-  const p = reports[0].params;
-  history.method = {
-    files: p.files,
-    ignored: p.ignored,
-    warmup: p.warmup,
-    cycles: p.cycles,
-    runner,
-    machine: reports[0].machine,
-  };
-
-  const versions = [...new Set(reports.flatMap((r) => r.releases.map((x) => x.version)))];
-  for (const tag of versions) {
-    const version = tag.replace(/^v/, "");
-    const rows = reports.flatMap((r) =>
-      r.releases.filter((x) => x.version === tag).map((x) => ({ ...x, machine: r.machine })),
-    );
-    const ok = rows.filter((x) => x.cold?.new_ms?.length);
-    history.releases = history.releases.filter((h) => h.version !== version);
-    history.skipped = history.skipped.filter((h) => h.version !== version);
-    if (!ok.length) {
-      const why = rows.find((x) => x.skipped)?.skipped ?? rows.find((x) => x.error)?.error;
-      history.skipped.push({ version, reason: (why ?? "no results").split("\n")[0] });
-      continue;
-    }
-    const spare = ok.filter((x) => x.spare?.new_ms?.length);
-    const failed = rows.filter((x) => x.error);
-    history.releases.push({
-      version,
-      date: ok.find((x) => x.published)?.published ?? null,
+  const byWorkload = Map.groupBy(reports, (r) => r.workload ?? "small");
+  for (const [workload, group] of byWorkload) {
+    const w = (history.workloads[workload] ??= { method: null, releases: [], skipped: [] });
+    const r0 = group[0];
+    w.method = {
+      ...r0.params,
       runner,
-      run,
-      jobs: ok.length,
-      ...(failed.length ? { failed_jobs: failed.length } : {}),
-      init_ms: stats(ok.map((x) => x.init_ms)).median,
-      cold: mode(ok.map((x) => x.cold)),
-      spare: spare.length ? mode(spare.map((x) => x.spare)) : null,
-    });
+      machine: r0.machine,
+      git: r0.git ?? "the runner's default",
+    };
+    const versions = [...new Set(group.flatMap((r) => r.releases.map((x) => x.version)))];
+    for (const tag of versions) addRelease(w, group, tag, runner, run);
+    w.releases.sort((a, b) => semver(a.version, b.version));
+    w.skipped.sort((a, b) => semver(a.version, b.version));
+    for (const h of w.releases.filter((h) => versions.includes(`v${h.version}`))) {
+      console.log(
+        `${workload} ${h.version}: new ${h.cold.new.median} ms cold` +
+          (h.spare ? `, ${h.spare.new.median} ms spare` : "") +
+          (h.moved ? `, ${h.moved.new.median} ms moved` : "") +
+          `; init ${h.init.median} ms (${h.jobs} jobs, ${h.cold.new.n} cycles)`,
+      );
+    }
+    for (const s of w.skipped) console.log(`${workload} ${s.version}: skipped, ${s.reason}`);
   }
-  history.releases.sort((a, b) => semver(a.version, b.version));
-  history.skipped.sort((a, b) => semver(a.version, b.version));
   await writeFile(FILE, `${JSON.stringify(history, null, 2)}\n`);
-  for (const h of history.releases.filter((h) => versions.includes(`v${h.version}`))) {
-    console.log(
-      `${h.version}: new ${h.cold.new.median} ms cold` +
-        (h.spare ? `, ${h.spare.new.median} ms spare` : "") +
-        ` (${h.jobs} jobs, ${h.cold.new.n} cycles)`,
-    );
+}
+
+function addRelease(w, reports, tag, runner, run) {
+  const version = tag.replace(/^v/, "");
+  const rows = reports.flatMap((r) => r.releases.filter((x) => x.version === tag));
+  const ok = rows.filter((x) => x.cold?.new_ms?.length);
+  w.releases = w.releases.filter((h) => h.version !== version);
+  w.skipped = w.skipped.filter((h) => h.version !== version);
+  if (!ok.length) {
+    const why = rows.find((x) => x.skipped)?.skipped ?? rows.find((x) => x.error)?.error;
+    w.skipped.push({ version, reason: (why ?? "no results").split("\n")[0] });
+    return;
   }
-  for (const s of history.skipped) console.log(`${s.version}: skipped, ${s.reason}`);
+  const some = (key) => {
+    const runs = ok.filter((x) => x[key]?.new_ms?.length).map((x) => x[key]);
+    return runs.length ? mode(runs) : null;
+  };
+  const failed = rows.filter((x) => x.error);
+  const initSteps = {};
+  for (const x of ok)
+    for (const [k, v] of Object.entries(x.init_steps ?? {})) (initSteps[k] ??= []).push(v);
+  w.releases.push({
+    version,
+    date: ok.find((x) => x.published)?.published ?? null,
+    runner,
+    run,
+    jobs: ok.length,
+    ...(failed.length ? { failed_jobs: failed.length, error: failed[0].error.split("\n")[0] } : {}),
+    // One init per job: its stats are across jobs.
+    init: {
+      ...stats(ok.map((x) => x.init_ms)),
+      steps: Object.fromEntries(Object.entries(initSteps).map(([k, v]) => [k, stats(v).median])),
+    },
+    cold: some("cold"),
+    spare: some("spare"),
+    ...(ok.some((x) => x.moved) ? { moved: some("moved") } : {}),
+  });
 }
 
 const [cmd, ...rest] = process.argv.slice(2);

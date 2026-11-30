@@ -1,23 +1,32 @@
 // Times released clove CLIs from the outside, the same way for every release:
 // on one synthetic repo, `clove init` once, then cycles of `clove new <branch>`
-// and `clove rm <clone>`, wall clock around each command. Cold (spare off), and
+// and `clove rm <clone>`, wall clock around each command. Cold (spare off),
 // with a spare for releases that have one (v0.1.25 on), refilled untimed
-// between cycles. The bench workflow runs it on macOS runners; its output goes
+// between cycles, and (mono workload) cold again after the base moved past the
+// golden image. The bench workflow runs it on macOS runners; its output goes
 // to bench-history.mjs.
 //
 //   node scripts/bench-release.mjs --tags "v0.1.0 v0.1.34" [--local NAME=PATH]
-//     [--job 0] [--cycles 10] [--warmup 1] [--out bench-release.json]
+//     [--workload mono|small] [--job 0 --jobs 1 --per 1] [--cycles 10]
+//     [--warmup 1] [--out bench-release.json]
 //
-// Releases run in an order shuffled by --job, so in a set of jobs no version
-// is always first or last on its runner. Needs `gh` (downloads release assets),
-// git and macOS (APFS disk images). Never run it on a machine you care about:
-// it mounts and ejects disk images.
+// Workloads:
+//   small  bench_new's repo: 5,000 tracked files, 20,000 ignored; explicit
+//          steps; git as found on the PATH.
+//   mono   a monorepo-sized one: 36,000 tracked files in a deep tree of mixed
+//          sizes, 100,000 ignored under node_modules, and a uv project with
+//          three editable packages that each release sets up with its own
+//          detected uv step; git is /usr/bin/git, the Xcode launcher.
+//
+// With --per R, each release runs in R of the --jobs N jobs, spread so each job
+// gets about the same number. Each job shuffles its releases (seeded by --job),
+// so no version is always first or last on its runner. Needs `gh`, git, uv
+// (mono) and macOS. Never run it on a machine you care about: it mounts and
+// ejects disk images.
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const FILES = 5000;
-const IGNORED = 20000;
 const TARGET = "aarch64-apple-darwin";
 
 function flag(name, fallback) {
@@ -27,11 +36,15 @@ function flag(name, fallback) {
 const flags = (name) =>
   process.argv.flatMap((a, i) => (a === `--${name}` ? [process.argv[i + 1]] : []));
 
+const workload = flag("workload", "small");
+if (!["small", "mono"].includes(workload)) throw new Error(`--workload: small or mono`);
 const job = Number(flag("job", "0"));
+const jobs = Number(flag("jobs", "1"));
+const per = Math.min(Number(flag("per", String(jobs))), jobs);
 const cycles = Number(flag("cycles", "10"));
 const warmup = Number(flag("warmup", "1"));
 const out = path.resolve(flag("out", "bench-release.json"));
-const tags = (flag("tags", "") ?? "").split(/[\s,]+/).filter(Boolean);
+const allTags = (flag("tags", "") ?? "").split(/[\s,]+/).filter(Boolean);
 const locals = flags("local").map((s) => {
   const [name, bin] = s.split("=");
   return { name, bin: path.resolve(bin) };
@@ -44,21 +57,30 @@ const ms = (t0) => Number(process.hrtime.bigint() - t0) / 1e6;
 const sleep = (n) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, n);
 const log = (s) => console.error(`[job ${job}] ${s}`);
 const tail = (s, n = 1500) => (s.length > n ? `...${s.slice(-n)}` : s);
+const round = (v) => Math.round(v * 10) / 10;
 
 function sh(cmd, args, opts = {}) {
-  return execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
+  return execFileSync(cmd, args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 << 20,
+    ...opts,
+  });
 }
 
-/** Seeded shuffle (mulberry32), so a job's order can be reproduced. */
-function shuffle(xs, seed) {
+function prng(seed) {
   let a = seed >>> 0;
-  const rnd = () => {
+  return () => {
     a = (a + 0x6d2b79f5) >>> 0;
     let t = a;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+function shuffle(xs, seed) {
+  const rnd = prng(seed);
   const r = [...xs];
   for (let i = r.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));
@@ -66,6 +88,13 @@ function shuffle(xs, seed) {
   }
   return r;
 }
+
+/** Release k runs in jobs k, k+s, k+2s... (mod N): R jobs each, spread evenly. */
+const mine = (k) => {
+  const step = Math.max(1, Math.floor(jobs / per));
+  return Array.from({ length: per }, (_, r) => (k + r * step) % jobs).includes(job);
+};
+const tags = allTags.filter((_, k) => mine(k));
 
 function machine() {
   const q = (cmd, args) => {
@@ -76,22 +105,43 @@ function machine() {
     }
   };
   const mem = q("sysctl", ["-n", "hw.memsize"]);
+  const os = q("sw_vers", ["-productVersion"]);
   return [
     q("sysctl", ["-n", "hw.model"]),
     q("sysctl", ["-n", "machdep.cpu.brand_string"]),
     mem && `${Number(BigInt(mem) >> 30n)} GB`,
-    q("sw_vers", ["-productVersion"]) && `macOS ${q("sw_vers", ["-productVersion"])}`,
+    os && `macOS ${os}`,
   ]
     .filter(Boolean)
     .join(", ");
 }
 
-/* ------------------------------------------------------------- fixture */
+/* ------------------------------------------------------------- fixtures */
 
-// The same repo as crates/clove-core/examples/bench_new.rs: FILES tracked
-// files, a lockfile whose warm step puts IGNORED files under node_modules, an
-// always-run setup step and an ignored .env to copy.
-function writeTree(dir, n, ext) {
+const BASE_ENV = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_DISCOVERY_ACROSS_FILESYSTEM: "1",
+  GIT_AUTHOR_NAME: "bench",
+  GIT_AUTHOR_EMAIL: "bench@localhost",
+  GIT_COMMITTER_NAME: "bench",
+  GIT_COMMITTER_EMAIL: "bench@localhost",
+  UV_PYTHON: "3.12",
+  UV_CACHE_DIR: path.join(work, "uv-cache"),
+  UV_NO_PROGRESS: "1",
+};
+
+/** mono: /usr/bin first, so `git` is the Xcode launcher macOS ships; uv after it. */
+function benchPath() {
+  const rest = (process.env.PATH ?? "").split(":");
+  if (workload !== "mono") return rest.join(":");
+  const uv = sh("sh", ["-c", "command -v uv"]).trim();
+  return ["/usr/bin", "/bin", "/usr/sbin", "/sbin", path.dirname(uv), ...rest].join(":");
+}
+const PATH = benchPath();
+const env0 = { ...process.env, ...BASE_ENV, PATH };
+
+// bench_new's tree: `n` files in 64 dirs, sizes 10 B to 0.5 KB.
+function smallTree(dir, n, ext) {
   for (let i = 0; i < n; i++) {
     const d = path.join(dir, `d${String(i % 64).padStart(2, "0")}`);
     if (i < 64) fs.mkdirSync(d, { recursive: true });
@@ -102,20 +152,87 @@ function writeTree(dir, n, ext) {
   }
 }
 
-const GIT_ENV = {
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_DISCOVERY_ACROSS_FILESYSTEM: "1",
-  GIT_AUTHOR_NAME: "bench",
-  GIT_AUTHOR_EMAIL: "bench@localhost",
-  GIT_COMMITTER_NAME: "bench",
-  GIT_COMMITTER_EMAIL: "bench@localhost",
-};
+const FILLER = "const value = compute(input, options); // lorem ipsum dolor sit amet\n".repeat(
+  2048,
+);
+
+// A monorepo-like tree: projects under a few top dirs, 1 to 6 levels below
+// each, sizes log-uniform from 200 B to 25 KB.
+function deepTree(dir, n, seed, tops, exts) {
+  const rnd = prng(seed);
+  const segs = ["src", "lib", "components", "utils", "api", "core", "internal", "views", "hooks"];
+  const made = new Set();
+  for (let i = 0; i < n; i++) {
+    const top = tops[i % tops.length];
+    const proj = `p${String(Math.floor(rnd() * 60)).padStart(2, "0")}`;
+    const depth = 1 + Math.floor(rnd() * 6);
+    const parts = [top, proj];
+    for (let j = 0; j < depth; j++) parts.push(`${segs[Math.floor(rnd() * segs.length)]}${j}`);
+    const d = path.join(dir, ...parts);
+    if (!made.has(d)) {
+      fs.mkdirSync(d, { recursive: true });
+      made.add(d);
+    }
+    const size = Math.floor(200 * 2 ** (rnd() * 7));
+    const ext = exts[Math.floor(rnd() * exts.length)];
+    fs.writeFileSync(path.join(d, `f${i}.${ext}`), `// ${i}\n${FILLER.slice(0, size)}`);
+  }
+}
+
+function git(cwd, script) {
+  sh("sh", ["-c", script], { cwd, env: env0 });
+}
+
+function uvProject(seed) {
+  const libs = ["liba", "libb", "libc"];
+  fs.writeFileSync(
+    path.join(seed, "pyproject.toml"),
+    `[project]
+name = "app"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [${libs.map((l) => `"${l}"`).join(", ")}]
+
+[tool.uv.sources]
+${libs.map((l) => `${l} = { path = "pylibs/${l}", editable = true }`).join("\n")}
+`,
+  );
+  for (const l of libs) {
+    const d = path.join(seed, "pylibs", l);
+    fs.mkdirSync(path.join(d, "src", l), { recursive: true });
+    fs.writeFileSync(
+      path.join(d, "pyproject.toml"),
+      `[project]
+name = "${l}"
+version = "0.1.0"
+requires-python = ">=3.10"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+`,
+    );
+    fs.writeFileSync(path.join(d, "src", l, "__init__.py"), `NAME = "${l}"\n`);
+  }
+  sh("uv", ["lock"], { cwd: seed, env: env0 });
+  // Fills the uv cache (setuptools, Python) before any timed run.
+  sh("uv", ["sync", "--frozen"], { cwd: seed, env: env0 });
+  fs.rmSync(path.join(seed, ".venv"), { recursive: true, force: true });
+}
 
 function fixture() {
   const root = path.join(work, "fixture");
   const template = path.join(root, "node_modules-template");
-  writeTree(template, IGNORED, "js");
-  const config = `image_size = "4G"
+  const remote = path.join(root, "remote.git");
+  const seed = path.join(root, "seed");
+  git(work, `git init -q --bare -b main ${remote} && git clone -q ${remote} ${seed}`);
+  let config;
+  if (workload === "small") {
+    smallTree(template, 20000, "js");
+    smallTree(path.join(seed, "src"), 5000, "ts");
+    fs.writeFileSync(path.join(seed, "package-lock.json"), "{}\n");
+    fs.writeFileSync(path.join(seed, ".gitignore"), "node_modules/\n.env\n.bench-env\n");
+    config = `image_size = "4G"
 [refresh]
 auto = false
 [[step]]
@@ -127,19 +244,41 @@ watch = ["package-lock.json"]
 name = "env"
 setup = "echo ok > .bench-env"
 `;
-  const env = { ...process.env, ...GIT_ENV };
-  const remote = path.join(root, "remote.git");
-  const seed = path.join(root, "seed");
-  sh("git", ["init", "-q", "--bare", "-b", "main", remote], { env });
-  sh("git", ["clone", "-q", remote, seed], { env });
+  } else {
+    deepTree(template, 100000, 7, ["pkgs", "@scope"], ["js", "js", "js", "d.ts", "json", "map"]);
+    deepTree(seed, 36000, 42, ["apps", "packages", "services", "libs", "tools"], [
+      "ts",
+      "tsx",
+      "js",
+      "json",
+      "md",
+      "py",
+      "go",
+      "css",
+    ]);
+    // No npm/pnpm lockfile, so no release detects a node step: node_modules
+    // comes from the add_step below; uv.lock is detected by each release.
+    fs.writeFileSync(path.join(seed, "deps.lock"), "{}\n");
+    fs.writeFileSync(
+      path.join(seed, ".gitignore"),
+      "node_modules/\n.venv/\n.env\n.bench-env\n*.egg-info/\n__pycache__/\n",
+    );
+    uvProject(seed);
+    config = `image_size = "16G"
+[refresh]
+auto = false
+[[add_step]]
+name = "deps"
+warm = "cp -R ${template} node_modules"
+setup = "rm -rf node_modules && cp -R ${template} node_modules"
+watch = ["deps.lock"]
+[[add_step]]
+name = "env"
+setup = "echo ok > .bench-env"
+`;
+  }
   fs.writeFileSync(path.join(seed, ".clove.toml"), config);
-  fs.writeFileSync(path.join(seed, ".gitignore"), "node_modules/\n.env\n.bench-env\n");
-  fs.writeFileSync(path.join(seed, "package-lock.json"), "{}\n");
-  writeTree(path.join(seed, "src"), FILES, "ts");
-  sh("sh", ["-c", "git add -A && git commit -qm init && git push -q origin main"], {
-    cwd: seed,
-    env,
-  });
+  git(seed, "git add -A && git commit -qm init && git push -q origin main");
   return remote;
 }
 
@@ -163,7 +302,7 @@ function download(tag) {
 /* --------------------------------------------------------------- bench */
 
 function cloveEnv(dir) {
-  const env = { ...process.env, ...GIT_ENV };
+  const env = { ...env0 };
   // Shell integration and a person's settings stay out of it.
   for (const k of Object.keys(env)) if (k.startsWith("CLOVE_")) delete env[k];
   return {
@@ -194,12 +333,24 @@ function eject(dir) {
   }
 }
 
+const json = (s) => {
+  try {
+    return JSON.parse(s);
+  } catch {
+    try {
+      return JSON.parse(s.trim().split("\n").at(-1));
+    } catch {
+      return null;
+    }
+  }
+};
+
 function benchRelease(name, bin) {
   const dir = path.join(work, `r-${name}`);
   const app = path.join(dir, "app");
   const env = cloveEnv(dir);
   fs.mkdirSync(dir, { recursive: true });
-  sh("git", ["clone", "-q", remote, app], { env });
+  git(dir, `git clone -q ${remote} app`);
   fs.writeFileSync(path.join(app, ".env"), "SECRET=1\n");
 
   const run = (args) => {
@@ -208,7 +359,8 @@ function benchRelease(name, bin) {
       env,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
-      timeout: 600_000,
+      timeout: 900_000,
+      maxBuffer: 64 << 20,
     });
     if (r.status !== 0)
       throw new Error(`clove ${args.join(" ")}: exit ${r.status}\n${tail(r.stderr + r.stdout)}`);
@@ -222,23 +374,13 @@ function benchRelease(name, bin) {
   // Background work a command leaves (spare fill, deferred removal) finishes
   // before the next timed command.
   const quiet = () => {
-    for (let i = 0; i < 1200; i++) {
+    for (let i = 0; i < 3000; i++) {
       if (spawnSync("pgrep", ["-f", bin]).status !== 0) return;
       sleep(100);
     }
-    throw new Error("clove processes still running after 120 s");
+    throw new Error("clove processes still running after 300 s");
   };
-  const json = (s) => {
-    try {
-      return JSON.parse(s);
-    } catch {
-      try {
-        return JSON.parse(s.trim().split("\n").at(-1));
-      } catch {
-        return null;
-      }
-    }
-  };
+  const hasSpare = spawnSync(bin, ["spare", "--help"], { env, stdio: "ignore" }).status === 0;
   const spare = (on) => fs.writeFileSync(env.CLOVE_CONFIG, hasSpare ? `spare = ${on}\n` : "");
   const spareReady = () => {
     for (let i = 0; i < 120; i++) {
@@ -255,10 +397,12 @@ function benchRelease(name, bin) {
     version: name,
     cli_version: spawnSync(bin, ["--version"], { env, encoding: "utf8" }).stdout?.trim() ?? null,
   };
-  const hasSpare = spawnSync(bin, ["spare", "--help"], { env, stdio: "ignore" }).status === 0;
   spare(false);
   const init = timed(["init", "--json"]);
-  res.init_ms = init.ms;
+  res.init_ms = round(init.ms);
+  res.init_steps = Object.fromEntries(
+    (json(init.stdout)?.timings ?? []).map((t) => [t.step, round(t.ms)]),
+  );
   log(`${name}: init ${Math.round(init.ms)} ms`);
 
   let n = 0;
@@ -272,17 +416,16 @@ function benchRelease(name, bin) {
       const info = json(nw.stdout);
       quiet();
       const rm = timed(["rm", info?.name ?? branch, "--json"]);
-      const steps = Object.fromEntries(
-        (info?.timings ?? []).map((t) => [t.step, Math.round(t.ms * 10) / 10]),
-      );
+      const steps = Object.fromEntries((info?.timings ?? []).map((t) => [t.step, round(t.ms)]));
       const warm = i < warmup;
       log(
         `${name} ${m} ${i + 1}${warm ? " (warmup)" : ""}: new ${Math.round(nw.ms)} ms, rm ${Math.round(rm.ms)} ms`,
       );
       if (warm) continue;
-      r.new_ms.push(Math.round(nw.ms * 10) / 10);
-      r.rm_ms.push(Math.round(rm.ms * 10) / 10);
+      r.new_ms.push(round(nw.ms));
+      r.rm_ms.push(round(rm.ms));
       r.steps.push(steps);
+      if (info?.failed_steps?.length) (r.failed_steps ??= []).push(...info.failed_steps);
       if (m === "spare" && !("claim spare" in steps)) r.missed_spare++;
     }
     return r;
@@ -291,18 +434,47 @@ function benchRelease(name, bin) {
   if (hasSpare) {
     spare(true);
     res.spare = mode("spare");
+    spare(false);
+    quiet();
+    run(["spare", "--discard", "--json"]);
   } else res.spare = null;
+  if (workload === "mono") {
+    // The base moves one commit past the golden image (no fetch: the
+    // remote-tracking ref is set by hand), so `new` has to check it out.
+    git(
+      app,
+      `export GIT_INDEX_FILE=$PWD/../moved.index
+       git read-tree origin/main
+       blob=$(echo moved | git hash-object -w --stdin)
+       git update-index --add --cacheinfo 100644,$blob,moved.txt
+       c=$(git commit-tree $(git write-tree) -p origin/main -m moved)
+       git update-ref refs/remotes/origin/main $c`,
+    );
+    res.moved = mode("moved");
+  }
   return res;
 }
 
 /* ---------------------------------------------------------------- main */
 
+const gitPath = spawnSync("sh", ["-c", "command -v git; git --version"], {
+  env: env0,
+  encoding: "utf8",
+}).stdout.trim();
 const report = {
   bench: "clove-release",
+  workload,
   job,
+  jobs,
   machine: machine(),
-  runner: process.env.ImageOS ? `${process.env.ImageOS} ${process.env.ImageVersion ?? ""}`.trim() : null,
-  params: { files: FILES, ignored: IGNORED, cycles, warmup },
+  runner: process.env.ImageOS
+    ? `${process.env.ImageOS} ${process.env.ImageVersion ?? ""}`.trim()
+    : null,
+  git: gitPath.replace("\n", ", "),
+  params:
+    workload === "small"
+      ? { files: 5000, ignored: 20000, cycles, warmup }
+      : { files: 36000, ignored: 100000, uv_packages: 3, cycles, warmup },
   started: new Date().toISOString(),
   releases: [],
 };
@@ -320,15 +492,17 @@ for (const tag of tags) {
 }
 for (const l of locals) targets.push({ ...l, published: null });
 
-log(`fixture: ${FILES} files, ${IGNORED} ignored, in ${work}`);
+log(`${workload} fixture in ${work}; git: ${report.git}`);
+let t0 = process.hrtime.bigint();
 const remote = fixture();
+log(`fixture ready in ${Math.round(ms(t0) / 1000)} s`);
 const order = shuffle(targets, 0x9e3779b1 ^ (job * 2654435761));
 log(`order: ${order.map((t) => t.name).join(" ")}`);
 save();
 
 for (const [i, t] of order.entries()) {
   const dir = path.join(work, `r-${t.name}`);
-  const started = process.hrtime.bigint();
+  t0 = process.hrtime.bigint();
   let res;
   try {
     res = benchRelease(t.name, t.bin);
@@ -338,7 +512,7 @@ for (const [i, t] of order.entries()) {
   }
   eject(dir);
   fs.rmSync(dir, { recursive: true, force: true });
-  report.releases.push({ ...res, published: t.published, order: i, took_s: ms(started) / 1000 });
+  report.releases.push({ ...res, published: t.published, order: i, took_s: ms(t0) / 1000 });
   save();
 }
 log(`done: ${out}`);
