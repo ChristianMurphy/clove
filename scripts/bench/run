@@ -200,6 +200,10 @@ def main():
     b.add_argument("--ci-os", default="macos,linux")
     t = sub.add_parser("table", help="markdown tables from result files")
     t.add_argument("paths", nargs="*", default=[str(RESULTS)])
+    d = sub.add_parser("doc", help="narrow markdown tables for docs/benchmarks.md")
+    d.add_argument("--os", choices=["linux", "macos"], required=True)
+    d.add_argument("--metric", choices=["ready_s", "disk_bytes"], default="ready_s")
+    d.add_argument("paths", nargs="*", default=[str(RESULTS)])
     s = sub.add_parser("site", help="rebuild the site's data file")
     s.add_argument("paths", nargs="*", default=[str(RESULTS)])
     s.add_argument("--out", default=str(SITE_DATA))
@@ -209,6 +213,8 @@ def main():
         return bench(args)
     if args.cmd == "table":
         return report.table(args.paths)
+    if args.cmd == "doc":
+        return report.doc(args.paths, args.os, args.metric)
     if args.cmd == "site":
         return report.site(args.paths, args.out)
     if args.cmd == "list":

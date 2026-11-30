@@ -88,6 +88,51 @@ def table(paths):
             print(f"| {r['repo']}{done} | " + " | ".join(cells) + " |")
 
 
+def short_s(s):
+    if s is None:
+        return "-"
+    if s < 1:
+        return f"{s * 1000:.0f}ms"
+    if s < 100:
+        return f"{s:.1f}s" if s < 10 else f"{s:.0f}s"
+    return f"{s / 60:.1f}m"
+
+
+def short_b(b):
+    if b is None:
+        return "-"
+    b = max(b, 0)
+    for unit, n in (("G", 2**30), ("M", 2**20), ("K", 2**10)):
+        if b >= n:
+            return f"{b / n:.1f}{unit}" if b < 10 * n else f"{b / n:.0f}{unit}"
+    return "0"
+
+
+def doc(paths, os_name, metric):
+    """One narrow table per OS for docs/benchmarks.md: the median of `metric`
+    (ready_s or disk_bytes) per repo and contender, all machines of that OS."""
+    rows = [r for r in load(paths) if r["machine"]["os"] == os_name]
+    tools = [t for t in T.NAMES if any((r["tools"].get(t) or {}).get("supported") for r in rows)]
+    fmt = short_s if metric == "ready_s" else short_b
+    heads = {"git-worktree": "worktree", "clove-spare": "spare"}
+    several = len({r["machine"]["id"] for r in rows}) > 1
+    print("| repo | " + ("vm | " if several else "") + " | ".join(heads.get(t, t) for t in tools) + " |")
+    print("|---" * (len(tools) + 1 + several) + "|")
+    for r in sorted(rows, key=lambda r: list(REPOS).index(r["repo"]) if r["repo"] in REPOS else 99):
+        cells = []
+        for t in tools:
+            info = r["tools"].get(t)
+            st = (r.get("summary") or {}).get(t) or {}
+            if not info or not info["supported"]:
+                cells.append("n/a")
+            elif not st.get(metric):
+                cells.append("fail")
+            else:
+                cells.append(fmt(st[metric]["median"]) + ("*" if st.get("failed") else ""))
+        where = f"{r['machine'].get('target')} | " if several else ""
+        print(f"| {r['repo']} | {where}" + " | ".join(cells) + " |")
+
+
 def site(paths, out):
     results = load(paths)
     out = Path(out)
