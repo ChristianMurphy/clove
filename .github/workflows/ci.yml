@@ -8,20 +8,69 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  rust:
+  macos:
+    # The Rust workspace and the desktop app, in one macOS job to use fewer
+    # of GitHub's scarce macOS runners. Every step runs even if an earlier one
+    # failed, so one run shows all failures.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          workspaces: |
+            .
+            apps/desktop/src-tauri
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      - run: node --test crates/clove-core/src/plugins/plugins.test.mjs
+      - name: "rust: fmt"
+        run: cargo fmt --all --check
+      - name: "rust: clippy"
+        if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: "rust: test"
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace
+      - name: "rust: plugin tests"
+        if: ${{ !cancelled() }}
+        run: node --test crates/clove-core/src/plugins/plugins.test.mjs
+      - name: "desktop: install"
+        if: ${{ !cancelled() }}
+        working-directory: apps/desktop
+        run: pnpm install --frozen-lockfile
+      - name: "desktop: typecheck"
+        if: ${{ !cancelled() }}
+        working-directory: apps/desktop
+        run: pnpm exec tsc --noEmit
+      - name: "desktop: lint"
+        if: ${{ !cancelled() }}
+        working-directory: apps/desktop
+        run: pnpm lint
+      - name: "desktop: test"
+        if: ${{ !cancelled() }}
+        working-directory: apps/desktop
+        run: pnpm test
+      - name: "desktop: vite build"
+        if: ${{ !cancelled() }}
+        working-directory: apps/desktop
+        run: pnpm exec vite build
+      - name: "desktop: tauri fmt"
+        if: ${{ !cancelled() }}
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --check
+      - name: "desktop: tauri clippy"
+        if: ${{ !cancelled() }}
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
   rust-linux:
     # Unit tests only; the e2e test (crates/clove-core/tests/e2e.rs) is macOS-only for now.
     runs-on: ubuntu-latest
@@ -90,37 +139,6 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm build
-  desktop:
-    runs-on: macos-15
-    defaults:
-      run:
-        working-directory: apps/desktop
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: apps/desktop/pnpm-lock.yaml
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/desktop/src-tauri
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec tsc --noEmit
-      - run: pnpm lint
-      - run: pnpm test
-      - run: pnpm exec vite build
-      - run: cargo fmt --check
-        working-directory: apps/desktop/src-tauri
-      - run: cargo clippy --all-targets -- -D warnings
-        working-directory: apps/desktop/src-tauri
   desktop-linux:
     runs-on: ubuntu-22.04
     defaults:
