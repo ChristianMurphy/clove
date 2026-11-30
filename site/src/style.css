@@ -1188,3 +1188,42 @@ html:not(.js) .spark {
 .bench-tip .tip-row.on .tip-sub {
   display: block;
 }
+
+/* Benchmarks: repo cards. Side by side, every card in a row is as tall as
+   the tallest, with "what setup runs" at the bottom. With subgrid (and :has,
+   which hides the other platform's parts), each part is a shared row:
+   header, description, chips, table, facts, notes, setup line up across
+   the row, and an opened setup grows only its own row. */
+.repo-card > .setup {
+  margin-top: 1rem;
+}
+@media (min-width: 64rem) {
+  .repo-card {
+    display: flex;
+    flex-direction: column;
+  }
+  .repo-card > .setup {
+    margin-top: auto;
+    padding-top: 1rem;
+  }
+}
+@supports (grid-template-rows: subgrid) and selector(:has(*)) {
+  @media (min-width: 64rem) {
+    .repo-grid {
+      row-gap: 0;
+    }
+    .repo-card {
+      display: grid;
+      grid-template-rows: subgrid;
+      grid-row: span 7;
+      row-gap: 0;
+      margin-bottom: 1rem;
+    }
+    .repo-card .os-block {
+      display: contents;
+    }
+    .repo-card > .setup {
+      margin-top: 0;
+    }
+  }
+}

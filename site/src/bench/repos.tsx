@@ -213,16 +213,32 @@ function RunFacts({ run }: { run: RepoRun }) {
   );
 }
 
+/** Three parts, always: table, facts, notes. On wide screens each is a row of
+ * the card's subgrid, so the parts line up across a row of cards. */
 function OsBlock({ run, os }: { run: RepoRun; os: Os }) {
   const any = Object.values(run.cells).some((c) => c.kind !== "pending");
   return (
-    <div data-os={os}>
-      {any ? (
-        <>
+    <div data-os={os} className="os-block">
+      <div>
+        {any ? (
           <ToolRows run={run} />
-          <OneTime run={run} />
-          <RunFacts run={run} />
-          {notes(run).map((n, i) => (
+        ) : (
+          <p className="mt-4 mb-0 rounded-lg border border-dashed border-rule px-4 py-3 font-mono text-[0.72rem] text-dim">
+            Not run on this platform yet.
+          </p>
+        )}
+      </div>
+      <div>
+        {any && (
+          <>
+            <OneTime run={run} />
+            <RunFacts run={run} />
+          </>
+        )}
+      </div>
+      <div>
+        {any &&
+          notes(run).map((n, i) => (
             <p
               // biome-ignore lint/suspicious/noArrayIndexKey: fixed list, never reordered
               key={i}
@@ -231,12 +247,7 @@ function OsBlock({ run, os }: { run: RepoRun; os: Os }) {
               {n}
             </p>
           ))}
-        </>
-      ) : (
-        <p className="mt-4 mb-0 rounded-lg border border-dashed border-rule px-4 py-3 font-mono text-[0.72rem] text-dim">
-          Not run on this platform yet.
-        </p>
-      )}
+      </div>
     </div>
   );
 }
@@ -244,7 +255,7 @@ function OsBlock({ run, os }: { run: RepoRun; os: Os }) {
 function Setup({ repo }: { repo: Repo }) {
   const dropped = Object.entries(repo.dropped);
   return (
-    <details className="setup mt-4 font-mono text-[0.68rem] text-muted">
+    <details className="setup font-mono text-[0.68rem] text-muted">
       <summary className="cursor-pointer text-dim hover:text-ink-2">what setup runs</summary>
       <div className="mt-2 grid gap-1.5 leading-[1.6]">
         <p className="m-0">
@@ -289,7 +300,7 @@ function RepoCard({ repo, i }: { repo: Repo; i: number }) {
       id={`repo-${repo.id}`}
       data-reveal
       style={delay((i % 2) * 80)}
-      className="glass min-w-0 scroll-mt-24 px-5 py-5 sm:px-6"
+      className="repo-card glass min-w-0 scroll-mt-24 px-5 py-5 sm:px-6"
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h3 className="m-0 text-[1.25rem] font-normal">
@@ -329,7 +340,7 @@ function RepoCard({ repo, i }: { repo: Repo; i: number }) {
 
 export function RepoCards({ repos }: { repos: Repo[] }) {
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="repo-grid grid gap-4 lg:grid-cols-2">
       {repos.map((r, i) => (
         <RepoCard key={r.id} repo={r} i={i} />
       ))}
