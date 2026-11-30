@@ -18,7 +18,7 @@ fi
 # airflow (unixODBC, MySQL, graphviz, Kerberos, LDAP, xmlsec), mastodon (pq,
 # icu, idn), Ruby and Erlang builds, PHP for monica.
 sudo -E apt-get install -y -qq \
-  build-essential git curl ca-certificates btrfs-progs pkg-config unzip xz-utils jq rsync \
+  build-essential git curl ca-certificates btrfs-progs pkg-config unzip xz-utils jq rsync python3-dev \
   autoconf m4 libssl-dev zlib1g-dev libyaml-dev libffi-dev libreadline-dev libncurses-dev \
   libgmp-dev libssh-dev unixodbc-dev default-libmysqlclient-dev graphviz libgraphviz-dev \
   libkrb5-dev libsasl2-dev libldap2-dev libxmlsec1-dev libpq-dev libicu-dev libidn-dev \

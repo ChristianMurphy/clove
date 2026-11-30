@@ -96,8 +96,9 @@ REPOS = {
         "commit": "d900cf21c2ca8bbba5da9b061d3fb12475d6f115",
         "why": "A Python monorepo on uv workspaces, with two React UIs, Go and Java SDKs: twelve steps over five tools.",
         "toolchains": ["uv", "pnpm", "npm", "go", "gradle"],
-        # The newest Python on a machine may be outside airflow's range.
-        "env": {"UV_PYTHON": "3.12"},
+        # uv's own Python 3.12 on every machine: it ships headers (pykerberos
+        # builds against them), and the newest system Python may be outside airflow's range.
+        "env": {"UV_PYTHON": "3.12", "UV_PYTHON_PREFERENCE": "only-managed"},
         "add": [{
             "name": "ui-assets",
             "warm": "python3 scripts/ci/prek/compile_ui_assets.py",
