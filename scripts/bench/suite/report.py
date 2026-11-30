@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import subprocess
 from pathlib import Path
 
 from .repos import REPOS
@@ -180,5 +181,10 @@ def site(paths, out):
         "one_time": sorted(one_time, key=lambda x: (x["machine"], order.get(x["repo"], 99))),
     }
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(data, indent=1) + "\n")
+    out.write_text(json.dumps(data, indent=2) + "\n")
+    # The site lints its data files with biome; format the same way when it's installed.
+    site_dir = next((p for p in out.parents if (p / "biome.json").exists()), None)
+    if site_dir and (site_dir / "node_modules" / ".bin" / "biome").exists():
+        subprocess.run([str(site_dir / "node_modules" / ".bin" / "biome"), "format", "--write", str(out)],
+                       cwd=site_dir, capture_output=True)
     print(f"wrote {out}: {len(results)} result files, {len(rows)} rows")
