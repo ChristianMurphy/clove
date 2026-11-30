@@ -87,12 +87,23 @@ exec python3 scripts/bench/run bench --target local --machine {shlex.quote(args.
 
 
 def target_tart(args):
-    """Runs the suite in a tart macOS VM through its guest agent (`tart exec`).
-    The VM mounts this checkout: tart run <vm> --dir=clove:<this checkout>."""
-    src = "/Volumes/My Shared Files/clove"
+    """Runs the suite in a tart VM (macOS or Linux guest) through its guest
+    agent (`tart exec`). The VM mounts this checkout:
+    tart run <vm> --dir=clove:<this checkout>."""
+    guest = subprocess.run(["tart", "exec", args.tart_vm, "uname", "-s"], text=True,
+                           capture_output=True).stdout.strip()
+    if guest == "Darwin":
+        src, work, label = "/Volumes/My Shared Files/clove", "/Users/admin/clove-bench", "macos-tart"
+        pre = 'export HOME=/Users/admin\neval "$(/opt/homebrew/bin/brew shellenv)"'
+    elif guest == "Linux":
+        src, label = "/mnt/shared/clove", "linux-tart"
+        work = "/data/clove-bench"
+        pre = ("export HOME=/home/admin\nmountpoint -q /mnt/shared || { sudo mkdir -p /mnt/shared;"
+               " sudo mount -t virtiofs com.apple.virtio-fs.automount /mnt/shared; }")
+    else:
+        raise SystemExit(f"tart VM {args.tart_vm} isn't running (tart run {args.tart_vm} --dir=clove:{ROOT})")
     script = f"""set -euo pipefail
-export HOME=/Users/admin
-eval "$(/opt/homebrew/bin/brew shellenv)"
+{pre}
 export PATH="$HOME/.local/bin:$PATH"
 rsync -a --delete --exclude target --exclude node_modules --exclude 'scripts/bench/results' {shlex.quote(src)}/ ~/clove-bench-src/
 cd ~/clove-bench-src
@@ -101,8 +112,8 @@ eval "$(cd ~ && mise env -s bash)"
 cargo build --release -q -p clove-cli
 export PATH="$PWD/target/release:$PATH"
 export BENCH_TARGET=tart BENCH_IN_VM=1 BENCH_HOST={shlex.quote(host_label())} BENCH_CLOVE_COMMIT={shlex.quote(git_head() or '')}
-exec python3 scripts/bench/run bench --target local --machine {shlex.quote(args.machine or 'macos-tart')} \\
-  --work {shlex.quote(args.work or '/Users/admin/clove-bench')} --out {shlex.quote(src + '/scripts/bench/results')} \\
+exec python3 scripts/bench/run bench --target local --machine {shlex.quote(args.machine or label)} \\
+  --work {shlex.quote(args.work or work)} --out {shlex.quote(src + '/scripts/bench/results')} \\
   {' '.join(shlex.quote(a) for a in forward(args, []))}
 """
     return subprocess.call(["tart", "exec", args.tart_vm, "bash", "-c", script])
