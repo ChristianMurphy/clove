@@ -24,6 +24,7 @@ export const keys = {
   doctorRepo: (root: string) => ["doctor", "repo", root] as const,
   gc: (root: string) => ["gc", root] as const,
   cleanup: (root: string) => ["cleanup", root] as const,
+  cleanupCached: (root: string) => ["cleanup-cached", root] as const,
   diff: (root: string, name: string) => ["diff", root, name] as const,
   checkpoints: (root: string, name: string) => ["checkpoints", root, name] as const,
   processes: (root: string) => ["processes", root] as const,

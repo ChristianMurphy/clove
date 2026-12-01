@@ -105,6 +105,65 @@ impl Drop for TermReporter {
     }
 }
 
+/// One line on stderr for a wait with no steps of its own: shown only in a
+/// terminal, and only once the wait passes a second; gone when dropped.
+pub struct LiveLine {
+    text: Arc<Mutex<(String, bool)>>,
+    stop: Arc<AtomicBool>,
+    ticker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl LiveLine {
+    pub fn new(text: &str) -> Self {
+        let text = Arc::new(Mutex::new((text.to_string(), false)));
+        let stop = Arc::new(AtomicBool::new(false));
+        let ticker = std::io::stderr().is_terminal().then(|| {
+            let (text, stop) = (text.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let since = Instant::now();
+                let mut frame = 0;
+                while !stop.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(80));
+                    if since.elapsed() < Duration::from_secs(1) {
+                        continue;
+                    }
+                    frame += 1;
+                    let mut t = text.lock().unwrap();
+                    let mut e = anstream::stderr();
+                    let _ = write!(
+                        e,
+                        "\r\x1b[2K  {} {}  {}",
+                        paint(ACCENT, FRAMES[frame % FRAMES.len()]),
+                        t.0,
+                        paint(DIM, secs(since.elapsed().as_secs_f64() * 1000.0))
+                    );
+                    let _ = e.flush();
+                    t.1 = true;
+                }
+            })
+        });
+        Self { text, stop, ticker }
+    }
+
+    pub fn set(&self, text: String) {
+        self.text.lock().unwrap().0 = text;
+    }
+}
+
+impl Drop for LiveLine {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.ticker.take() {
+            let _ = t.join();
+        }
+        if self.text.lock().unwrap().1 {
+            let mut e = std::io::stderr();
+            let _ = write!(e, "\r\x1b[2K");
+            let _ = e.flush();
+        }
+    }
+}
+
 /// Terminal width from the tty itself; COLUMNS is rarely exported.
 pub fn term_width() -> usize {
     // SAFETY: TIOCGWINSZ fills a zeroed winsize; fd 2 may not be a tty, then rc != 0.

@@ -10,6 +10,7 @@ import type {
   AgentsSetResult,
   AppId,
   Check,
+  CheckProgress,
   Checkpoint,
   Cleanup,
   CloneInfo,
@@ -308,12 +309,24 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const SLOW_MS = Number(new URLSearchParams(globalThis.location?.search).get("slow")) || 0;
 const SLOW = new Set(SLOW_MS ? ["repos", "repo_status", "clones", "worktrees"] : []);
 const now = () => Math.floor(Date.now() / 1000);
+/** `?prslow=3000`: cleanup's PR check takes that long, to see its progress. */
+const PR_SLOW_MS = Number(new URLSearchParams(globalThis.location?.search).get("prslow")) || 0;
+/** `?prsfail=1`: cleanup's GitHub lookup fails as when gh is logged out. */
+const PR_FAIL = !!new URLSearchParams(globalThis.location?.search).get("prsfail");
 /** `?duslow=2000`: disk measures take seconds, to see their loading states. */
 const DU_SLOW_MS = Number(new URLSearchParams(globalThis.location?.search).get("duslow")) || 0;
 
 /** Mirrors clove_core::repo::sanitize_name. */
 function sanitizeName(s: string): string {
   return s.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+}
+
+/** Clones and worktrees as a PR check sees them. */
+function listing(r: MockRepo) {
+  return {
+    checks: r.prs.filter((m) => r.clones.some((c) => c.name === m.clone)),
+    worktrees: r.worktrees.map(worktreeCheck),
+  };
 }
 
 function get(root: string): MockRepo {
@@ -1180,11 +1193,37 @@ const commands: CommandHandlers = {
     shellOn = true;
     return { shell: "zsh", installed: true, rc: "/Users/ada/.zshrc", line: 'eval "$(clove shell-init zsh)"' };
   },
-  cleanup: (a): Cleanup => {
+  cleanup_cached: (a): Cleanup | null => {
     const r = get(a.root);
+    if (!r.prs.length && !r.worktrees.length) return null;
+    return {
+      ...listing(r),
+      checked_at: now() - 180,
+      leftovers: [],
+      warning: null,
+      removed: [],
+      removed_worktrees: [],
+      kept: [],
+    };
+  },
+  cleanup: async (a): Promise<Cleanup> => {
+    const r = get(a.root);
+    const { checks, worktrees } = listing(r);
+    if (PR_SLOW_MS && !a.apply) {
+      const progress = (p: CheckProgress) => emit("cleanup-progress", { root: a.root, progress: p });
+      const branches = r.clones.length + r.worktrees.length;
+      if (branches) {
+        progress({ stage: "git_hub", branches });
+        await sleep(PR_SLOW_MS * 0.6);
+      }
+      const total = checks.filter((m) => m.verdict !== "keep").length;
+      progress({ stage: "local", done: 0, total });
+      for (let done = 1; done <= total; done++) {
+        await sleep((PR_SLOW_MS * 0.4) / Math.max(total, 1));
+        progress({ stage: "local", done, total });
+      }
+    }
     const leftovers = [...r.gc];
-    const checks = r.prs.filter((m) => r.clones.some((c) => c.name === m.clone));
-    const worktrees = r.worktrees.map(worktreeCheck);
     const removed: string[] = [];
     const removed_worktrees: string[] = [];
     if (a.apply) {
@@ -1200,7 +1239,10 @@ const commands: CommandHandlers = {
         removed_worktrees.push(m.path);
       }
     }
-    return { leftovers, checks, worktrees, warning: null, removed, removed_worktrees, kept: [] };
+    const warning = PR_FAIL
+      ? "GitHub lookup failed, so only local proofs count: `gh` is not logged in to GitHub: run `gh auth login`"
+      : null;
+    return { checked_at: now(), leftovers, checks, worktrees, warning, removed, removed_worktrees, kept: [] };
   },
   installed_apps: (): AppId[] => ["terminal", "ghostty", "iterm", "rex", "vscode", "cursor", "zed", "xcode", "goland"],
   // Screenshots can set real icons here; the app shows its glyphs without.

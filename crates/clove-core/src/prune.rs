@@ -11,7 +11,8 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -111,6 +112,9 @@ pub struct Checks {
 /// runs, merged clones and merged plain worktrees.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Cleanup {
+    /// When GitHub was asked (unix seconds); None when this is the last check
+    /// replayed from the cache, without a fresh one.
+    pub checked_at: Option<u64>,
     pub leftovers: Vec<String>,
     pub checks: Vec<MergeCheck>,
     pub worktrees: Vec<WorktreeCheck>,
@@ -122,14 +126,65 @@ pub struct Cleanup {
     pub kept: Vec<String>,
 }
 
+/// How far a PR check is, for a UI to show while it waits.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "stage", rename_all = "snake_case")]
+pub enum CheckProgress {
+    /// One request to GitHub for this many branches is on its way.
+    GitHub { branches: usize },
+    /// GitHub answered; `total` merged clones and worktrees get a look for
+    /// uncommitted changes and commits after their PR.
+    Local { done: usize, total: usize },
+}
+
+impl CheckProgress {
+    /// One line for a terminal: "asking GitHub about 13 branches".
+    pub fn describe(&self) -> String {
+        let s = |n: usize| if n == 1 { "" } else { "s" };
+        match *self {
+            Self::GitHub { branches } => format!(
+                "asking GitHub about {branches} branch{}",
+                if branches == 1 { "" } else { "es" }
+            ),
+            Self::Local { done, total } => format!(
+                "checking {total} merged clone{} for changes, {done} of {total}",
+                s(total)
+            ),
+        }
+    }
+}
+
+/// A progress callback that ignores everything.
+pub fn no_progress(_: CheckProgress) {}
+
 impl Clove {
     /// Finds leftovers and merged clones and worktrees. `apply` removes the
     /// leftovers and every `Prune` one, with its branch; a failure becomes a
     /// warning and a `kept` line. Shared by the TUI and the app.
     pub fn cleanup(&self, apply: bool, r: &dyn crate::events::Reporter) -> Result<Cleanup> {
-        let leftovers = self.gc(apply)?;
-        let checks = self.all_merge_checks(true)?;
+        self.cleanup_with(apply, r, &no_progress)
+    }
+
+    /// [`Clove::cleanup`], telling `progress` how the PR check goes. A
+    /// listing scans for leftovers while GitHub answers.
+    pub fn cleanup_with(
+        &self,
+        apply: bool,
+        r: &dyn crate::events::Reporter,
+        progress: &(dyn Fn(CheckProgress) + Sync),
+    ) -> Result<Cleanup> {
+        let (leftovers, checks) = if apply {
+            (self.gc(true)?, self.all_merge_checks_with(true, progress)?)
+        } else {
+            std::thread::scope(|s| {
+                let gc = s.spawn(|| self.gc(false));
+                let checks = self.all_merge_checks_with(true, progress);
+                let gc = gc.join().map_err(|_| anyhow::anyhow!("leftover scan panicked"))?;
+                anyhow::Ok((gc?, checks?))
+            })?
+        };
         let mut out = Cleanup {
+            checked_at: Some(now_unix()),
             leftovers,
             checks: checks.clones,
             worktrees: checks.worktrees,
@@ -227,6 +282,23 @@ impl Clove {
         read_json(&self.prune_cache_path()).ok().flatten()
     }
 
+    /// The last check as a cleanup listing, for a UI to show at once while a
+    /// fresh one runs: no leftovers, and only clones that still exist.
+    pub fn cleanup_cached(&self) -> Option<Cleanup> {
+        let c = self.prune_cache()?;
+        let names = self.clone_names().unwrap_or_default();
+        Some(Cleanup {
+            checked_at: Some(c.checked_at),
+            checks: c
+                .checks
+                .into_iter()
+                .filter(|m| names.contains(&m.clone))
+                .collect(),
+            worktrees: c.worktrees.into_iter().filter(|w| w.path.exists()).collect(),
+            ..Default::default()
+        })
+    }
+
     fn pr_watch_path(&self) -> std::path::PathBuf {
         self.state.join("pr-watch.json")
     }
@@ -283,19 +355,41 @@ impl Clove {
     /// [`Clove::merge_checks`] plus the repo's plain git worktrees, in the
     /// same GitHub request. Both land in the prune cache.
     pub fn all_merge_checks(&self, mount: bool) -> Result<Checks> {
-        self.merge_checks_with(mount, |asks| match github_repo(&self.root, &self.config.base) {
-            Some((owner, repo)) => match lookup_prs(&self.root, &owner, &repo, asks) {
-                Ok(p) => (p, None),
-                Err(e) => (
-                    BTreeMap::new(),
-                    Some(format!("GitHub lookup failed, so only local proofs count: {e:#}")),
-                ),
-            },
-            None => (
+        self.all_merge_checks_with(mount, &no_progress)
+    }
+
+    /// [`Clove::all_merge_checks`], telling `progress` how it goes.
+    pub fn all_merge_checks_with(
+        &self,
+        mount: bool,
+        progress: &(dyn Fn(CheckProgress) + Sync),
+    ) -> Result<Checks> {
+        let checks = self.checks_core(mount, progress, |asks| self.ask_github(asks))?;
+        self.save_checks(&checks);
+        Ok(checks)
+    }
+
+    /// PRs for (key, branch) pairs from GitHub, or a warning saying why not.
+    fn ask_github(&self, asks: &[(String, String)]) -> (BTreeMap<String, Pr>, Option<String>) {
+        let Some((owner, repo)) = github_remote(&self.root, &self.config.base) else {
+            return (
                 BTreeMap::new(),
-                Some("no GitHub remote (or no `gh`): squash-merged PRs can't be detected".into()),
+                Some("no GitHub remote: squash-merged PRs can't be detected".into()),
+            );
+        };
+        if !which("gh") {
+            return (
+                BTreeMap::new(),
+                Some("`gh` (GitHub's CLI) is not installed: squash-merged PRs can't be detected".into()),
+            );
+        }
+        match lookup_prs(&self.root, &owner, &repo, asks) {
+            Ok(p) => (p, None),
+            Err(e) => (
+                BTreeMap::new(),
+                Some(format!("GitHub lookup failed, so only local proofs count: {e:#}")),
             ),
-        })
+        }
     }
 
     /// [`Clove::all_merge_checks`] with the PR lookup given: (clone name or
@@ -305,21 +399,38 @@ impl Clove {
         mount: bool,
         lookup: impl FnOnce(&[(String, String)]) -> (BTreeMap<String, Pr>, Option<String>),
     ) -> Result<Checks> {
-        let mut infos = vec![];
-        for name in self.clone_names()? {
-            // Without `mount`, status waits until a PR says it matters.
-            if !mount {
-                infos.push(self.info(&name, false)?);
-                continue;
-            }
-            let was_mounted = self.info(&name, false).is_ok_and(|i| i.mounted);
-            let _ = self.mount(&name);
-            infos.push(self.info_live(&name)?);
-            if !was_mounted {
-                let _ = self.unmount(&name, false);
-            }
-        }
-        let mut others = self.other_worktrees(false).unwrap_or_default();
+        let checks = self.checks_core(mount, &no_progress, lookup)?;
+        self.save_checks(&checks);
+        Ok(checks)
+    }
+
+    fn save_checks(&self, c: &Checks) {
+        let _ = write_json(
+            &self.prune_cache_path(),
+            &PruneCache {
+                checked_at: now_unix(),
+                checks: c.clones.clone(),
+                worktrees: c.worktrees.clone(),
+            },
+        );
+    }
+
+    /// The check itself, without saving it. Branches come from git's files
+    /// (no status, no sizes), GitHub is asked once, and only what a PR (or a
+    /// detached head) could let go gets a closer look: mounted if `mount`
+    /// asks, checked for changes, measured. Those run a few at a time.
+    pub(crate) fn checks_core(
+        &self,
+        mount: bool,
+        progress: &(dyn Fn(CheckProgress) + Sync),
+        lookup: impl FnOnce(&[(String, String)]) -> (BTreeMap<String, Pr>, Option<String>),
+    ) -> Result<Checks> {
+        let infos = self
+            .clone_names()?
+            .iter()
+            .map(|n| self.info_bare(n))
+            .collect::<Result<Vec<_>>>()?;
+        let others = self.other_worktrees(false).unwrap_or_default();
         let base_short = self
             .config
             .base
@@ -334,6 +445,9 @@ impl Clove {
             let b = w.branch.clone().filter(|b| b != base_short)?;
             Some((wt_key(&w.path), b))
         }));
+        if !asks.is_empty() {
+            progress(CheckProgress::GitHub { branches: asks.len() });
+        }
         let (prs, warning) = lookup(&asks);
         // Uncommitted changes only matter where a PR (or a detached head
         // already in the base) would let it go: ask git there only.
@@ -341,41 +455,59 @@ impl Clove {
             Some(p) => p.state == PrState::Merged,
             None => branch.is_none(),
         };
-        for i in infos.iter_mut() {
-            if i.mounted
-                && i.dirty.is_none()
-                && candidate(&i.name, &i.branch)
-                && let Ok(full) = self.info_live(&i.name)
-            {
-                *i = full;
+        let total = infos.iter().filter(|i| candidate(&i.name, &i.branch)).count()
+            + others
+                .iter()
+                .filter(|w| candidate(&wt_key(&w.path), &w.branch))
+                .count();
+        progress(CheckProgress::Local { done: 0, total });
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        let tick = || {
+            let done = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            progress(CheckProgress::Local { done, total });
+        };
+        let checks = crate::util::par_map(&infos, LOCAL_CHECKS, |i| {
+            let pr = prs.get(&i.name).cloned();
+            if !candidate(&i.name, &i.branch) {
+                return self.classify(i, pr);
             }
-        }
-        for w in others.iter_mut() {
-            if candidate(&wt_key(&w.path), &w.branch) {
-                self.fill_status(w);
+            let i = self.closer_look(i, mount);
+            let m = self.classify(&i, pr);
+            tick();
+            m
+        });
+        let worktrees = crate::util::par_map(&others, LOCAL_CHECKS, |w| {
+            let key = wt_key(&w.path);
+            let pr = prs.get(&key).cloned();
+            if !candidate(&key, &w.branch) {
+                return self.classify_worktree(w, pr);
             }
-        }
-        let checks: Vec<MergeCheck> = infos
-            .iter()
-            .map(|i| self.classify(i, prs.get(&i.name).cloned()))
-            .collect();
-        let worktrees: Vec<WorktreeCheck> = others
-            .iter()
-            .map(|w| self.classify_worktree(w, prs.get(&wt_key(&w.path)).cloned()))
-            .collect();
-        let _ = write_json(
-            &self.prune_cache_path(),
-            &PruneCache {
-                checked_at: now_unix(),
-                checks: checks.clone(),
-                worktrees: worktrees.clone(),
-            },
-        );
+            let mut w = w.clone();
+            self.fill_status(&mut w);
+            let m = self.classify_worktree(&w, pr);
+            tick();
+            m
+        });
         Ok(Checks {
             clones: checks,
             worktrees,
             warning,
         })
+    }
+
+    /// A clone a PR may let go: its status and size. With `mount`, an
+    /// unmounted one is mounted for a moment; without, it stays unknown.
+    fn closer_look(&self, i: &CloneInfo, mount: bool) -> CloneInfo {
+        if i.mounted {
+            return self.info_live(&i.name).unwrap_or_else(|_| i.clone());
+        }
+        if !mount {
+            return self.info(&i.name, false).unwrap_or_else(|_| i.clone());
+        }
+        let _ = self.mount(&i.name);
+        let out = self.info_live(&i.name).unwrap_or_else(|_| i.clone());
+        let _ = self.unmount(&i.name, false);
+        out
     }
 
     /// Plain worktrees only go on a merged PR's proof: no PR (a detached
@@ -477,6 +609,10 @@ impl Clove {
     }
 }
 
+/// Clones looked at side by side once GitHub has answered: enough to hide
+/// git's latency, few enough not to fight over the disk.
+const LOCAL_CHECKS: usize = 4;
+
 /// Auto-prune leaves a clone alone until git has been quiet in it this long.
 pub const AUTO_IDLE_SECS: u64 = 3600;
 
@@ -550,6 +686,11 @@ fn ensure_object(root: &Path, oid: &str, number: u32) {
 
 /// (owner, repo) of the base's remote when it is on GitHub and `gh` exists.
 pub(crate) fn github_repo(root: &Path, base: &str) -> Option<(String, String)> {
+    github_remote(root, base).filter(|_| which("gh"))
+}
+
+/// (owner, repo) of the base's remote when it is on GitHub.
+fn github_remote(root: &Path, base: &str) -> Option<(String, String)> {
     let remote = git::split_remote_ref(root, base)
         .map(|(r, _)| r)
         .unwrap_or_else(|| "origin".into());
@@ -563,22 +704,24 @@ pub(crate) fn github_repo(root: &Path, base: &str) -> Option<(String, String)> {
         .trim_end_matches('/')
         .trim_end_matches(".git")
         .split_once('/')?;
-    which("gh").then(|| (owner.to_string(), repo.to_string()))
+    Some((owner.to_string(), repo.to_string()))
 }
 
 fn which(bin: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
 }
 
-/// One GraphQL request for every (id, branch): PRs whose head is the branch
-/// (newest first, same repo only), or the PR itself for `pr/N` branches,
-/// with what PR attention needs (checks, review, mergeability).
-pub(crate) fn lookup_prs(
-    root: &Path,
+/// How long one GraphQL request may take before clove gives up on it.
+const GH_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The GraphQL query for every (id, branch), and which alias answers for
+/// which id: PRs whose head is the branch (newest first), or the PR itself
+/// for `pr/N` branches, with what PR attention needs.
+pub(crate) fn prs_query(
     owner: &str,
     repo: &str,
     asks: &[(String, String)],
-) -> Result<BTreeMap<String, Pr>> {
+) -> Result<(String, BTreeMap<String, String>)> {
     let fields = format!(
         "number state headRefOid title url isCrossRepository {}",
         crate::attention::GRAPHQL_FIELDS
@@ -597,32 +740,168 @@ pub(crate) fn lookup_prs(
         });
         keys.insert(key, id.clone());
     }
-    if parts.is_empty() {
-        return Ok(BTreeMap::new());
-    }
     let query = format!(
         "query {{ repository(owner: {}, name: {}) {{ {} }} }}",
         serde_json::to_string(owner)?,
         serde_json::to_string(repo)?,
         parts.join(" ")
     );
-    let mut last = None;
+    Ok((query, keys))
+}
+
+/// One GraphQL request for every (id, branch), PRs by id out. Same-repo
+/// PRs only, unless asked for by number. Retries what may pass on a second
+/// try; a missing login, a spent rate limit or no network fail at once.
+pub(crate) fn lookup_prs(
+    root: &Path,
+    owner: &str,
+    repo: &str,
+    asks: &[(String, String)],
+) -> Result<BTreeMap<String, Pr>> {
+    if asks.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let (query, keys) = prs_query(owner, repo, asks)?;
+    let mut last = String::new();
     for attempt in 0..3 {
         if attempt > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(500 << attempt));
+            std::thread::sleep(Duration::from_millis(500 << attempt));
         }
-        let out = Command::new("gh")
-            .current_dir(root)
-            .args(["api", "graphql", "-f", &format!("query={query}")])
-            .output()
-            .context("running gh")?;
+        let out = run_within(
+            Command::new("gh")
+                .current_dir(root)
+                .args(["api", "graphql", "-f", &format!("query={query}")]),
+            GH_TIMEOUT,
+        )
+        .context("running gh")?;
+        let Some(out) = out else {
+            bail!("GitHub didn't answer within {}s", GH_TIMEOUT.as_secs());
+        };
         if out.status.success() {
             let v: serde_json::Value = serde_json::from_slice(&out.stdout)?;
             return Ok(parse_prs(&v, &keys));
         }
-        last = Some(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        last = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        match gh_failure(&last) {
+            GhFailure::Other => continue,
+            GhFailure::RateLimited => bail!("{}", rate_limit_message(root)),
+            f => bail!("{}", f.message()),
+        }
     }
-    bail!("{}", last.unwrap_or_default())
+    bail!("{last}")
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum GhFailure {
+    NotLoggedIn,
+    RateLimited,
+    Offline,
+    Other,
+}
+
+impl GhFailure {
+    fn message(&self) -> &'static str {
+        match self {
+            Self::NotLoggedIn => "`gh` is not logged in to GitHub: run `gh auth login`",
+            Self::RateLimited => "GitHub's API rate limit is used up",
+            Self::Offline => "can't reach GitHub (offline?)",
+            Self::Other => "gh failed",
+        }
+    }
+}
+
+/// What a failed `gh` call says went wrong, from its stderr.
+fn gh_failure(stderr: &str) -> GhFailure {
+    let s = stderr.to_lowercase();
+    if s.contains("rate limit") {
+        GhFailure::RateLimited
+    } else if s.contains("gh auth login") || s.contains("http 401") || s.contains("bad credentials") {
+        GhFailure::NotLoggedIn
+    } else if [
+        "no such host",
+        "could not resolve",
+        "network is unreachable",
+        "dial tcp",
+        "connection refused",
+        "i/o timeout",
+        "tls handshake timeout",
+        "error connecting to",
+    ]
+    .iter()
+    .any(|m| s.contains(m))
+    {
+        GhFailure::Offline
+    } else {
+        GhFailure::Other
+    }
+}
+
+/// The rate limit message, with when it resets if GitHub says.
+fn rate_limit_message(root: &Path) -> String {
+    let base = GhFailure::RateLimited.message();
+    let reset = run_within(
+        Command::new("gh")
+            .current_dir(root)
+            .args(["api", "rate_limit", "--jq", ".resources.graphql.reset"]),
+        Duration::from_secs(5),
+    )
+    .ok()
+    .flatten()
+    .filter(|o| o.status.success())
+    .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u64>().ok());
+    match reset {
+        Some(at) => format!("{base}; it resets in {}", resets_in(at, now_unix())),
+        None => base.to_string(),
+    }
+}
+
+fn resets_in(at: u64, now: u64) -> String {
+    let mins = at.saturating_sub(now).div_ceil(60);
+    if mins <= 1 {
+        "a minute".into()
+    } else {
+        format!("{mins} minutes")
+    }
+}
+
+/// Runs `cmd` with its output captured; None when it outlives `limit`
+/// (then it is killed).
+fn run_within(cmd: &mut Command, limit: Duration) -> std::io::Result<Option<std::process::Output>> {
+    use std::io::Read;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Read both pipes while waiting: a big answer would fill one and stall gh.
+    let pipe = |r: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = vec![];
+            if let Some(mut r) = r {
+                let _ = r.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let out = pipe(child.stdout.take().map(|p| Box::new(p) as _));
+    let err = pipe(child.stderr.take().map(|p| Box::new(p) as _));
+    let deadline = std::time::Instant::now() + limit;
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break st;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    Ok(Some(std::process::Output {
+        status,
+        stdout: out.join().unwrap_or_default(),
+        stderr: err.join().unwrap_or_default(),
+    }))
 }
 
 fn parse_prs(v: &serde_json::Value, keys: &BTreeMap<String, String>) -> BTreeMap<String, Pr> {
@@ -682,5 +961,90 @@ mod tests {
         assert_eq!(prs["a"].state, PrState::Merged);
         assert_eq!(prs["b"].state, PrState::Closed);
         assert!(!prs.contains_key("c"));
+    }
+
+    #[test]
+    fn one_query_for_every_branch_with_aliases() {
+        let asks = [
+            ("a".to_string(), "feat/x".to_string()),
+            ("worktree:/w".to_string(), "pr/42".to_string()),
+            ("b".to_string(), "fix \"q\"".to_string()),
+        ];
+        let (q, keys) = prs_query("acme", "app", &asks).unwrap();
+        assert!(q.starts_with(r#"query { repository(owner: "acme", name: "app") { "#));
+        assert!(q.contains(r#"c0: pullRequests(headRefName: "feat/x", first: 5"#));
+        assert!(q.contains("c1: pullRequest(number: 42) {"));
+        assert!(q.contains(r#"c2: pullRequests(headRefName: "fix \"q\"""#));
+        assert_eq!(q.matches("repository(").count(), 1);
+        assert_eq!(keys["c1"], "worktree:/w");
+        assert_eq!(keys.len(), 3);
+    }
+
+    #[test]
+    fn a_recorded_answer_maps_back_to_its_asks() {
+        let asks = [
+            ("x".to_string(), "feat/x".to_string()),
+            ("y".to_string(), "pr/7".to_string()),
+        ];
+        let (_, keys) = prs_query("o", "r", &asks).unwrap();
+        let v = serde_json::json!({"data": {"repository": {
+            "c0": {"nodes": [{"number": 3, "state": "MERGED", "headRefOid": "aa", "title": "x", "url": "", "isCrossRepository": false,
+                "reviewDecision": null, "mergeable": "UNKNOWN"}]},
+            "c1": {"number": 7, "state": "OPEN", "headRefOid": "bb", "title": "y", "url": "", "isCrossRepository": true}
+        }}});
+        let prs = parse_prs(&v, &keys);
+        assert_eq!((prs["x"].number, &prs["x"].state), (3, &PrState::Merged));
+        assert_eq!((prs["y"].number, &prs["y"].state), (7, &PrState::Open));
+    }
+
+    #[test]
+    fn gh_failures_say_what_to_do() {
+        use GhFailure::*;
+        let cases = [
+            (
+                "To get started with GitHub CLI, please run:  gh auth login",
+                NotLoggedIn,
+            ),
+            (
+                "HTTP 401: Bad credentials (https://api.github.com/graphql)",
+                NotLoggedIn,
+            ),
+            ("GraphQL: API rate limit exceeded for user ID 1.", RateLimited),
+            ("error connecting to api.github.com", Offline),
+            (
+                "Post \"https://api.github.com/graphql\": dial tcp: lookup api.github.com: no such host",
+                Offline,
+            ),
+            ("HTTP 502: Bad Gateway", Other),
+        ];
+        for (stderr, want) in cases {
+            assert_eq!(gh_failure(stderr), want, "{stderr}");
+        }
+        assert_eq!(resets_in(1_000 + 30, 1_000), "a minute");
+        assert_eq!(resets_in(1_000 + 14 * 60 + 5, 1_000), "15 minutes");
+    }
+
+    #[test]
+    fn a_slow_command_is_cut_off() {
+        let t = std::time::Instant::now();
+        let out = run_within(Command::new("sleep").arg("5"), Duration::from_millis(200)).unwrap();
+        assert!(out.is_none());
+        assert!(t.elapsed() < Duration::from_secs(2));
+        let out = run_within(Command::new("echo").arg("hi"), Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(out.stdout, b"hi\n");
+    }
+
+    #[test]
+    fn progress_reads_as_a_line() {
+        assert_eq!(
+            CheckProgress::GitHub { branches: 1 }.describe(),
+            "asking GitHub about 1 branch"
+        );
+        assert_eq!(
+            CheckProgress::Local { done: 5, total: 9 }.describe(),
+            "checking 9 merged clones for changes, 5 of 9"
+        );
     }
 }

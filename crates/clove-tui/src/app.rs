@@ -745,6 +745,13 @@ impl App {
                 }
             }
             Msg::PrsChecked => self.poll.loaded_ms = None,
+            Msg::GcProgress(p) => {
+                if let Some(Modal::Gc(g)) = &mut self.modal
+                    && g.running
+                {
+                    g.progress = Some(p);
+                }
+            }
             Msg::AgentsUpdated(u) => {
                 self.toast(ToastKind::Info, u.message());
                 self.poll.loaded_ms = None;

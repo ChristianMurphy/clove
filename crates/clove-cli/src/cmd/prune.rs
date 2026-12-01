@@ -10,11 +10,14 @@ use clove_core::{Clove, Silent, Verdict};
 
 pub fn prune(ctx: &Ctx, a: &PruneArgs) -> Result<()> {
     let c = ctx.repo()?;
+    let line = LiveLine::new("looking at clones");
+    let checks = c.all_merge_checks_with(true, &|p| line.set(p.describe()));
+    drop(line);
     let clove_core::Checks {
         clones: checks,
         worktrees,
         warning,
-    } = c.all_merge_checks(true)?;
+    } = checks?;
     let go: Vec<&clove_core::MergeCheck> = checks.iter().filter(|m| m.verdict == Verdict::Prune).collect();
     let go_wt: Vec<&clove_core::WorktreeCheck> =
         worktrees.iter().filter(|m| m.verdict == Verdict::Prune).collect();
@@ -34,7 +37,11 @@ pub fn prune(ctx: &Ctx, a: &PruneArgs) -> Result<()> {
                 styled(BOLD, m.clone.clone()),
                 styled(MAGENTA, m.branch.clone().unwrap_or_else(|| "(detached)".into())),
                 why,
-                cell(clove_core::util::human_bytes(m.own_bytes)),
+                // Only what could go is measured.
+                match m.verdict {
+                    Verdict::Keep => cell(String::new()),
+                    _ => cell(clove_core::util::human_bytes(m.own_bytes)),
+                },
             ]);
         }
         if !checks.is_empty() {

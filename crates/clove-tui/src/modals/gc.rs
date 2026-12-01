@@ -25,6 +25,10 @@ pub struct GcView {
     pub error: Option<String>,
     /// The close button has focus (else remove, when there is work).
     pub focus_close: bool,
+    /// How far the PR check is, while the scan runs.
+    pub progress: Option<clove_core::prune::CheckProgress>,
+    /// When the scan started (app clock), for the elapsed time.
+    pub started_ms: u64,
 }
 
 /// Something cleanup can remove: a leftover, or a provably merged clone or worktree.
@@ -63,6 +67,7 @@ impl App {
         }
         self.modal = Some(Modal::Gc(GcView {
             running: true,
+            started_ms: self.now_ms,
             ..Default::default()
         }));
         self.spawn(Task::Gc { apply: false }, After::Nothing)
@@ -165,13 +170,22 @@ pub fn draw(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, g: &GcView) {
                 lines.push(Line::from(Span::styled(l, fg(RED))));
             }
         }
-        (None, None) => lines.push(Line::from(Span::styled(
-            format!(
-                "{} asking GitHub about PRs, scanning for leftovers",
-                spinner(app.now_ms)
-            ),
-            muted(),
-        ))),
+        (None, None) => {
+            let what = g
+                .progress
+                .as_ref()
+                .map_or_else(|| "looking at clones".to_string(), |p| p.describe());
+            let secs = app.now_ms.saturating_sub(g.started_ms) / 1000;
+            let took = if secs >= 1 {
+                format!("  {secs}s")
+            } else {
+                String::new()
+            };
+            lines.push(Line::from(vec![
+                Span::styled(format!("{} {what}", spinner(app.now_ms)), muted()),
+                Span::styled(took, muted()),
+            ]));
+        }
         (Some(c), None) => {
             if let Some(warn) = &c.warning {
                 for l in fmt::wrap(&format!("! {warn}"), iw) {
