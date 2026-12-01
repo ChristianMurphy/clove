@@ -87,8 +87,8 @@ pub enum Cmd {
     /// them out with --clear, or rename, recolour or dissolve a group. Groups
     /// are yours: kept under ~/.clove, not in the repo. A clone is in one
     /// group at most; its forks join it. With one clone, shows its group.
-    #[command(override_usage = "clove group <CLONE>... <GROUP>
-       clove group <CLONE>... --clear
+    #[command(override_usage = "clove group <CLONE>... <GROUP> [--with-forks]
+       clove group <CLONE>... --clear [--with-forks]
        clove group <CLONE>
        clove group --rename <OLD> <NEW>
        clove group --color <GROUP> <COLOR>
@@ -562,6 +562,10 @@ pub struct GroupArgs {
     /// Take the clones out of their group.
     #[arg(long)]
     pub clear: bool,
+    /// Move the clones' forks (at any depth) with them. Without it, forks
+    /// stay in their groups.
+    #[arg(long, conflicts_with_all = ["rename", "color", "ungroup"])]
+    pub with_forks: bool,
     /// Rename a group; its clones move with it (into NEW if it exists).
     #[arg(long, num_args = 2, value_names = ["OLD", "NEW"], conflicts_with_all = ["color", "ungroup", "clear"])]
     pub rename: Option<Vec<String>>,

@@ -1,10 +1,10 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCloneActions } from "@/hooks/use-clone-actions";
 import { actionForKey } from "@/lib/clone-actions";
 import type { TreeRow } from "@/lib/fork-tree";
 import { useOps } from "@/lib/ops";
 import type { CloneInfo } from "@/lib/types";
-import { setBulbs, setUi } from "@/lib/ui";
+import { setBulbs, setMarked, setUi, useMarked } from "@/lib/ui";
 
 /**
  * The list's selection, its picks for a bulk remove (checkbox, mod-click,
@@ -27,7 +27,13 @@ export function useCloneListKeys({
 }) {
   const shown = rows.map((r) => r.clone);
   const [selected, setSelected] = useState(0);
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  // Shared with the map: a marquee there picks rows here, and back.
+  const markedList = useMarked(root);
+  const picked: ReadonlySet<string> = useMemo(() => new Set(markedList), [markedList]);
+  const setPicked = useCallback(
+    (next: ReadonlySet<string> | ((p: ReadonlySet<string>) => ReadonlySet<string>)) => setMarked(root, next),
+    [root],
+  );
   const anchor = useRef<number | null>(null);
   const ops = useOps();
   const actions = useCloneActions(root, shown[selected]);
@@ -42,7 +48,7 @@ export function useCloneListKeys({
       const live = new Set(clones.map((c) => c.name));
       return [...p].every((n) => live.has(n)) ? p : new Set([...p].filter((n) => live.has(n)));
     });
-  }, [clones]);
+  }, [clones, setPicked]);
 
   const removing = new Set(
     ops

@@ -11,6 +11,9 @@ use std::path::PathBuf;
 /// Colour names, the same palette the app uses for machines.
 pub const COLORS: &[&str] = &["bottle", "sage", "teal", "blue", "plum", "red", "amber", "slate"];
 
+/// The order new groups take colours in: neighbours in it look apart.
+const ASSIGN_ORDER: &[&str] = &["blue", "amber", "plum", "teal", "red", "sage", "bottle", "slate"];
+
 /// The palette as RGB, for terminals.
 pub fn rgb(color: &str) -> (u8, u8, u8) {
     match color {
@@ -72,6 +75,30 @@ pub fn check_name(name: &str) -> Result<String> {
         bail!("group names can't hold `/` or control characters");
     }
     Ok(n.to_string())
+}
+
+/// Each group's colour: the one picked (or given when it was made), else the
+/// first palette colour no other group has, in name order. Only when all 8
+/// are taken do two groups share one.
+pub fn assign_colors(stored: &BTreeMap<String, String>, names: &[String]) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut used: Vec<String> = names.iter().filter_map(|n| stored.get(n).cloned()).collect();
+    let mut sorted: Vec<&String> = names.iter().collect();
+    sorted.sort();
+    sorted.dedup();
+    for n in sorted {
+        let c = match stored.get(n) {
+            Some(c) => c.clone(),
+            None => {
+                let free = ASSIGN_ORDER.iter().find(|c| !used.iter().any(|u| u == *c));
+                let c = free.copied().unwrap_or_else(|| default_color(n)).to_string();
+                used.push(c.clone());
+                c
+            }
+        };
+        out.insert(n.clone(), c);
+    }
+    out
 }
 
 /// A stable colour for a group without one picked.
@@ -200,11 +227,43 @@ impl Clove {
         read_json(&self.groups_path()).ok().flatten().unwrap_or_default()
     }
 
-    fn group_color(&self, file: &GroupsFile, name: &str) -> String {
-        file.colors
-            .get(name)
-            .cloned()
-            .unwrap_or_else(|| default_color(name).to_string())
+    fn colors_of(&self, file: &GroupsFile, metas: &[CloneMeta]) -> BTreeMap<String, String> {
+        let names: Vec<String> = metas.iter().filter_map(|m| m.group.clone()).collect();
+        assign_colors(&file.colors, &names)
+    }
+
+    /// Keeps the colours groups show now, so a new group takes a free one
+    /// and the others don't shift.
+    fn pin_colors(&self) -> Result<()> {
+        let mut file = self.groups_file();
+        let colors = self.colors_of(&file, &self.metas()?);
+        if colors.iter().all(|(n, c)| file.colors.get(n) == Some(c)) {
+            return Ok(());
+        }
+        file.colors.extend(colors);
+        write_json(&self.groups_path(), &file)
+    }
+
+    /// Clones with their forks, at any depth, each once.
+    pub fn with_forks(&self, names: &[String]) -> Result<Vec<String>> {
+        let metas = self.metas()?;
+        let mut out: Vec<String> = names.to_vec();
+        let mut i = 0;
+        while i < out.len() {
+            let parent = out[i].clone();
+            for m in &metas {
+                if m.forked_from.as_deref() == Some(parent.as_str()) && !out.contains(&m.name) {
+                    out.push(m.name.clone());
+                }
+            }
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    /// Forks (at any depth) of these clones that `with_forks` would add.
+    pub fn forks_of_clones(&self, names: &[String]) -> Result<Vec<String>> {
+        Ok(self.with_forks(names)?.split_off(names.len()))
     }
 
     fn metas(&self) -> Result<Vec<CloneMeta>> {
@@ -225,10 +284,14 @@ impl Clove {
                 by.entry(g.clone()).or_default().push(m.name.clone());
             }
         }
+        let colors = self.colors_of(&file, &metas);
         let groups = by
             .into_iter()
             .map(|(name, clones)| Group {
-                color: self.group_color(&file, &name),
+                color: colors
+                    .get(&name)
+                    .cloned()
+                    .unwrap_or_else(|| default_color(&name).into()),
                 name,
                 clones,
             })
@@ -268,6 +331,9 @@ impl Clove {
             let mut m = self.clone_meta(n)?.ok_or_else(|| self.no_clone(n))?;
             m.group = group.clone();
             self.save_group(n, &m)?;
+        }
+        if group.is_some() {
+            self.pin_colors()?;
         }
         Ok(names)
     }
@@ -333,16 +399,8 @@ impl Clove {
 
     /// Each group's colour, picked or derived.
     pub fn group_colors(&self) -> BTreeMap<String, String> {
-        let file = self.groups_file();
-        self.metas()
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|m| m.group)
-            .map(|g| {
-                let c = self.group_color(&file, &g);
-                (g, c)
-            })
-            .collect()
+        let metas = self.metas().unwrap_or_default();
+        self.colors_of(&self.groups_file(), &metas)
     }
 
     pub fn group(&self, name: &str) -> Result<Group> {
@@ -424,6 +482,34 @@ mod tests {
     }
 
     #[test]
+    fn colours_go_to_free_slots_and_picked_ones_stay() {
+        let stored: BTreeMap<String, String> = [("b".to_string(), "bottle".to_string())].into();
+        let names: Vec<String> = ["c", "a", "b"].iter().map(|s| s.to_string()).collect();
+        let got = assign_colors(&stored, &names);
+        assert_eq!(got["b"], "bottle");
+        assert_eq!(got["a"], "blue");
+        assert_eq!(got["c"], "amber");
+        let many: Vec<String> = (0..10).map(|i| format!("g{i}")).collect();
+        assert_eq!(assign_colors(&BTreeMap::new(), &many).len(), 10);
+    }
+
+    #[test]
+    fn with_forks_follows_lineages() {
+        let (_t, c) = repo(&[("a", "feat/a"), ("b", "feat/b"), ("x", "feat/x")]);
+        for (kid, parent) in [("a1", "a"), ("a1x", "a1")] {
+            let mut m = c.clone_meta("a").unwrap().unwrap();
+            m.name = kid.into();
+            m.forked_from = Some(parent.into());
+            write_json(&c.clone_dir(kid).join("meta.json"), &m).unwrap();
+        }
+        assert_eq!(
+            c.with_forks(&["a".into(), "b".into()]).unwrap(),
+            ["a", "b", "a1", "a1x"]
+        );
+        assert_eq!(c.forks_of_clones(&["a1".into()]).unwrap(), ["a1x"]);
+    }
+
+    #[test]
     fn names_and_colours() {
         assert_eq!(check_name("  billing ").unwrap(), "billing");
         assert!(check_name(" ").is_err());
@@ -491,7 +577,9 @@ mod tests {
         );
         let g = c.clone_groups().unwrap();
         assert_eq!(g.groups[0].clones, ["a", "b"]);
-        assert_eq!(g.groups[0].color, default_color("billing"));
+        assert_eq!(g.groups[0].color, "blue", "the first free colour");
+        c.set_group(&["c".into()], Some("search")).unwrap();
+        assert_eq!(c.group("search").unwrap().color, "amber", "the next free one");
         assert!(g.suggestions.is_empty());
 
         c.set_group_color("billing", "plum").unwrap();
@@ -503,6 +591,7 @@ mod tests {
 
         c.set_group(&["a".into()], None).unwrap();
         assert_eq!(c.group("money").unwrap().clones, ["b"]);
+        c.set_group(&["c".into()], None).unwrap();
         assert_eq!(c.ungroup("money").unwrap(), ["b"]);
         assert!(c.clone_groups().unwrap().groups.is_empty());
         assert_eq!(c.clone_names().unwrap().len(), 3);

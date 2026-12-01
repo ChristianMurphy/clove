@@ -69,7 +69,7 @@ the branch alone; `--branch <b>` renames it even if it was pushed.
 ## Groups
 
     clove new <branch> --group <g> --json   # file the new clone under a group
-    clove group <clone>... <g>     # file clones under a group; --clear takes them out
+    clove group <clone>... <g>     # file clones under a group; --clear takes them out, --with-forks moves forks too
     clove groups --json            # groups with their clones, and suggested ones
     clove ls --group <g> --json    # only that group's clones
 

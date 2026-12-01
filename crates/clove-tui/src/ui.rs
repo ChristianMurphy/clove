@@ -1045,11 +1045,28 @@ fn tree_marks(app: &App) -> Vec<TreeMark> {
     if !app.has_forks() {
         return vec![];
     }
+    // A fork filed apart from its top clone lists under it, so it says where it's filed.
+    let mut top: Option<String> = None;
     app.tree()
         .iter()
-        .map(|r| TreeMark {
-            gutter: r.gutter(),
-            note: crate::lineage::folded_note(r),
+        .map(|r| {
+            if r.depth == 0 {
+                top = r.clone.group.clone();
+            }
+            let apart = (r.depth > 0 && r.clone.group != top)
+                .then(|| match &r.clone.group {
+                    Some(g) => format!("in {g}"),
+                    None => "no group".into(),
+                })
+                .filter(|_| top.is_some() || r.clone.group.is_some());
+            let note = match (crate::lineage::folded_note(r), apart) {
+                (Some(a), Some(b)) => Some(format!("{a} · {b}")),
+                (a, b) => a.or(b),
+            };
+            TreeMark {
+                gutter: r.gutter(),
+                note,
+            }
         })
         .collect()
 }
@@ -2194,7 +2211,7 @@ pub(crate) fn hints(app: &App) -> Vec<Hint> {
         Some(Modal::Diff(_)) => crate::diffview::hints(app.diff_prefs),
         Some(Modal::Doctor(_)) => doctor::hints(),
         Some(Modal::Machines(_)) => crate::modals::machines::hints(),
-        Some(Modal::Group(_)) => crate::modals::group::hints(),
+        Some(Modal::Group(p)) => crate::modals::group::hints(p),
         Some(Modal::Suggest(v)) => crate::modals::suggest::hints(v),
         Some(Modal::Removals(_)) => log::hints(app),
         Some(Modal::Trash(v)) => trash::hints(app, v),

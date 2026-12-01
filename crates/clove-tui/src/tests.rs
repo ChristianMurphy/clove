@@ -4498,7 +4498,7 @@ fn grouped() -> App {
     cl[1].group = Some("perf".into());
     let mut kid = clone("fix-race-a", Some("fix/race-a"), true);
     kid.forked_from = Some("fix-race".into());
-    kid.group = Some("perf".into());
+    kid.group = Some("auth".into());
     cl.push(kid);
     cl.push(clone("feat-billing-retry", Some("feat/billing-retry"), true));
     cl.push(clone("fix-billing-rounding", Some("fix/billing-rounding"), true));
@@ -4514,6 +4514,10 @@ fn grouped_list() {
     let mut app = grouped();
     let (s, _) = render(&mut app, 120, 24);
     insta::assert_snapshot!(s);
+    assert!(
+        s.contains("fix-race-a in auth"),
+        "a fork filed apart says where: {s}"
+    );
     let order: Vec<&str> = app.visible().iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         order,
@@ -4588,6 +4592,31 @@ fn g_moves_a_clone_to_a_group() {
     let fx = key(&mut app, KeyCode::Enter);
     assert!(
         matches!(&fx[..], [Effect::SetGroup { group: None, .. }]),
+        "{fx:?}"
+    );
+
+    // A clone with forks: they move with it unless tab says not to.
+    let i = app.visible().iter().position(|c| c.name == "fix-race").unwrap();
+    app.list.selected = i;
+    key(&mut app, KeyCode::Char('G'));
+    let Some(Modal::Group(p)) = &app.modal else {
+        panic!()
+    };
+    assert_eq!(p.forks, ["fix-race-a"]);
+    assert!(p.with_forks);
+    let (s, _) = render(&mut app, 120, 30);
+    assert!(s.contains("also move its 1 fork"), "{s}");
+    assert_hints_bound(&app, "group picker with forks");
+    let fx = key(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(&fx[..], [Effect::SetGroup { clones, .. }] if clones == &["fix-race", "fix-race-a"]),
+        "{fx:?}"
+    );
+    key(&mut app, KeyCode::Char('G'));
+    key(&mut app, KeyCode::Tab);
+    let fx = key(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(&fx[..], [Effect::SetGroup { clones, .. }] if clones == &["fix-race"]),
         "{fx:?}"
     );
 }

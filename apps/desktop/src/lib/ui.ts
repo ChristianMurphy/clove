@@ -39,7 +39,29 @@ export type UiState = {
   groupEdit: { root: string; name: string } | null;
   /** Per repo root, the groups folded in the clone list. */
   foldedGroups: Record<string, readonly string[]>;
+  /** Per repo root, the groups the list and the map show (UNGROUPED for clones in none); empty: all. */
+  groupFilter: Record<string, readonly string[]>;
+  /** Per repo root, the clones picked for a bulk action: the list's checkboxes and the map's marquee share them. */
+  marked: Record<string, readonly string[]>;
 };
+
+const NONE: readonly string[] = [];
+// Above `state`, which reads them when the module loads.
+const FOLDED_KEY = "clove.foldedGroups";
+const FILTER_KEY = "clove.groupFilter";
+
+/** The clones picked in `root`, in the list or on the map. */
+export function useMarked(root: string): readonly string[] {
+  return useUi().marked[root] ?? NONE;
+}
+
+/** Sets the clones picked in `root`; a function gets the current ones. */
+export function setMarked(root: string, next: Iterable<string> | ((now: ReadonlySet<string>) => Iterable<string>)) {
+  const now = new Set(state.marked[root] ?? []);
+  const value = [...new Set(typeof next === "function" ? next(now) : next)];
+  if (value.length === now.size && value.every((n) => now.has(n))) return;
+  setUi({ marked: { ...state.marked, [root]: value } });
+}
 
 /** Shows (or, with `open` false, folds) these clones' forks, on the map and in the list of `root`. */
 export function setBulbs(root: string, names: string[], open: boolean) {
@@ -78,16 +100,40 @@ let state: UiState = {
   groupPick: null,
   groupEdit: null,
   foldedGroups: readFolded(),
+  groupFilter: readStored(FILTER_KEY),
+  marked: {},
 };
 
-const FOLDED_KEY = "clove.foldedGroups";
-
 function readFolded(): Record<string, readonly string[]> {
+  return readStored(FOLDED_KEY);
+}
+
+function readStored(key: string): Record<string, readonly string[]> {
   try {
-    return JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "{}");
+    return JSON.parse(localStorage.getItem(key) ?? "{}");
   } catch {
     return {};
   }
+}
+
+/** Stands for "in no group" in a group filter. */
+export const UNGROUPED = "~";
+
+/** Shows only these groups' clones in `root` (empty: all); remembered on this computer. */
+export function setGroupFilter(root: string, groups: readonly string[]) {
+  const next = { ...state.groupFilter, [root]: [...groups] };
+  if (!groups.length) delete next[root];
+  try {
+    localStorage.setItem(FILTER_KEY, JSON.stringify(next));
+  } catch {
+    // Private mode: the filter lasts until the window reloads.
+  }
+  setUi({ groupFilter: next });
+}
+
+/** Whether a clone passes `root`'s group filter. */
+export function passesFilter(filter: readonly string[], group: string | undefined) {
+  return !filter.length || filter.includes(group ?? UNGROUPED);
 }
 
 /** Folds or unfolds a group's section in the list of `root`; remembered on this computer. */

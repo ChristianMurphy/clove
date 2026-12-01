@@ -13,7 +13,7 @@ expression: s
 │ + add repo         ││ ● pierre-onboarding-flow  pierre/onboarding-flow-v2  clean          4d     14M  …ding-flow/app │
 │                    ││ ■ perf  2                                                                                      │
 │                    ││ ● fix-race                fix/race                   ↑1 ↓3          3h    230M  …/fix-race/app │
-│                    ││ ● └─ fix-race-a           fix/race-a                 clean          3h     14M  …ix-race-a/app │
+│                    ││ ● └─ fix-race-a in auth   fix/race-a                 clean          3h     14M  …ix-race-a/app │
 │                    ││ □ no group  4                                                                                  │
 │                    ││ ○ spike-cache             spike/cache                unmounted      3h     14M  …ike-cache/app │
 │                    ││ ● detached                detached @9f8e7d6          clean          3h     14M  …/detached/app │

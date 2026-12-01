@@ -37,6 +37,16 @@ steps:
   - run: clove rename kid billing-kid --json
     expect: { json: { clone: { name: billing-kid, group: billing } } }
 
+  - name: moving a clone leaves its forks unless --with-forks
+    run: clove group feat-billing-retry solo --json
+    expect: { json: { group: solo, clones: [feat-billing-retry] }, not_json: { clones: [billing-kid] } }
+  - run: clove group feat-billing-retry solo
+    expect: { stderr: ["--with-forks moves them too"] }
+  - run: clove group feat-billing-retry billing --with-forks --json
+    expect: { json: { group: billing, clones: [feat-billing-retry, billing-kid] } }
+  - run: clove ls --group solo --json
+    expect: { exit: 1, json: { error: "~no group named" } }
+
   - run: clove group --color billing plum --json
     expect: { json: { name: billing, color: plum } }
   - run: clove group --color billing pink --json

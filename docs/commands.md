@@ -183,6 +183,7 @@ A group is a name you file clones under, to keep related work together: `billing
 ```
 clove group feat-a feat-b billing   # file clones under billing (a new group, or an existing one)
 clove group feat-a --clear          # take it out of its group
+clove group feat-a billing --with-forks   # its forks (at any depth) move too
 clove group feat-a                  # its group, or the one its branch suggests
 clove group --rename billing money  # rename a group; its clones move with it (renaming onto an existing group merges them)
 clove group --color billing plum    # bottle, sage, teal, blue, plum, red, amber or slate
@@ -194,11 +195,12 @@ clove ls --group billing            # only that group's clones; plain `clove ls`
 
 - **One group per clone, at most.** Clones without one stay as they always were.
 - **Groups follow the clone.** A fork joins its parent's group, and a rename or a `clove restore` keeps it.
+- **Forks after that are their own.** Moving or ungrouping a clone leaves its forks where they are, unless `--with-forks` (the app and the terminal UI offer "also move its N forks", on by default). A fork filed in another group still shows next to its parent, with a dot in its own group's colour on the map and its group named in the list.
 - **A group lives while it has clones.** Removing its last clone, or `--ungroup`, ends it. Neither removes a clone.
 - **Suggestions, never automatic.** clove reads the first word after a branch's type prefix (`billing` in `feat/billing-retry` and `fix/billing-rounding`; prefixes like `feat`, `fix`, `chore`, `docs`, `refactor`, `ci`, `test`, `perf`, `build`, `release`, `hotfix` are skipped, and so is a leading `<you>/`). It suggests a group when two clones share that word, forks of one clone counting once, or when the word names an existing group. You apply it or not.
-- **Colours** come from the same palette as machines, so the list, the map and the terminal agree. Without one picked, a group gets a stable colour from its name. Picked colours sit in `groups.json` next to the clones' records.
+- **Colours** come from the same palette as machines, so the list, the map and the terminal agree. A new group takes the next colour no other group in the repo has; `--color` picks one. Colours sit in `groups.json` next to the clones' records.
 
-In the terminal UI, `G` moves the selected clone (or the marked ones) to a group: pick one, the suggestion, "group these N", or type a new name. The list shows a heading per group. In the desktop app, "Move to group" is in a clone's menu, `g` opens the same choices for the selected or picked clones, and you can drag rows onto a group's heading. The list folds each group's section; its heading's menu renames, recolours or ungroups it. On the map, a group's clones sit together in a soft band of its colour, its name on the band opens the same menu, and forks stay with their parent.
+In the terminal UI, `G` moves the selected clone (or the marked ones) to a group: pick one, the suggestion, "group these N", or type a new name. The list shows a heading per group. In the desktop app, "Move to group" is in a clone's menu, `g` opens the same choices for the selected or picked clones, and you can drag rows onto a group's heading. The list folds each group's section; its heading's menu renames, recolours or ungroups it. On the map, a group's clones sit together in a light band of its colour, its name written along the band's outer edge: the dot picks the colour, the name or a click on the band opens the same menu. The filter next to the List / Map / Disk switch shows only some groups (and the ungrouped) in both views; the app remembers it per repo. Shift-drag on empty map space picks several clones (Shift- or Cmd-click adds or drops one), and `g` or the bar that appears moves them all; the list's checkboxes share that pick.
 
 ## Closing a PR
 

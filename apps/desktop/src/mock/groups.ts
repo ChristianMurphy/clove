@@ -25,6 +25,9 @@ const TYPES = new Set([
   "wip",
 ]);
 
+/** The order new groups take colours in, as clove-core: neighbours in it look apart. */
+const ASSIGN_ORDER: GroupColor[] = ["blue", "amber", "plum", "teal", "red", "sage", "bottle", "slate"];
+
 /** Picked colours by repo root, then group. The rest derive from the name. */
 const picked = new Map<string, Map<string, GroupColor>>([
   [
@@ -62,9 +65,16 @@ function groupsOf(root: string, clones: CloneInfo[]): Groups {
   const colors = picked.get(root);
   const by = new Map<string, string[]>();
   for (const c of clones) if (c.group) by.set(c.group, [...(by.get(c.group) ?? []), c.name]);
-  const groups: CloneGroup[] = [...by.keys()]
-    .sort()
-    .map((name) => ({ name, color: colors?.get(name) ?? defaultColor(name), clones: by.get(name) ?? [] }));
+  // As clove-core: a picked colour, else the first one no other group has.
+  const used = new Set([...by.keys()].map((n) => colors?.get(n)).filter(Boolean));
+  const groups: CloneGroup[] = [...by.keys()].sort().map((name) => {
+    let color = colors?.get(name);
+    if (!color) {
+      color = ASSIGN_ORDER.find((c) => !used.has(c)) ?? defaultColor(name);
+      used.add(color);
+    }
+    return { name, color, clones: by.get(name) ?? [] };
+  });
   const topics = new Map<string, CloneInfo[]>();
   for (const c of clones) {
     const t = !c.group && c.branch ? branchTopic(c.branch) : null;
@@ -103,6 +113,15 @@ export function mockGroupCommands(clonesOf: (root: string) => CloneInfo[]): Grou
         if (!c) throw new Error(`no clone named \`${n}\``);
         if (group) c.group = group;
         else delete c.group;
+      }
+      if (group) {
+        // Keep the colours shown now, as clove-core does: the next group takes a free one.
+        let colors = picked.get(a.root);
+        if (!colors) {
+          colors = new Map();
+          picked.set(a.root, colors);
+        }
+        for (const g of groupsOf(a.root, all).groups) if (!colors.has(g.name)) colors.set(g.name, g.color);
       }
       return a.clones;
     },

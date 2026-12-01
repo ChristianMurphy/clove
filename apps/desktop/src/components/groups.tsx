@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, FolderInput, FolderMinus, PencilLine, Plus, Sparkles, Ungroup } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { forksOf } from "@/components/map/lineage";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -12,13 +13,19 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { groupHex, PALETTE, sharedGroup, suggestionFor } from "@/lib/groups";
 import { changeGroups, useClones, useGroups } from "@/lib/queries";
@@ -62,8 +69,13 @@ function useGroupChoices(root: string, clones: string[]) {
   const current = sharedGroup(mine);
   const suggestion = clones.map((n) => suggestionFor(n, groups?.suggestions)).find(Boolean);
   const others = suggestion ? [...new Set([...suggestion.clones, ...clones])] : [];
+  // Forks of these clones, at any depth, that aren't among them: offered to move along.
+  const forks = [...new Set(clones.flatMap((n) => forksOf(all, n).map((c) => c.name)))].filter(
+    (n) => !clones.includes(n),
+  );
   return {
     groups: groups?.groups ?? [],
+    forks,
     current,
     anyGrouped: mine.some((c) => c.group),
     suggestion: suggestion && !suggestion.existing ? suggestion.name : null,
@@ -73,9 +85,11 @@ function useGroupChoices(root: string, clones: string[]) {
 }
 
 /** "Move to group" as a submenu of a clone's menu. */
-export function MoveToGroupSub({ root, clones }: { root: string; clones: string[] }) {
-  const file = useFileClones(root);
-  const { groups, current, anyGrouped, suggestion, together } = useGroupChoices(root, clones);
+export function MoveToGroupSub({ root, clones: picked }: { root: string; clones: string[] }) {
+  const fileAll = useFileClones(root);
+  const { groups, current, anyGrouped, suggestion, together, forks } = useGroupChoices(root, picked);
+  const [withForks, setWithForks] = useState(true);
+  const file = (cl: string[], g: string | null) => fileAll(withForks ? [...new Set([...cl, ...forks])] : cl, g);
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
@@ -83,7 +97,7 @@ export function MoveToGroupSub({ root, clones }: { root: string; clones: string[
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-60">
         {suggestion && (
-          <DropdownMenuItem onSelect={() => void file(clones, suggestion)}>
+          <DropdownMenuItem onSelect={() => void file(picked, suggestion)}>
             <Sparkles className="size-4 text-muted-foreground" />
             <span className="truncate">{suggestion}</span>
             <span className="ml-auto text-[11.5px] text-muted-foreground">suggested</span>
@@ -98,7 +112,7 @@ export function MoveToGroupSub({ root, clones }: { root: string; clones: string[
           </DropdownMenuItem>
         )}
         {groups.map((g) => (
-          <DropdownMenuItem key={g.name} disabled={g.name === current} onSelect={() => void file(clones, g.name)}>
+          <DropdownMenuItem key={g.name} disabled={g.name === current} onSelect={() => void file(picked, g.name)}>
             <GroupDot color={groupHex(g.color)} className="mx-[3px]" />
             <span className="truncate">{g.name}</span>
             {g.name === current ? (
@@ -109,16 +123,85 @@ export function MoveToGroupSub({ root, clones }: { root: string; clones: string[
           </DropdownMenuItem>
         ))}
         {(groups.length > 0 || suggestion || together) && <DropdownMenuSeparator />}
-        <DropdownMenuItem onSelect={() => setUi({ groupPick: { root, clones } })}>
+        <DropdownMenuItem onSelect={() => setUi({ groupPick: { root, clones: picked } })}>
           <Plus className="size-4 text-muted-foreground" /> New group…
         </DropdownMenuItem>
         {anyGrouped && (
-          <DropdownMenuItem onSelect={() => void file(clones, null)}>
+          <DropdownMenuItem onSelect={() => void file(picked, null)}>
             <FolderMinus className="size-4 text-muted-foreground" /> Remove from group
           </DropdownMenuItem>
         )}
+        {forks.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem
+              checked={withForks}
+              onCheckedChange={(v) => setWithForks(!!v)}
+              // Ticking it keeps the menu open, to pick the group next.
+              onSelect={(e) => e.preventDefault()}
+            >
+              Also move its {plural(forks.length, "fork")}
+            </DropdownMenuCheckboxItem>
+          </>
+        )}
       </DropdownMenuSubContent>
     </DropdownMenuSub>
+  );
+}
+
+/** The palette as menu items: picking one recolours the group. */
+export function ColorItems({ root, name, current }: { root: string; name: string; current?: string }) {
+  const qc = useQueryClient();
+  return (
+    <div className="flex gap-1.5 px-2 py-1.5" role="none">
+      {Object.entries(PALETTE).map(([id, hex]) => (
+        <DropdownMenuItem
+          key={id}
+          aria-label={`${id}${current === id ? " (current)" : ""}`}
+          className="size-5 justify-center rounded-full p-0 focus:ring-2 focus:ring-ring/50"
+          style={{ background: hex }}
+          onSelect={() => void changeGroups(qc, root, () => api.setGroupColor(root, name, id), `${name} is ${id} now`)}
+        >
+          {current === id && <Check className="size-3 text-white" strokeWidth={3} />}
+        </DropdownMenuItem>
+      ))}
+    </div>
+  );
+}
+
+/** A group's colour dot that opens the palette: in the list's headings and the picker's chips. */
+export function ColorDotPicker({
+  root,
+  name,
+  color,
+  children,
+}: {
+  root: string;
+  name: string;
+  color: string;
+  children?: ReactNode;
+}) {
+  const g = useGroups(root).data?.groups.find((x) => x.name === name);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        {children ?? (
+          <button
+            type="button"
+            aria-label={`${name}'s colour`}
+            title="Change colour"
+            className="flex size-5 items-center justify-center rounded hover:bg-foreground/[0.08]"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <GroupDot color={color} className="ring-foreground/20 hover:ring-2" />
+          </button>
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-auto">
+        <DropdownMenuLabel className="text-[11.5px] text-muted-foreground">{name}'s colour</DropdownMenuLabel>
+        <ColorItems root={root} name={name} current={g?.color} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -131,19 +214,7 @@ export function GroupMenuItems({ root, name }: { root: string; name: string }) {
       <DropdownMenuItem onSelect={() => setUi({ groupEdit: { root, name } })}>
         <PencilLine className="size-4 text-muted-foreground" /> Rename…
       </DropdownMenuItem>
-      <div className="flex gap-1.5 px-2 py-1.5">
-        {Object.entries(PALETTE).map(([id, hex]) => (
-          <DropdownMenuItem
-            key={id}
-            aria-label={id}
-            className="size-5 justify-center rounded-full p-0 focus:ring-2 focus:ring-ring/50"
-            style={{ background: hex }}
-            onSelect={() => void changeGroups(qc, root, () => api.setGroupColor(root, name, id))}
-          >
-            {g?.color === id && <Check className="size-3 text-white" strokeWidth={3} />}
-          </DropdownMenuItem>
-        ))}
-      </div>
+      <ColorItems root={root} name={name} current={g?.color} />
       <DropdownMenuSeparator />
       <DropdownMenuItem
         onSelect={() =>
@@ -164,13 +235,16 @@ export function GroupPickDialog() {
   const { groupPick } = useUi();
   const root = groupPick?.root ?? "";
   const clones = groupPick?.clones ?? [];
-  const file = useFileClones(root);
-  const { groups, current, anyGrouped, suggestion, together } = useGroupChoices(root, clones);
+  const fileAll = useFileClones(root);
+  const { groups, current, anyGrouped, suggestion, together, forks } = useGroupChoices(root, clones);
+  const [withForks, setWithForks] = useState(true);
+  const file = (cl: string[], g: string | null) => fileAll(withForks ? [...new Set([...cl, ...forks])] : cl, g);
   const [name, setName] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (groupPick) {
       setName("");
+      setWithForks(true);
       requestAnimationFrame(() => input.current?.focus());
     }
   }, [groupPick]);
@@ -226,11 +300,30 @@ export function GroupPickDialog() {
             {groups
               .filter((g) => g.name !== current)
               .map((g) => (
-                <button key={g.name} type="button" className={chip} onClick={() => pick(clones, g.name)}>
-                  <GroupDot color={groupHex(g.color)} /> {g.name}
-                </button>
+                // The dot recolours the group; the name moves the clones there.
+                <span key={g.name} className={cn(chip, "gap-0.5 p-0 pl-1 hover:bg-transparent")}>
+                  <ColorDotPicker root={root} name={g.name} color={groupHex(g.color)} />
+                  <button
+                    type="button"
+                    className="flex h-full items-center rounded-r-md pr-2.5 pl-1 hover:bg-accent"
+                    onClick={() => pick(clones, g.name)}
+                  >
+                    {g.name}
+                  </button>
+                </span>
               ))}
           </div>
+        )}
+        {forks.length > 0 && (
+          <label className="flex min-w-0 items-center justify-between gap-4 rounded-lg border px-3 py-2.5 text-[13px]">
+            <span className="min-w-0 flex-1">
+              Also move its {plural(forks.length, "fork")}
+              <span className="block text-[12px] text-muted-foreground [overflow-wrap:anywhere]">
+                {forks.length > 3 ? `${forks.slice(0, 3).join(", ")} and ${forks.length - 3} more` : forks.join(", ")}
+              </span>
+            </span>
+            <Switch checked={withForks} onCheckedChange={setWithForks} aria-label="Also move its forks" />
+          </label>
         )}
         <AlertDialogFooter>
           {anyGrouped && (
@@ -277,7 +370,11 @@ export function GroupEditDialog() {
         if (to && to !== at) at = (await api.renameGroup(root, at, to)).name;
         if (color && color !== g?.color) await api.setGroupColor(root, at, color);
       },
-      to && to !== groupEdit.name ? `Renamed ${groupEdit.name} to ${to}` : undefined,
+      to && to !== groupEdit.name
+        ? `Renamed ${groupEdit.name} to ${to}`
+        : color && color !== g?.color
+          ? `${groupEdit.name} is ${color} now`
+          : undefined,
     );
   };
   const shown = color ?? g?.color;

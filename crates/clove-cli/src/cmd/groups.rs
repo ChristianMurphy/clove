@@ -44,11 +44,13 @@ pub fn group(ctx: &Ctx, a: &GroupArgs) -> Result<()> {
         return Ok(());
     }
     if a.clear {
-        let clones = c.set_group(&a.names, None)?;
+        let (targets, left) = targets(&c, &a.names, a.with_forks, None)?;
+        let clones = c.set_group(&targets, None)?;
         if ctx.json {
             return output::emit(&Filed { group: None, clones });
         }
         eprintln!("{} {} ungrouped", paint(GREEN, "●"), clones.join(", "));
+        forks_hint(&left);
         return Ok(());
     }
     let [clones @ .., group] = a.names.as_slice() else {
@@ -57,7 +59,8 @@ pub fn group(ctx: &Ctx, a: &GroupArgs) -> Result<()> {
     if clones.is_empty() {
         return show(ctx, group);
     }
-    let clones = c.set_group(clones, Some(group))?;
+    let (targets, left) = targets(&c, clones, a.with_forks, Some(group.trim()))?;
+    let clones = c.set_group(&targets, Some(group))?;
     let g = c.group(group.trim())?;
     if ctx.json {
         return output::emit(&Filed {
@@ -71,7 +74,48 @@ pub fn group(ctx: &Ctx, a: &GroupArgs) -> Result<()> {
         clones.join(", "),
         paint(BOLD, &g.name)
     );
+    forks_hint(&left);
     Ok(())
+}
+
+/// The clones to change, their forks too with `--with-forks`; and the forks
+/// left out that aren't in the target group already, for the hint.
+fn targets(
+    c: &clove_core::Clove,
+    queries: &[String],
+    with_forks: bool,
+    group: Option<&str>,
+) -> Result<(Vec<String>, Vec<String>)> {
+    let names = queries.iter().map(|q| c.resolve(q)).collect::<Result<Vec<_>>>()?;
+    let forks = c.forks_of_clones(&names)?;
+    if with_forks {
+        return Ok(([names, forks].concat(), vec![]));
+    }
+    let left = forks
+        .into_iter()
+        .filter(|f| c.clone_meta(f).ok().flatten().and_then(|m| m.group).as_deref() != group)
+        .collect();
+    Ok((names, left))
+}
+
+fn forks_hint(left: &[String]) {
+    if left.is_empty() {
+        return;
+    }
+    let n = left.len();
+    eprintln!(
+        "  {}",
+        paint(
+            DIM,
+            format!(
+                "{n} fork{} stay{} in {} group: {}; --with-forks moves them too",
+                plural(n),
+                if n == 1 { "s" } else { "" },
+                if n == 1 { "its" } else { "their" },
+                left.join(", ")
+            )
+        )
+    );
 }
 
 fn done(ctx: &Ctx, g: &Group, line: &str) -> Result<()> {

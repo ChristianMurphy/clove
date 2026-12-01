@@ -6,7 +6,7 @@ import type { GroupSuggestion } from "@/lib/types";
 import { foldGroup } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { CLONES_MIME } from "./clone-row";
-import { GroupDot, GroupMenuItems, useFileClones } from "./groups";
+import { ColorDotPicker, GroupMenuItems, useFileClones } from "./groups";
 import { PointerMenu } from "./pointer-menu";
 
 /** Takes clone rows dropped on it into `group` (null: out of theirs). */
@@ -79,17 +79,28 @@ export function GroupHeader({
         </PointerMenu>
       )}
       {group ? (
-        <button
-          type="button"
-          aria-expanded={!folded}
-          aria-label={folded ? `Show ${group}` : `Fold ${group}`}
-          onClick={() => foldGroup(root, group, !folded)}
-          className="-ml-1 flex items-center gap-2 rounded px-1 py-0.5 hover:bg-foreground/[0.05]"
-        >
-          <ChevronRight className={cn("size-3.5 text-muted-foreground transition-transform", !folded && "rotate-90")} />
-          <GroupDot color={color ?? "currentColor"} />
-          <span className="font-medium">{group}</span>
-        </button>
+        <>
+          <button
+            type="button"
+            aria-expanded={!folded}
+            aria-label={folded ? `Show ${group}` : `Fold ${group}`}
+            onClick={() => foldGroup(root, group, !folded)}
+            className="-ml-1 flex items-center rounded px-1 py-0.5 hover:bg-foreground/[0.05]"
+          >
+            <ChevronRight
+              className={cn("size-3.5 text-muted-foreground transition-transform", !folded && "rotate-90")}
+            />
+          </button>
+          <ColorDotPicker root={root} name={group} color={color ?? "currentColor"} />
+          <button
+            type="button"
+            onClick={() => foldGroup(root, group, !folded)}
+            className="rounded px-0.5 font-medium hover:bg-foreground/[0.05]"
+            tabIndex={-1}
+          >
+            {group}
+          </button>
+        </>
       ) : (
         <span className="flex items-center gap-2 pl-[22px] text-muted-foreground">No group</span>
       )}

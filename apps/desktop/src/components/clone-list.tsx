@@ -234,6 +234,11 @@ export function CloneList({
                           listRef.current?.focus();
                         }}
                         dragNames={picked.has(c.name) ? [...picked] : [c.name]}
+                        apart={
+                          grouped && row.depth > 0 && (c.group ?? null) !== s.group
+                            ? { group: c.group ?? null, color: c.group ? colors.get(c.group) : undefined }
+                            : undefined
+                        }
                       />
                     );
                   })}

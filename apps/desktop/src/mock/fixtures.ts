@@ -260,6 +260,8 @@ export function seed(): Map<string, MockRepo> {
           golden_generation: 13,
           head: "0d1e2f3a4b5c",
           forked_from: "chore-bump-vite",
+          // Filed apart from its parent: the map and the list show it with a dot.
+          ...(x === "a" ? { group: "onboarding" } : {}),
         }),
       ),
       // A chain three forks deep: each one forked from the last.

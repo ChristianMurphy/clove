@@ -230,8 +230,8 @@ clove rename [OPTIONS] <CLONE> <NEW_NAME>
 File clones under a group (`clove group feat-a feat-b billing`), take them out with --clear, or rename, recolour or dissolve a group. Groups are yours: kept under ~/.clove, not in the repo. A clone is in one group at most; its forks join it. With one clone, shows its group
 
 ```
-clove group <CLONE>... <GROUP>
-clove group <CLONE>... --clear
+clove group <CLONE>... <GROUP> [--with-forks]
+clove group <CLONE>... --clear [--with-forks]
 clove group <CLONE>
 clove group --rename <OLD> <NEW>
 clove group --color <GROUP> <COLOR>
@@ -242,6 +242,7 @@ clove group --ungroup <GROUP>
 |---|---|
 | `<NAME>...` | Clones, then the group to file them under. With --clear, only clones |
 | `--clear` | Take the clones out of their group |
+| `--with-forks` | Move the clones' forks (at any depth) with them. Without it, forks stay in their groups |
 | `--rename <OLD> <NEW>` | Rename a group; its clones move with it (into NEW if it exists) |
 | `--color <GROUP> <COLOR>` | Pick a group's colour: bottle, sage, teal, blue, plum, red, amber or slate |
 | `--ungroup <GROUP>` | Take every clone out of a group, which then no longer exists. The clones stay |

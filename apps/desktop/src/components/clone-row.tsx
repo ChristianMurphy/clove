@@ -88,6 +88,7 @@ export function CloneRow({
   onPick,
   onSelect,
   dragNames,
+  apart,
 }: {
   clone: CloneInfo;
   root: string;
@@ -107,6 +108,8 @@ export function CloneRow({
   onSelect: (e: MouseEvent) => void;
   /** What dragging it carries to a group's section: it, or every picked clone. */
   dragNames?: string[];
+  /** A fork filed apart from the section it lists in (its parent's): its own group. */
+  apart?: { group: string | null; color?: string };
 }) {
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const actions = useCloneActions(root, c);
@@ -177,6 +180,23 @@ export function CloneRow({
             {tree && tree.forks > 0 && (
               <span className="shrink-0 text-[11.5px] text-faint">
                 +{tree.forks} fork{tree.forks === 1 ? "" : "s"}
+              </span>
+            )}
+            {apart && (
+              <span
+                title={
+                  apart.group
+                    ? `Filed in ${apart.group}; listed under its parent`
+                    : "In no group; listed under its parent"
+                }
+                className="flex shrink-0 items-center gap-1 text-[11.5px] text-muted-foreground"
+              >
+                {apart.group ? (
+                  <span className="size-2 rounded-full" style={{ background: apart.color }} />
+                ) : (
+                  <span className="size-2 rounded-full border border-muted-foreground/60" />
+                )}
+                {apart.group ?? "no group"}
               </span>
             )}
             {c.operation && (

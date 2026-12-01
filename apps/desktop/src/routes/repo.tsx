@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams, useSearch } from "@tanstack/react-router";
 import { Copy, HardDrive, List, Network, Plus } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { PaneHeader } from "@/components/app-shell";
 import { CloneList, CloneListSkeleton } from "@/components/clone-list";
 import { DiskUsageView } from "@/components/disk-usage";
 import { GoldenCard, GoldenCardSkeleton } from "@/components/golden-card";
+import { GroupFilter, useGroupFilter } from "@/components/group-filter";
 import { RepoGraph } from "@/components/repo-graph";
 import { Segmented } from "@/components/segmented";
 import { Shortcut } from "@/components/shortcut";
@@ -18,12 +19,12 @@ import { api } from "@/lib/api";
 import { tildify } from "@/lib/format";
 import { checkPrs, copyPath, keys, useClones, useRepo, useStatus, useWorktrees } from "@/lib/queries";
 import { withTransition } from "@/lib/transition";
-import { setUi } from "@/lib/ui";
+import { passesFilter, setGroupFilter, setUi } from "@/lib/ui";
 
 export type RepoView = "map" | "list" | "disk";
 
 export function RepoPage() {
-  const { view: asked } = useSearch({ from: "/shell/repo/$repoId" });
+  const { view: asked, groups: askedGroups } = useSearch({ from: "/shell/repo/$repoId" });
   const [view, setView] = useState<RepoView>(asked ?? "map");
   const { repoId } = useParams({ from: "/shell/repo/$repoId" });
   // A link to a tab (the disk page's) picks it, even with the page already open.
@@ -37,6 +38,25 @@ export function RepoPage() {
   const clones = useClones(repo?.root);
   const worktrees = useWorktrees(repo?.root);
   const qc = useQueryClient();
+  // The list and the map show only the groups the header's filter picks.
+  const filter = useGroupFilter(repo?.root);
+  const shown = useMemo(() => clones.data?.filter((c) => passesFilter(filter, c.group)), [clones.data, filter]);
+  const root = repo?.root;
+  useEffect(() => {
+    if (!root || !askedGroups) return;
+    // A rewritten URL may come back with `~` escaped, or with the page's own query stuck on.
+    const names = String(askedGroups)
+      .split("?")[0]
+      .split(",")
+      .map((g: string) => {
+        try {
+          return decodeURIComponent(g);
+        } catch {
+          return g;
+        }
+      });
+    setGroupFilter(root, names.filter(Boolean));
+  }, [root, askedGroups]);
 
   useEffect(() => {
     const refetch = () => {
@@ -93,6 +113,7 @@ export function RepoPage() {
         </button>
         <div data-tauri-drag-region className="h-full flex-1" />
         <SuggestionsBadge root={repo.root} />
+        <GroupFilter root={repo.root} clones={clones.data ?? []} />
         <Segmented
           label="Repository view"
           value={view}
@@ -118,18 +139,14 @@ export function RepoPage() {
       </PaneHeader>
       {view === "disk" ? (
         <Body golden={<DiskUsageView key={repo.root} root={repo.root} />} clones={null} />
-      ) : view === "map" && status.data && clones.data ? (
-        <RepoGraph key={repo.id} status={status.data} clones={clones.data} worktrees={worktrees.data ?? []} />
+      ) : view === "map" && status.data && shown ? (
+        <RepoGraph key={repo.id} status={status.data} clones={shown} worktrees={worktrees.data ?? []} />
       ) : (
         <Body
           golden={status.data ? <GoldenCard status={status.data} /> : <GoldenCardSkeleton />}
           clones={
-            clones.data ? (
-              <CloneList
-                root={repo.root}
-                clones={clones.data}
-                goldenGeneration={status.data?.golden?.generation ?? null}
-              />
+            shown ? (
+              <CloneList root={repo.root} clones={shown} goldenGeneration={status.data?.golden?.generation ?? null} />
             ) : (
               <CloneListSkeleton rows={rows} />
             )

@@ -98,10 +98,30 @@ describe("ringsLayout", () => {
       .map((n) => n.clone.group ?? "-");
     const runs = order.filter((x, i) => i === 0 || x !== order[i - 1]);
     expect(new Set(runs).size).toBe(runs.length - (runs[0] === runs[runs.length - 1] ? 1 : 0));
-    for (const r of l.groups) for (const p of r.points) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+    for (const r of l.groups) {
+      for (const p of r.outline) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+      expect(r.d).not.toContain("NaN");
+    }
   });
 
   it("draws no regions without groups", () => {
     expect(ringsLayout(many(4), 1, label).groups).toEqual([]);
+  });
+
+  it("marks a fork filed apart from its parent's group, and keeps it by its parent", () => {
+    const clones = [
+      clone("a", { group: "x" }),
+      clone("b", { forked_from: "a", group: "y" }),
+      clone("c", { forked_from: "a", group: "x" }),
+      clone("d", { forked_from: "a" }),
+    ];
+    const l = ringsLayout(clones, 1, label, { open: new Set(["a"]) });
+    const by = new Map(l.nodes.map((n) => [n.clone.name, n]));
+    expect(by.get("a")?.apart).toBeUndefined();
+    expect(by.get("b")?.apart).toBe("y");
+    expect(by.get("c")?.apart).toBeUndefined();
+    expect(by.get("d")?.apart).toBeNull();
+    expect(by.get("b")?.parent).toBe("a");
+    expect(l.groups.map((g) => g.name)).toEqual(["x"]);
   });
 });

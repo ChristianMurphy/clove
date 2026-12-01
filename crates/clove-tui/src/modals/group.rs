@@ -28,6 +28,10 @@ pub struct GroupPicker {
     pub suggested: Option<GroupSuggestion>,
     pub input: Input,
     pub sel: usize,
+    /// The clones' forks, at any depth, not among them.
+    pub forks: Vec<String>,
+    /// Move the forks too (tab flips it; on by default).
+    pub with_forks: bool,
 }
 
 /// A row of the picker.
@@ -127,7 +131,13 @@ impl App {
         let suggested = clove_core::groups::suggest_clones(&d.clones)
             .into_iter()
             .find(|s| clones.iter().any(|c| s.clones.contains(c)));
+        let mut forks: Vec<String> = clones.iter().flat_map(|c| self.forks_of(c)).collect();
+        forks.retain(|f| !clones.contains(f));
+        forks.sort();
+        forks.dedup();
         self.modal = Some(Modal::Group(GroupPicker {
+            forks,
+            with_forks: true,
             clones,
             current,
             groups,
@@ -143,6 +153,7 @@ impl App {
             Some(Act::Close) => return (None, vec![]),
             Some(Act::Move(d)) if n > 0 => p.sel = (p.sel as isize + d).rem_euclid(n as isize) as usize,
             Some(Act::Move(_)) => {}
+            Some(Act::Forks) => p.with_forks = !p.with_forks,
             Some(Act::Pick) => {
                 let Some(c) = p.choices().get(p.sel).cloned() else {
                     return (Some(Modal::Group(p)), vec![]);
@@ -151,11 +162,19 @@ impl App {
                     Some(d) => d.root.clone(),
                     None => return (None, vec![]),
                 };
-                let (clones, group) = match c {
+                let (mut clones, group) = match c {
                     Choice::Group(g) | Choice::New(g) => (p.clones, Some(g)),
                     Choice::All(g, all) => (all, Some(g)),
                     Choice::Clear => (p.clones, None),
                 };
+                if p.with_forks {
+                    clones.extend(
+                        p.forks
+                            .into_iter()
+                            .filter(|f| !clones.contains(f))
+                            .collect::<Vec<_>>(),
+                    );
+                }
                 self.list.marks.clear();
                 return (None, vec![Effect::SetGroup { root, clones, group }]);
             }
@@ -173,6 +192,8 @@ impl App {
 pub enum Act {
     Move(isize),
     Pick,
+    /// Flips moving the forks too.
+    Forks,
     Close,
 }
 
@@ -181,15 +202,17 @@ pub const KEYS: &[Binding<Act>] = &[
     bind(&[Any(Down)], "↑↓", "move", Act::Move(1)),
     bind(&[Any(Up)], "↑", "move", Act::Move(-1)),
     bind(&[Any(Enter)], "⏎", "pick", Act::Pick),
+    bind(&[Any(Tab)], "tab", "forks too", Act::Forks),
     bind(&[Any(Esc)], "esc", "cancel", Act::Close),
 ];
 
-pub fn hints() -> Vec<Hint> {
-    vec![
-        hint(KEYS, Act::Move(1)),
-        hint(KEYS, Act::Pick),
-        hint(KEYS, Act::Close),
-    ]
+pub fn hints(p: &GroupPicker) -> Vec<Hint> {
+    let mut v = vec![hint(KEYS, Act::Move(1)), hint(KEYS, Act::Pick)];
+    if !p.forks.is_empty() {
+        v.push(hint(KEYS, Act::Forks));
+    }
+    v.push(hint(KEYS, Act::Close));
+    v
 }
 
 const W: u16 = 60;
@@ -265,6 +288,15 @@ pub fn draw(f: &mut Frame, out: &mut Drawn, area: Rect, p: &GroupPicker) {
             }
         }
         lines.push(Line::from(l));
+    }
+    if !p.forks.is_empty() {
+        let n = p.forks.len();
+        lines.push(Line::from(""));
+        lines.push(Line::from(vec![
+            Span::styled(if p.with_forks { "[x] " } else { "[ ] " }, key()),
+            Span::raw(format!("also move its {n} fork{}", if n == 1 { "" } else { "s" })),
+            Span::styled("  tab", muted()),
+        ]));
     }
     if let Some(s) = &p.suggested
         && choices.iter().any(|c| matches!(c, Choice::All(..)))
