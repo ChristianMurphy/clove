@@ -14,6 +14,8 @@ export type Prefs = {
   sidebarCollapsed: boolean;
   /** System follows macOS/Linux appearance; light and dark pin it. */
   appearance: "system" | "light" | "dark";
+  /** The chart on a repo's Disk tab. */
+  diskChart: "treemap" | "radial";
 };
 
 const KEY = "clove.prefs";
@@ -27,6 +29,7 @@ const DEFAULTS: Prefs = {
   diffTree: 256,
   sidebarCollapsed: false,
   appearance: "system",
+  diskChart: "treemap",
 };
 const subs = new Set<() => void>();
 

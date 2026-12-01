@@ -759,3 +759,84 @@ export type Machine = {
 
 /** What a machine's clove says when the app connects. */
 export type Hello = { protocol: number; version: string; os: string; host: string; home: string };
+
+/** `clove_core::UsageKind`: what an item of `clove du` is. */
+export type UsageKind =
+  | "golden"
+  | "clone"
+  | "spare"
+  | "trash"
+  | "shared"
+  | "old_golden"
+  | "leftover"
+  | "slack"
+  | "state"
+  | "logs";
+
+/** How far the split between items can be trusted. The total is exact either way. */
+export type Split = "exact" | "approximate" | "unknown";
+
+export type CheckpointUsage = { id: string; own_bytes: number };
+
+/** `clove_core::UsageItem`: the items' `bytes` add up to the repo's total. */
+export type UsageItem = {
+  kind: UsageKind;
+  name: string;
+  /** Blocks no other item holds (the golden image: all its blocks). */
+  bytes: number;
+  /** What `du` says: shared blocks included. */
+  referenced_bytes: number;
+  /** Of `referenced_bytes`, the blocks shared with the current golden image. */
+  shared_with_golden: number;
+  /** What deleting it frees now (golden: what a refresh frees). Null: it can't go alone. */
+  freed_bytes: number | null;
+  path?: string;
+  /** Trash entry id. */
+  id?: string;
+  checkpoints?: CheckpointUsage[];
+};
+
+/** `clove_core::RepoUsage` (`clove du`). */
+export type RepoUsage = {
+  repo: string;
+  root: string;
+  backend: "asif" | "sparse" | "btrfs" | null;
+  total_bytes: number;
+  /** The image files' sizes added up, as `du` or Finder would. */
+  naive_bytes: number;
+  split: Split;
+  method: string;
+  items: UsageItem[];
+  state: string;
+  measured_at: number;
+  took_ms: number;
+};
+
+/** `clove_core::AllUsage` (`clove du --all-repos`). */
+export type AllUsage = {
+  repos: RepoUsage[];
+  /** Every repo's total, plus `home_bytes`. */
+  total_bytes: number;
+  naive_bytes: number;
+  /** clove's own files outside any repo's folder. */
+  home_bytes: number;
+  disk_free: number | null;
+  disk_total: number | null;
+};
+
+export type InsideEntry = { name: string; bytes: number; files: number };
+
+/** `clove_core::Inside` (`clove du --inside`): what a worktree holds, by folder. */
+export type Inside = {
+  what: string;
+  path: string;
+  /** File sizes, each hard link once. Shared blocks included. */
+  bytes: number;
+  files: number;
+  /** What its own volume says is used (a clone on macOS). */
+  volume_used?: number;
+  entries: InsideEntry[];
+  kinds: InsideEntry[];
+  note?: string;
+  took_ms: number;
+};

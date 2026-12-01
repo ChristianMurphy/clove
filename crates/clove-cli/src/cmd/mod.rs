@@ -4,6 +4,7 @@ mod close;
 mod config;
 mod diff;
 mod doctor;
+mod du;
 mod goto;
 mod hook;
 pub(crate) mod init;
@@ -74,6 +75,7 @@ pub fn run(ctx: &Ctx, cmd: Option<&Cmd>) -> Result<()> {
         Cmd::Prune(a) => prune::prune(ctx, a),
         Cmd::Log(a) => prune::log(ctx, a),
         Cmd::Stats(a) => stats::stats(ctx, a),
+        Cmd::Du(a) => du::du(ctx, a),
         Cmd::Suggest(a) => suggest::suggest(ctx, a),
         Cmd::Gc(a) => prune::gc(ctx, a),
         Cmd::Config(a) => config::config(ctx, a),

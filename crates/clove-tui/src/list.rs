@@ -158,6 +158,7 @@ impl App {
             Main::Trash => self.open_trash(),
             Main::Undo => return self.undo(),
             Main::Timings => self.open_stats(),
+            Main::Usage => return self.open_usage(),
             Main::Doctor => return self.open_doctor(),
             Main::Machines => self.open_machines(),
             Main::Suggest => self.open_suggest(),
@@ -518,6 +519,8 @@ pub enum Main {
     /// Brings back what the newest undo toast removed.
     Undo,
     Timings,
+    /// Where the repo's disk goes.
+    Usage,
     Doctor,
     /// Other computers to open clove on.
     Machines,
@@ -669,6 +672,9 @@ pub const MAIN: &[Binding<Main>] = &[
     bind(&[Any(Char('z'))], "z", "undo", Main::Undo)
         .tip("bring back what was just removed")
         .help("anywhere", "z", "undo a removal while its toast shows"),
+    bind(&[Any(Char('B'))], "B", "disk usage", Main::Usage)
+        .tip("where the repo's disk goes, shared blocks counted once")
+        .help("anywhere", "B", "disk usage: where the bytes go"),
     bind(&[Any(Char('D'))], "D", "doctor", Main::Doctor)
         .tip("check the setup: disk images, git, steps, golden image")
         .help("anywhere", "D", "doctor"),

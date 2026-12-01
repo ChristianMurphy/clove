@@ -67,6 +67,10 @@ export const api = {
   purgeTrash: (root: string, id: string) => invoke("trash_purge", { root, id }),
   emptyTrash: (root: string, olderThan: number | null = null) => invoke("trash_empty", { root, olderThan }),
   stats: (limit: number) => invoke("stats", { limit }),
+  diskUsage: (root: string) => invoke("disk_usage", { root }),
+  diskUsageAll: () => invoke("disk_usage_all"),
+  /** `what`: a clone's name, `golden`, or `main` (the main checkout). */
+  diskUsageInside: (root: string, what: string) => invoke("disk_usage_inside", { root, what }),
   prs: (root: string) => invoke("prs", { root }),
   checkPrs: (root: string, force = false) => invoke("check_prs", { root, force }),
   branchCandidates: (root: string) => invoke("branch_candidates", { root }),

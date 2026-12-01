@@ -70,6 +70,15 @@ pub enum Effect {
     LoadProcs {
         root: PathBuf,
     },
+    /// Measure the repo's disk usage.
+    LoadUsage {
+        root: PathBuf,
+    },
+    /// Read what a clone (or "golden") holds, by kind and folder.
+    LoadUsageInside {
+        root: PathBuf,
+        what: String,
+    },
     /// Refresh the agent-session index and link the repo's clones.
     LoadSessions {
         root: PathBuf,
@@ -614,6 +623,12 @@ impl App {
         if let Some(Modal::Settings(v)) = &mut self.modal {
             moving |= v.scroll.tick();
         }
+        if let Some(Modal::Usage(v)) = &mut self.modal {
+            moving |= match &mut v.inside {
+                Some(i) => i.scroll.tick(),
+                None => v.scroll.tick(),
+            };
+        }
         moving
     }
 
@@ -631,6 +646,7 @@ impl App {
             || self.poll.loading
             || self.tip_pending()
             || matches!(&self.modal, Some(Modal::Diff(v)) if v.busy())
+            || matches!(&self.modal, Some(Modal::Usage(v)) if v.busy())
     }
 
     /// A tooltip may be about to show: keep redrawing so it appears on time.
@@ -653,6 +669,12 @@ impl App {
         if let Some(Modal::Settings(v)) = &mut self.modal {
             v.scroll.snap();
         }
+        if let Some(Modal::Usage(v)) = &mut self.modal {
+            v.scroll.snap();
+            if let Some(i) = &mut v.inside {
+                i.scroll.snap();
+            }
+        }
     }
 
     /// Keeps what a frame drew for input, and the scroll offsets it settled.
@@ -674,6 +696,10 @@ impl App {
             (Some(Modal::Doctor(v)), Some(x)) => v.scroll = x,
             (Some(Modal::Removals(v) | Modal::Stats(v)), Some(x)) => v.scroll = x,
             (Some(Modal::Trash(v)), Some(x)) => v.scroll = x,
+            (Some(Modal::Usage(v)), Some(x)) => match &mut v.inside {
+                Some(i) => i.scroll = x,
+                None => v.scroll = x,
+            },
             _ => {}
         }
         self.drawn = drawn;
@@ -730,6 +756,8 @@ impl App {
             }
             Msg::Procs { root, result } => self.on_procs(root, result),
             Msg::Sessions { root, result } => self.on_sessions(root, result),
+            Msg::Usage { root, result } => self.on_usage(root, result),
+            Msg::UsageInside { root, what, result } => self.on_usage_inside(root, what, result),
             Msg::Suggestions { root, result } => self.on_suggestions(root, result),
             Msg::Checkpoints { root, name, result } => self.on_checkpoints(root, name, result),
             Msg::Diff { root, name, result } => self.on_diff(root, name, result),
@@ -935,6 +963,7 @@ impl App {
             Modal::Removals(v) => self.removals_key(v, k),
             Modal::Trash(v) => self.trash_key(v, k),
             Modal::Stats(v) => self.stats_key(v, k),
+            Modal::Usage(v) => self.usage_key(v, k),
             Modal::ResolveOffer(o) => self.resolve_offer_key(o, k),
             Modal::Settings(v) => self.settings_key(v, k),
             Modal::Diff(v) => self.diff_key(v, k),
@@ -989,6 +1018,9 @@ impl App {
                     Some(Hit::ScrollSettings) => self.settings_wheel(d),
                     Some(h @ (Hit::ScrollDiff | Hit::ScrollDiffList)) => {
                         self.diff_wheel(h == Hit::ScrollDiffList, d)
+                    }
+                    Some(Hit::ScrollRemovals) if matches!(self.modal, Some(Modal::Usage(_))) => {
+                        self.usage_wheel(d)
                     }
                     Some(Hit::ScrollRemovals) => self.removals_wheel(d),
                     Some(Hit::ScrollDoctor) => self.doctor_wheel(d),

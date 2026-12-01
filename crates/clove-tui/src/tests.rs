@@ -3991,6 +3991,8 @@ fn bound(app: &App, k: KeyEvent) -> bool {
         Some(Modal::Trash(v)) if v.confirm.is_some() => find(trash::CONFIRM, k).is_some(),
         Some(Modal::Trash(_)) => find(trash::KEYS, k).is_some(),
         Some(Modal::Stats(_)) => find(stats::KEYS, k).is_some(),
+        Some(Modal::Usage(v)) if v.inside.is_some() => find(crate::modals::usage::INSIDE, k).is_some(),
+        Some(Modal::Usage(_)) => find(crate::modals::usage::KEYS, k).is_some(),
         Some(Modal::ResolveOffer(_)) => find(resolve::KEYS, k).is_some(),
         Some(Modal::Settings(v)) if v.editing.is_some() => find(settings::EDIT, k).is_some(),
         Some(Modal::Settings(_)) => find(settings::KEYS, k).is_some(),
@@ -4157,6 +4159,18 @@ fn every_footer_hint_is_a_bound_key() {
     typed(&mut a, "/tmp/x");
     key(&mut a, KeyCode::Enter);
     check(&a, "add repo, previewing");
+    let mut a = app();
+    key(&mut a, KeyCode::Char('B'));
+    check(&a, "disk usage, loading");
+    a.on_msg(Msg::Usage {
+        root: "/work/app".into(),
+        result: Ok(Box::new(sample_usage(a.now_unix))),
+    });
+    check(&a, "disk usage");
+    key(&mut a, KeyCode::Down);
+    check(&a, "disk usage, a clone");
+    key(&mut a, KeyCode::Enter);
+    check(&a, "disk usage, inside a clone");
     assert!(seen > 40, "only {seen} states checked");
 }
 
@@ -4359,4 +4373,115 @@ fn the_log_marks_clones_still_in_the_trash_and_r_restores_them() {
         panic!("{fx:?}")
     };
     assert!(matches!(&app.job(id).unwrap().task, Task::Restore { query } if query == &item.entry.id));
+}
+
+fn sample_usage(now: u64) -> clove_core::RepoUsage {
+    use clove_core::usage::{CheckpointUsage, Split, UsageItem, UsageKind};
+    const G: u64 = 1 << 30;
+    const M: u64 = 1 << 20;
+    let item = |kind, name: &str, bytes, shared, freed| UsageItem {
+        kind,
+        name: name.into(),
+        bytes,
+        referenced_bytes: bytes + shared,
+        shared_with_golden: shared,
+        freed_bytes: freed,
+        path: matches!(kind, UsageKind::Clone).then(|| format!("/work/app.clove/{name}/app").into()),
+        id: None,
+        checkpoints: vec![],
+    };
+    let mut login = item(
+        UsageKind::Clone,
+        "feat-login",
+        3 * G + 700 * M,
+        12 * G,
+        Some(3 * G + 700 * M),
+    );
+    login.checkpoints = vec![CheckpointUsage {
+        id: "cp-1".into(),
+        own_bytes: 120 * M,
+    }];
+    let items = vec![
+        item(
+            UsageKind::Golden,
+            "golden image (gen-3)",
+            15 * G,
+            0,
+            Some(527 * M),
+        ),
+        login,
+        item(UsageKind::Clone, "fix-race", 2 * G, 8 * G, Some(2 * G)),
+        item(UsageKind::Spare, "spare", 284 * M, 14 * G, Some(284 * M)),
+        item(UsageKind::Trash, "old-spike", 1100 * M, 11 * G, Some(1100 * M)),
+        item(
+            UsageKind::Shared,
+            "shared by clones, not in the golden image",
+            194 * M,
+            0,
+            None,
+        ),
+        item(UsageKind::State, "records and git state", 632 << 10, 0, None),
+    ];
+    clove_core::RepoUsage {
+        repo: "app".into(),
+        root: "/work/app".into(),
+        backend: None,
+        total_bytes: items.iter().map(|i| i.bytes).sum(),
+        naive_bytes: 99 * G,
+        split: Split::Exact,
+        method: "each image file's physical blocks on the APFS volume (F_LOG2PHYS_EXT), merged so a block shared by clones counts once".into(),
+        items,
+        state: "/home/me/.clove/repos/app".into(),
+        measured_at: now - 30,
+        took_ms: 120.0,
+        key: String::new(),
+    }
+}
+
+#[test]
+fn disk_usage_view() {
+    let mut app = app();
+    let fx = key(&mut app, KeyCode::Char('B'));
+    assert!(matches!(&fx[..], [Effect::LoadUsage { .. }]), "{fx:?}");
+    assert!(app.needs_usage());
+    app.on_msg(Msg::Usage {
+        root: "/work/app".into(),
+        result: Ok(Box::new(sample_usage(app.now_unix))),
+    });
+    let (s, _) = render(&mut app, 110, 30);
+    insta::assert_snapshot!(s);
+
+    // Enter on a clone looks inside it, Esc comes back.
+    key(&mut app, KeyCode::Down);
+    let fx = key(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(&fx[..], [Effect::LoadUsageInside { what, .. }] if what == "feat-login"),
+        "{fx:?}"
+    );
+    let e = |name: &str, bytes: u64, files| clove_core::InsideEntry {
+        name: name.into(),
+        bytes,
+        files,
+    };
+    app.on_msg(Msg::UsageInside {
+        root: "/work/app".into(),
+        what: "feat-login".into(),
+        result: Ok(Box::new(clove_core::Inside {
+            what: "feat-login".into(),
+            path: "/work/app.clove/feat-login/app".into(),
+            bytes: 4 << 30,
+            files: 182_000,
+            volume_used: Some(5 << 30),
+            entries: vec![e("node_modules", 3 << 30, 150_000), e("src", 600 << 20, 30_000)],
+            kinds: vec![e("dependencies", 3 << 30, 150_000), e("source", 1 << 30, 32_000)],
+            note: None,
+            took_ms: 800.0,
+        })),
+    });
+    let (s, _) = render(&mut app, 110, 30);
+    insta::assert_snapshot!("disk_usage_inside", s);
+    key(&mut app, KeyCode::Esc);
+    assert!(matches!(&app.modal, Some(Modal::Usage(v)) if v.inside.is_none()));
+    key(&mut app, KeyCode::Esc);
+    assert!(app.modal.is_none());
 }

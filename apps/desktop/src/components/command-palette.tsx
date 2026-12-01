@@ -11,6 +11,7 @@ import {
   FolderPlus,
   GitBranch,
   GitPullRequest,
+  HardDrive,
   History,
   Plus,
   Power,
@@ -199,6 +200,9 @@ function RootPage({ go, close }: { go: (p: Page) => void; close: () => void }) {
           onSelect={run(() => void navigate({ to: "/trash" }))}
         >
           <Trash2 /> Trash: restore a removed clone
+        </CommandItem>
+        <CommandItem value="disk usage space du size storage free" onSelect={run(() => void navigate({ to: "/disk" }))}>
+          <HardDrive /> Disk usage: what clove takes
         </CommandItem>
         <CommandItem
           value="service background refresh launchd systemd toggle"

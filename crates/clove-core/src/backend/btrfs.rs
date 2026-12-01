@@ -503,6 +503,14 @@ pub fn qgroup_bytes(path: &Path) -> Option<(u64, u64)> {
 /// The btrfs backend: one image per repo, snapshots for everything else.
 pub(super) struct Pool;
 
+/// Clone `name`'s checkpoints: (id, subvolume).
+pub(crate) fn checkpoint_subvolumes(l: &Layout, name: &str) -> Vec<(String, PathBuf)> {
+    Pool::subvolumes_in(&l.clone_root().join(CHECKPOINTS).join(name))
+        .into_iter()
+        .filter_map(|p| Some((p.file_name()?.to_string_lossy().to_string(), p)))
+        .collect()
+}
+
 pub(crate) fn image_path(l: &Layout) -> PathBuf {
     l.state.join(Backend::Btrfs.file_name())
 }

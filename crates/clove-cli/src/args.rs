@@ -154,6 +154,13 @@ pub enum Cmd {
     /// How fast clones come: median and p90, where the time goes, which
     /// clones reran setup, golden image builds, and the recent creations.
     Stats(StatsArgs),
+    /// Disk this repo's clove state takes, blocks clones share counted once.
+    ///
+    /// One row each for the golden image, each clone (its own bytes, what it
+    /// shares with the golden image, its checkpoints), the spare, the trash,
+    /// state and logs, with what removing each would free. --inside shows
+    /// what a clone holds, by folder.
+    Du(DuArgs),
     /// Setup steps to add, learned from the agent sessions that ran in this
     /// repo's clones: installs, builds and codegen agents ran by hand in 2
     /// clones or more, each with its evidence and an `[[add_step]]` to paste.
@@ -754,6 +761,17 @@ pub struct LogArgs {
     /// Every repo clove manages, not just this one.
     #[arg(long)]
     pub all_repos: bool,
+}
+
+#[derive(Args)]
+pub struct DuArgs {
+    /// Every repo clove manages, with the disk they take together.
+    #[arg(long, conflicts_with = "inside")]
+    pub all_repos: bool,
+    /// What a clone holds, by folder and by kind (node_modules, target,
+    /// .git...). `golden` reads the golden image, `main` the main checkout.
+    #[arg(long, value_name = "CLONE", add = ArgValueCompleter::new(complete::clones))]
+    pub inside: Option<String>,
 }
 
 #[derive(Args)]
