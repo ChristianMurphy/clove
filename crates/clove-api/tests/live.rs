@@ -1,15 +1,14 @@
-//! Drives the desktop commands against real disk images in a temp state dir,
+//! Drives the app's commands against real disk images in a temp state dir,
 //! and checks the JSON the frontend reads. Creates and mounts APFS images
 //! (macOS) or a btrfs image (Linux, as root or with udisks), so it only runs
 //! on request: `cargo test -- --ignored`.
 
+use clove_api::{commands, ops};
 use clove_core::Event;
-use clove_desktop_lib::{commands, ops};
 use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
-use tauri::async_runtime::block_on;
 
 fn sh(dir: &Path, script: &str) {
     let out = Command::new("sh")
@@ -72,7 +71,7 @@ fn commands_against_a_fixture_repo() {
     let events = Mutex::new(Vec::<Event>::new());
     let r = |e: Event| events.lock().unwrap().push(e);
 
-    let found = block_on(commands::discover(root.clone())).unwrap();
+    let found = commands::discover(root.clone()).unwrap();
     assert!(!found.initialized);
     assert_eq!(found.steps, vec!["deps"]);
 
@@ -92,11 +91,11 @@ fn commands_against_a_fixture_repo() {
         .collect();
     assert!(steps.contains(&"warm deps".to_string()), "{steps:?}");
 
-    let repos = serde_json::to_value(block_on(commands::repos()).unwrap()).unwrap();
+    let repos = serde_json::to_value(commands::repos().unwrap()).unwrap();
     assert_eq!(repos[0]["name"], "app");
     assert_eq!(repos[0]["generation"], 1);
 
-    let status = serde_json::to_value(block_on(commands::repo_status(root.clone())).unwrap()).unwrap();
+    let status = serde_json::to_value(commands::repo_status(root.clone()).unwrap()).unwrap();
     for k in [
         "generation",
         "commit",
@@ -117,7 +116,7 @@ fn commands_against_a_fixture_repo() {
     assert_eq!(new["name"], "feat-x");
     assert_eq!(new["mounted"], true);
 
-    let refs = block_on(commands::refs(root.clone())).unwrap();
+    let refs = commands::refs(root.clone()).unwrap();
     assert!(
         refs.refs
             .iter()
@@ -125,21 +124,21 @@ fn commands_against_a_fixture_repo() {
     );
     assert_eq!(refs.base, "origin/main");
 
-    let clones = serde_json::to_value(block_on(commands::clones(root.clone(), true)).unwrap()).unwrap();
+    let clones = serde_json::to_value(commands::clones(root.clone(), true).unwrap()).unwrap();
     assert_eq!(clones[0]["dirty"], false);
 
     // Linux clones share the repo's volume: one can't be unmounted alone.
     if cfg!(target_os = "macos") {
-        block_on(commands::unmount_clone(root.clone(), "feat-x".into(), false)).unwrap();
-        assert!(!block_on(commands::clones(root.clone(), false)).unwrap()[0].mounted);
-        block_on(commands::mount_clone(root.clone(), "feat-x".into())).unwrap();
+        commands::unmount_clone(root.clone(), "feat-x".into(), false).unwrap();
+        assert!(!commands::clones(root.clone(), false).unwrap()[0].mounted);
+        commands::mount_clone(root.clone(), "feat-x".into()).unwrap();
     } else {
-        assert!(block_on(commands::unmount_clone(root.clone(), "feat-x".into(), false)).is_err());
+        assert!(commands::unmount_clone(root.clone(), "feat-x".into(), false).is_err());
     }
 
-    let doctor = block_on(commands::doctor_repo(root.clone())).unwrap();
+    let doctor = commands::doctor_repo(root.clone()).unwrap();
     assert!(doctor.iter().any(|c| c.name == "golden"));
-    assert!(block_on(commands::gc(root.clone(), false)).unwrap().is_empty());
+    assert!(commands::gc(root.clone(), false).unwrap().is_empty());
 
     ops::run(
         &serde_json::from_value(serde_json::json!({
@@ -154,5 +153,5 @@ fn commands_against_a_fixture_repo() {
         &r,
     )
     .expect("deinit");
-    assert!(block_on(commands::repos()).unwrap().is_empty());
+    assert!(commands::repos().unwrap().is_empty());
 }
