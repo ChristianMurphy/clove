@@ -235,6 +235,10 @@ impl Clove {
         let since = (!all).then_some((since.as_str(), "last setup"));
         meta.failed_steps = self.setup(r, &mut timings, &wt, name, since);
         meta.setup_commit = git::head_commit(&wt).ok();
+        // Setup can take minutes: keep a group set meanwhile.
+        if let Ok(Some(now)) = self.clone_meta(name) {
+            meta.group = now.group;
+        }
         write_json(&self.clone_dir(name).join("meta.json"), &meta)?;
         self.info(name, false)
     }

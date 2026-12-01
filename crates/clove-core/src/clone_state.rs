@@ -101,6 +101,7 @@ mod tests {
             checkpoints: 0,
             port_offset: None,
             id: None,
+            group: None,
         }
     }
 

@@ -1,9 +1,10 @@
 import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useWindowActive } from "@/hooks/use-window-active";
 import { api } from "./api";
 import { listen } from "./bridge";
+import { groupHex } from "./groups";
 import { startOp } from "./ops";
 import { APP_LABELS, getPrefs, noteInstalledApps } from "./prefs";
 import { arrange } from "./repo-order";
@@ -16,6 +17,7 @@ export const keys = {
   repoList: ["repos", "list"] as const,
   status: (root: string) => ["status", root] as const,
   clones: (root: string) => ["clones", root] as const,
+  groups: (root: string) => ["groups", root] as const,
   worktrees: (root: string) => ["worktrees", root] as const,
   refs: (root: string) => ["refs", root] as const,
   doctorMachine: ["doctor", "machine"] as const,
@@ -291,6 +293,42 @@ export function useClones(root: string | undefined) {
     // Statuses shown from the saved copy: pick up git's answers soon.
     refetchInterval: (q) => (q.state.data?.some((c) => c.status_pending) ? PENDING_POLL_MS : POLL_MS),
   });
+}
+
+/** The repo's groups, with their colours, and the groups branch names suggest. */
+export function useGroups(root: string | undefined) {
+  return useQuery({
+    queryKey: keys.groups(root ?? ""),
+    queryFn: () => api.groups(root as string),
+    enabled: !!root,
+    refetchInterval: POLL_MS,
+  });
+}
+
+/** The colour of each group, as a hex from the machines' palette. */
+export function useGroupColors(root: string | undefined): Map<string, string> {
+  const groups = useGroups(root).data?.groups;
+  return useMemo(() => new Map((groups ?? []).map((g) => [g.name, groupHex(g.color)])), [groups]);
+}
+
+/** Changes groups (file, rename, recolour, dissolve), then refetches clones and groups. */
+export async function changeGroups(qc: QueryClient, root: string, what: () => Promise<unknown>, done?: string) {
+  // Quick as a rule; when it isn't, say it's under way rather than stay silent.
+  let id: string | number | undefined;
+  const slow = setTimeout(() => {
+    id = toast.loading("Changing the group…");
+  }, 600);
+  try {
+    await what();
+    if (done) toast.success(done, { id });
+    else if (id !== undefined) toast.dismiss(id);
+  } catch (e) {
+    toast.error("Could not change the group", { id, description: String(e) });
+  } finally {
+    clearTimeout(slow);
+    void qc.invalidateQueries({ queryKey: keys.clones(root) });
+    void qc.invalidateQueries({ queryKey: keys.groups(root) });
+  }
 }
 
 /** The repo's plain git worktrees (ones clove didn't make). */

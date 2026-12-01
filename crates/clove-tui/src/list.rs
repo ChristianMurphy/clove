@@ -149,6 +149,7 @@ impl App {
             Main::Fold(open) => self.fork_key(open),
             Main::FoldAll => self.toggle_all_forks(),
             Main::Rename => self.open_rename(),
+            Main::Group => self.open_group(),
             Main::Close => self.open_close(),
             Main::Filter => self.list.filtering = true,
             Main::Help => self.modal = Some(Modal::Help),
@@ -509,6 +510,8 @@ pub enum Main {
     Fold(bool),
     FoldAll,
     Rename,
+    /// Files the clone (or the marked ones) under a group.
+    Group,
     Close,
     Filter,
     Help,
@@ -589,6 +592,9 @@ pub const MAIN: &[Binding<Main>] = &[
         "N",
         "rename (its branch may follow)",
     ),
+    bind(&[Any(Char('G'))], "G", "group", Main::Group)
+        .tip("move the clone (or the marked ones) to a group")
+        .help("clones", "G", "move to a group (marked ones too)"),
     bind(&[Any(Char('C'))], "C", "close PR", Main::Close)
         .tip("close its PR on GitHub, then remove it and its branches (asks first)")
         .help("clones", "C", "close PR and remove (asks first)"),

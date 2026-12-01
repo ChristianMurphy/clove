@@ -6,6 +6,7 @@ pub mod close;
 pub mod doctor;
 pub mod fork;
 pub mod gc;
+pub mod group;
 pub mod help;
 pub mod job;
 pub mod log;

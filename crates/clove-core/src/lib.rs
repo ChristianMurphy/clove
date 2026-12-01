@@ -23,6 +23,7 @@ pub mod doctor;
 pub(crate) mod error;
 pub(crate) mod events;
 pub mod git;
+pub mod groups;
 pub mod history;
 pub mod identity;
 mod layout;

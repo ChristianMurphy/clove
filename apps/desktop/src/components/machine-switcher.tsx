@@ -45,6 +45,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { invokeOn } from "@/lib/bridge";
+import { PALETTE } from "@/lib/groups";
 import { setActiveMachine, useMachine } from "@/lib/machine";
 import { keys } from "@/lib/queries";
 import type { Hello, Machine } from "@/lib/types";
@@ -81,16 +82,7 @@ export const MACHINE_ICONS: Record<string, LucideIcon> = {
 };
 
 /** Tile colours, from the app's palette: mid-tones that read in both themes. */
-export const MACHINE_COLORS: Record<string, string> = {
-  bottle: "#3f8f63",
-  sage: "#7a9a6a",
-  teal: "#2f8a87",
-  blue: "#4f7fb8",
-  plum: "#8a5a96",
-  red: "#c0564a",
-  amber: "#c08a2c",
-  slate: "#6b7480",
-};
+export const MACHINE_COLORS = PALETTE;
 
 export function machineIcon(m: Pick<Machine, "icon"> | null): LucideIcon {
   if (!m) return Laptop;

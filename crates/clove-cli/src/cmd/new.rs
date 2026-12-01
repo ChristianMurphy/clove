@@ -26,6 +26,7 @@ pub fn new(ctx: &Ctx, a: &NewArgs) -> Result<()> {
             None
         },
         made_by: made_by(a.made_by.as_deref())?,
+        group: a.group.clone(),
     };
     if !ctx.json {
         let label = a

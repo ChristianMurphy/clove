@@ -66,6 +66,18 @@ dev server or another agent) works in the clone; only rename a clone you
 made, and don't pass `--force` unless the user asked. `--keep-branch` leaves
 the branch alone; `--branch <b>` renames it even if it was pushed.
 
+## Groups
+
+    clove new <branch> --group <g> --json   # file the new clone under a group
+    clove group <clone>... <g>     # file clones under a group; --clear takes them out, --with-forks moves forks too
+    clove groups --json            # groups with their clones, and suggested ones
+    clove ls --group <g> --json    # only that group's clones
+
+Groups are the user's own way to sort clones (a clone is in one group at
+most; forks join their parent's). When the user asks you to work in a
+group, or on a topic that has one, pass `--group` to `clove new`. Don't
+regroup, rename (`--rename`) or dissolve (`--ungroup`) groups unless asked.
+
 A clone has the dependencies of the projects clove warms. If a nested
 project (its own lockfile, outside the root workspace) has no
 `node_modules`, `clove status` or `clove doctor` names it; install it in the

@@ -29,8 +29,11 @@ const routeTree = rootRoute.addChildren([
       getParentRoute: () => shellRoute,
       path: "/repo/$repoId",
       component: RepoPage,
-      validateSearch: (s: Record<string, unknown>): { view?: RepoView } =>
-        s.view === "list" || s.view === "map" || s.view === "disk" ? { view: s.view } : {},
+      validateSearch: (s: Record<string, unknown>): { view?: RepoView; groups?: string } => ({
+        ...(s.view === "list" || s.view === "map" || s.view === "disk" ? { view: s.view } : {}),
+        // A link can open the repo filtered: `groups=billing,~` (`~`: the ungrouped).
+        ...(typeof s.groups === "string" && s.groups ? { groups: s.groups } : {}),
+      }),
     }),
     createRoute({
       getParentRoute: () => shellRoute,

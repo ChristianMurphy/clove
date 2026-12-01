@@ -37,6 +37,7 @@ fn unmounted_clone(c: &Clove, name: &str, registered: bool) {
         forked_from: None,
         past: vec![],
         made_by: vec![],
+        group: None,
     };
     write_json(&c.clone_dir(name).join("meta.json"), &meta).unwrap();
 }

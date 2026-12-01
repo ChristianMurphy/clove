@@ -507,6 +507,7 @@ mod tests {
             forked_from: None,
             past: vec![],
             made_by: vec![],
+            group: None,
         };
         write_json(&c.clone_dir(name).join("meta.json"), &meta).unwrap();
     }

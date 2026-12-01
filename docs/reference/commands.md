@@ -25,6 +25,8 @@ Global options, accepted by every command:
 | [`restore`](#clove-restore) | Bring a removed clone back from the trash at its path, files as they were (uncommitted and ignored ones too) with its checkpoints, registered with git again, its branch recreated if it was deleted. Refuses when the name is taken |
 | [`trash`](#clove-trash) | Removed clones that `clove restore` can bring back: name, age, the disk each holds, and how it went. `clove trash empty` deletes them |
 | [`rename`](#clove-rename) | Rename a clone: its folder, mount point and git registration move to the new name. The branch follows when it was named after the clone and never pushed. Refuses while processes use the clone (they would lose their working directory), unless --force |
+| [`group`](#clove-group) | File clones under a group (`clove group feat-a feat-b billing`), take them out with --clear, or rename, recolour or dissolve a group. Groups are yours: kept under ~/.clove, not in the repo. A clone is in one group at most; its forks join it. With one clone, shows its group |
+| [`groups`](#clove-groups) | The repo's groups with their clones, then groups worth making: ungrouped clones whose branches share a word (`feat/billing-retry`, `fix/billing-rounding`), with the command that files them |
 | [`cd`](#clove-cd) | Change directory to a clone (needs shell integration). No argument: the main checkout |
 | [`path`](#clove-path) | Print a clone's worktree path, mounting it if needed |
 | [`env`](#clove-env) | Print the environment clove's commands get in a clone (CLOVE_CLONE, CLOVE_PORT_OFFSET, ...) as `export` lines: `eval "$(clove env)"` |
@@ -97,6 +99,7 @@ clove new [OPTIONS] [BRANCH]
 | `--fetch` | Fetch the base even if the repo was fetched recently |
 | `--no-cd` | Stay in the current directory (with shell integration, `new` cds by default) |
 | `-x, --exec <CMD>` | Run this command in the clone afterwards, e.g. `-x claude` |
+| `-g, --group <GROUP>` | File it under this group (see `clove group`) |
 
 ## clove list
 
@@ -113,6 +116,7 @@ clove list [OPTIONS]
 | `--fast` | Skip git status (faster with many clones) |
 | `--worktrees` | Only the plain git worktrees. With --json, their list (plain `ls --json` stays the clones' list) |
 | `--flat` | One flat list: forks not drawn as a tree under their parent |
+| `-g, --group <GROUP>` | Only the clones in this group |
 
 ## clove adopt
 
@@ -220,6 +224,36 @@ clove rename [OPTIONS] <CLONE> <NEW_NAME>
 | `--branch <BRANCH>` | Rename the branch to this, even if it was pushed |
 | `--keep-branch` | Leave the branch alone |
 | `-f, --force` | Rename even while processes use the clone |
+
+## clove group
+
+File clones under a group (`clove group feat-a feat-b billing`), take them out with --clear, or rename, recolour or dissolve a group. Groups are yours: kept under ~/.clove, not in the repo. A clone is in one group at most; its forks join it. With one clone, shows its group
+
+```
+clove group <CLONE>... <GROUP> [--with-forks]
+clove group <CLONE>... --clear [--with-forks]
+clove group <CLONE>
+clove group --rename <OLD> <NEW>
+clove group --color <GROUP> <COLOR>
+clove group --ungroup <GROUP>
+```
+
+| Argument | Description |
+|---|---|
+| `<NAME>...` | Clones, then the group to file them under. With --clear, only clones |
+| `--clear` | Take the clones out of their group |
+| `--with-forks` | Move the clones' forks (at any depth) with them. Without it, forks stay in their groups |
+| `--rename <OLD> <NEW>` | Rename a group; its clones move with it (into NEW if it exists) |
+| `--color <GROUP> <COLOR>` | Pick a group's colour: bottle, sage, teal, blue, plum, red, amber or slate |
+| `--ungroup <GROUP>` | Take every clone out of a group, which then no longer exists. The clones stay |
+
+## clove groups
+
+The repo's groups with their clones, then groups worth making: ungrouped clones whose branches share a word (`feat/billing-retry`, `fix/billing-rounding`), with the command that files them
+
+```
+clove groups [OPTIONS]
+```
 
 ## clove cd
 

@@ -76,6 +76,9 @@ pub struct CloneMeta {
     /// The agent sessions whose command made it, from their environment.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub made_by: Vec<crate::attention::AgentSession>,
+    /// The group it is filed under (see `groups`); forks inherit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 /// A name a clone had before a rename, with its folder and branch then.
@@ -136,6 +139,8 @@ pub struct CloneInfo {
     /// `CLOVE_ID`; none until the clone first gets one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 pub struct Clove {

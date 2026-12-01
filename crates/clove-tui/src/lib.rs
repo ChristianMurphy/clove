@@ -300,6 +300,24 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
                 app.toast(model::ToastKind::Err, format!("saving panel sizes: {e}"));
             }
         }
+        Effect::SetGroup { root, clones, group } => {
+            let res = clove_core::Clove::open(&root).and_then(|c| c.set_group(&clones, group.as_deref()));
+            match res {
+                Ok(names) => {
+                    let who = match names.as_slice() {
+                        [one] => one.clone(),
+                        many => format!("{} clones", many.len()),
+                    };
+                    let msg = match &group {
+                        Some(g) => format!("{who} → {g}"),
+                        None => format!("{who} ungrouped"),
+                    };
+                    app.toast(model::ToastKind::Ok, msg);
+                    app.poll.loaded_ms = None;
+                }
+                Err(e) => app.toast(model::ToastKind::Err, format!("{e:#}")),
+            }
+        }
         Effect::SaveRepoOrder(roots) => {
             if let Err(e) = clove_core::repo_order::set(&roots) {
                 app.toast(model::ToastKind::Err, format!("saving the repo order: {e:#}"));

@@ -35,6 +35,13 @@ Commands:
                The branch follows when it was named after the clone and never pushed. Refuses while
                processes use the clone (they would lose their working directory), unless --force
                [alias: mv]
+  group        File clones under a group (`clove group feat-a feat-b billing`), take them out with
+               --clear, or rename, recolour or dissolve a group. Groups are yours: kept under
+               ~/.clove, not in the repo. A clone is in one group at most; its forks join it. With
+               one clone, shows its group
+  groups       The repo's groups with their clones, then groups worth making: ungrouped clones whose
+               branches share a word (`feat/billing-retry`, `fix/billing-rounding`), with the
+               command that files them
   cd           Change directory to a clone (needs shell integration). No argument: the main checkout
   path         Print a clone's worktree path, mounting it if needed
   env          Print the environment clove's commands get in a clone (CLOVE_CLONE,
@@ -165,6 +172,7 @@ Options:
       --fetch          Fetch the base even if the repo was fetched recently
       --no-cd          Stay in the current directory (with shell integration, `new` cds by default)
   -x, --exec <CMD>...  Run this command in the clone afterwards, e.g. `-x claude`
+  -g, --group <GROUP>  File it under this group (see `clove group`)
   -h, --help           Print help
 --- stderr
 $ clove list --help
@@ -175,14 +183,15 @@ List clones, then the repo's other git worktrees (ones clove didn't make)
 Usage: clove list [OPTIONS]
 
 Options:
-  -C <DIR>         Run as if started in <DIR>
-      --fast       Skip git status (faster with many clones)
-      --json       Machine-readable output on stdout
-      --worktrees  Only the plain git worktrees. With --json, their list (plain `ls --json` stays
-                   the clones' list)
-      --flat       One flat list: forks not drawn as a tree under their parent
-  -v, --verbose    Show every line of step output
-  -h, --help       Print help
+  -C <DIR>             Run as if started in <DIR>
+      --fast           Skip git status (faster with many clones)
+      --json           Machine-readable output on stdout
+      --worktrees      Only the plain git worktrees. With --json, their list (plain `ls --json`
+                       stays the clones' list)
+      --flat           One flat list: forks not drawn as a tree under their parent
+  -v, --verbose        Show every line of step output
+  -g, --group <GROUP>  Only the clones in this group
+  -h, --help           Print help
 --- stderr
 $ clove adopt --help
 exit: 0
@@ -341,6 +350,51 @@ Options:
   -f, --force            Rename even while processes use the clone
   -v, --verbose          Show every line of step output
   -h, --help             Print help
+--- stderr
+$ clove group --help
+exit: 0
+--- stdout
+File clones under a group (`clove group feat-a feat-b billing`), take them out with --clear, or
+rename, recolour or dissolve a group. Groups are yours: kept under ~/.clove, not in the repo. A
+clone is in one group at most; its forks join it. With one clone, shows its group
+
+Usage: clove group <CLONE>... <GROUP> [--with-forks]
+       clove group <CLONE>... --clear [--with-forks]
+       clove group <CLONE>
+       clove group --rename <OLD> <NEW>
+       clove group --color <GROUP> <COLOR>
+       clove group --ungroup <GROUP>
+
+Arguments:
+  [NAME]...  Clones, then the group to file them under. With --clear, only clones
+
+Options:
+  -C <DIR>                     Run as if started in <DIR>
+      --clear                  Take the clones out of their group
+      --json                   Machine-readable output on stdout
+      --with-forks             Move the clones' forks (at any depth) with them. Without it, forks
+                               stay in their groups
+      --rename <OLD> <NEW>     Rename a group; its clones move with it (into NEW if it exists)
+  -v, --verbose                Show every line of step output
+      --color <GROUP> <COLOR>  Pick a group's colour: bottle, sage, teal, blue, plum, red, amber or
+                               slate
+      --ungroup <GROUP>        Take every clone out of a group, which then no longer exists. The
+                               clones stay
+  -h, --help                   Print help
+--- stderr
+$ clove groups --help
+exit: 0
+--- stdout
+The repo's groups with their clones, then groups worth making: ungrouped clones whose branches share
+a word (`feat/billing-retry`, `fix/billing-rounding`), with the command that files them
+
+Usage: clove groups [OPTIONS]
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
 --- stderr
 $ clove cd --help
 exit: 0

@@ -20,6 +20,7 @@ import { getUi, setUi } from "@/lib/ui";
 import { AddRepoDialog } from "./add-repo-dialog";
 import { CloseCloneDialog } from "./close-clone-dialog";
 import { CommandPalette } from "./command-palette";
+import { GroupEditDialog, GroupPickDialog } from "./groups";
 import { NewCloneDialog } from "./new-clone-dialog";
 import { OpsPanel } from "./ops-panel";
 import { ProcessesDialog } from "./processes";
@@ -109,6 +110,8 @@ export function AppShell() {
       <RemoveCloneDialog />
       <RewindDialog />
       <RenameCloneDialog />
+      <GroupPickDialog />
+      <GroupEditDialog />
       <CloseCloneDialog />
       <ProcessesDialog />
       <RemoveWorktreeDialog />

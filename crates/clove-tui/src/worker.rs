@@ -103,6 +103,7 @@ fn repo_data(root: &Path, git_status: bool) -> Result<Box<RepoData>, String> {
         trash: c.trash(),
         created: c.created(),
         golden_builds: c.golden_builds(),
+        group_colors: c.group_colors(),
         prs,
         watch: {
             let mut t = c.watch_targets();

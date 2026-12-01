@@ -27,6 +27,9 @@ pub enum OpRequest {
         no_setup: bool,
         #[serde(default)]
         detach: bool,
+        /// The group to file it under.
+        #[serde(default)]
+        group: Option<String>,
     },
     Remove {
         root: PathBuf,
@@ -212,6 +215,7 @@ pub fn run(op: &OpRequest, r: &dyn clove_core::Reporter) -> anyhow::Result<serde
             name,
             no_setup,
             detach,
+            group,
         } => {
             let opts = NewOptions {
                 branch: branch.clone().filter(|s| !s.trim().is_empty()),
@@ -220,6 +224,7 @@ pub fn run(op: &OpRequest, r: &dyn clove_core::Reporter) -> anyhow::Result<serde
                 detach: *detach,
                 no_setup: *no_setup,
                 fetch: None,
+                group: group.clone().filter(|s| !s.trim().is_empty()),
                 ..Default::default()
             };
             let c = Clove::open(root)?;

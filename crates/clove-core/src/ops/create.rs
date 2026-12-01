@@ -24,6 +24,8 @@ pub struct NewOptions {
     pub fetch: Option<bool>,
     /// The agent sessions asking for it, for PR notices.
     pub made_by: Vec<crate::attention::AgentSession>,
+    /// The group to file it under.
+    pub group: Option<String>,
 }
 
 impl Clove {
@@ -42,6 +44,7 @@ impl Clove {
     ) -> Result<CloneInfo> {
         let started = std::time::Instant::now();
         let record = self.require_record()?;
+        let group = opts.group.as_deref().map(crate::groups::check_name).transpose()?;
         let branch = match (&opts.branch, opts.detach) {
             // pr:123 checks out the pull request's head as local branch pr/123.
             (Some(b), _) if b.starts_with("pr:") => {
@@ -227,6 +230,7 @@ impl Clove {
             forked_from: None,
             past: vec![],
             made_by: opts.made_by.clone(),
+            group,
         };
         write_json(&dir.join("meta.json"), &meta).map_err(cleanup)?;
         drop(creating);
