@@ -70,6 +70,7 @@ export type Commands = {
   repo_candidates: { args: None; result: RepoCandidate[] };
   init_preview: { args: { dir: string }; result: InitPreview };
   installed_apps: { args: None; result: AppId[] };
+  app_icon: { args: { id: AppId }; result: string | null };
   open_in: { args: { path: string; app: AppId }; result: null };
   copy_text: { args: { text: string }; result: null };
   resolve_in_terminal: { args: Clone & { terminal: AppId }; result: null };

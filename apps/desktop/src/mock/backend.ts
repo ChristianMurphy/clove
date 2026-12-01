@@ -1199,7 +1199,9 @@ const commands: CommandHandlers = {
     }
     return { leftovers, checks, worktrees, warning: null, removed, removed_worktrees, kept: [] };
   },
-  installed_apps: (): AppId[] => ["terminal", "ghostty", "vscode", "cursor", "zed"],
+  installed_apps: (): AppId[] => ["terminal", "ghostty", "iterm", "rex", "vscode", "cursor", "zed", "xcode", "goland"],
+  // Screenshots can set real icons here; the app shows its glyphs without.
+  app_icon: (a) => (globalThis as { __mockAppIcons?: Record<string, string> }).__mockAppIcons?.[a.id] ?? null,
   open_in: () => null,
   machines: () => machines,
   machine_save: (a) => {

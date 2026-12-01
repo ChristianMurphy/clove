@@ -5,7 +5,7 @@ import { useWindowActive } from "@/hooks/use-window-active";
 import { api } from "./api";
 import { listen } from "./bridge";
 import { startOp } from "./ops";
-import { APP_LABELS, getPrefs } from "./prefs";
+import { APP_LABELS, getPrefs, noteInstalledApps } from "./prefs";
 import { arrange } from "./repo-order";
 import type { AppId, CloneProcess, Layer, Removed, RepoRef } from "./types";
 import { setUi } from "./ui";
@@ -541,7 +541,25 @@ export async function editConfig(path: string) {
 }
 
 export function useInstalledApps() {
-  return useQuery({ queryKey: keys.apps, queryFn: api.installedApps, staleTime: 60_000 });
+  return useQuery({
+    queryKey: keys.apps,
+    queryFn: async () => {
+      const apps = await api.installedApps();
+      noteInstalledApps(apps);
+      return apps;
+    },
+    staleTime: 60_000,
+  });
+}
+
+/** An app's own icon (a data URL), null when it has none; read once per session. */
+export function useAppIcon(id: AppId) {
+  return useQuery({
+    queryKey: [...keys.apps, "icon", id],
+    queryFn: () => api.appIcon(id),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
 }
 
 export function useMountToggle(root: string) {

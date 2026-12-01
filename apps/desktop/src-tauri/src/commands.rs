@@ -166,6 +166,17 @@ pub async fn installed_apps() -> CmdResult<Vec<String>> {
     block(|| Ok(clove_core::open_with::installed())).await
 }
 
+/// An installed editor's or terminal's own icon, as a data URL.
+#[tauri::command]
+pub async fn app_icon(app: AppHandle, id: String) -> CmdResult<Option<String>> {
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("app-icons");
+    block(move || Ok(crate::app_icon::icon(&id, &cache))).await
+}
+
 /// Opens a web link in the default browser. Only http(s): links come from
 /// agent logs, so other schemes (file:, app handlers) are refused.
 #[tauri::command]
@@ -192,7 +203,7 @@ fn open_link(url: &str) -> anyhow::Result<()> {
 
 /// Opens a folder in an editor, a terminal, or the file manager (`finder`).
 /// On another machine: editors through their SSH remote, terminals through
-/// `ssh -t`; the file manager can't reach it.
+/// `ssh -t`; the file manager and the local-only editors can't reach it.
 #[tauri::command]
 pub async fn open_in(path: PathBuf, app: String, machine: Option<String>) -> CmdResult<()> {
     block(move || match self::machine(machine.as_deref())? {
@@ -204,9 +215,17 @@ pub async fn open_in(path: PathBuf, app: String, machine: Option<String>) -> Cmd
 
 fn open_remote(m: &Machine, path: &Path, app: &str) -> anyhow::Result<()> {
     let p = path.to_string_lossy();
+    if let Some(a) = clove_core::open_with::APPS
+        .iter()
+        .find(|a| a.id == app && !a.remote)
+    {
+        anyhow::bail!("{} can't open folders on another machine", a.label);
+    }
     match app {
-        "vscode" => open_link(&format!("vscode://vscode-remote/ssh-remote+{}{p}", m.ssh)),
-        "cursor" => open_link(&format!("cursor://vscode-remote/ssh-remote+{}{p}", m.ssh)),
+        // VS Code and its forks, each through its own URL scheme.
+        "vscode" | "vscode-insiders" | "cursor" | "windsurf" | "vscodium" => {
+            open_link(&format!("{app}://vscode-remote/ssh-remote+{}{p}", m.ssh))
+        }
         "zed" => {
             let cli = if cfg!(target_os = "macos") {
                 PathBuf::from("/Applications/Zed.app/Contents/MacOS/cli")

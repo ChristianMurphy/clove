@@ -1,6 +1,5 @@
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
 import {
-  Activity,
   BrushCleaning,
   GripVertical,
   HardDrive,
@@ -8,37 +7,18 @@ import {
   Loader,
   Plus,
   Settings,
-  Settings2,
   Stethoscope,
   Trash2,
 } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { bytes } from "@/lib/format";
 import { useOps } from "@/lib/ops";
 import { MOD } from "@/lib/platform";
-import { APP_LABELS, EDITORS, setPrefs, TERMINALS, usePrefs } from "@/lib/prefs";
-import {
-  useHistory,
-  useInstalledApps,
-  useRepoList,
-  useRepos,
-  useService,
-  useSetRepoOrder,
-  useTrash,
-} from "@/lib/queries";
+import { useHistory, useRepoList, useRepos, useService, useSetRepoOrder, useTrash } from "@/lib/queries";
 import { dropIndex, moveItem, shiftFor } from "@/lib/repo-order";
 import { totalBytes } from "@/lib/trash";
 import type { RepoRef, RepoSummary } from "@/lib/types";
-import { getUi, setUi } from "@/lib/ui";
+import { setUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { MachinesSection } from "./machine-switcher";
 import { Shortcut } from "./shortcut";
@@ -68,7 +48,6 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
   const { data: trash = [] } = useTrash();
   const autoPruned = history?.filter((e) => e.by === "auto-prune" && Date.now() / 1000 - e.at < 86_400).length ?? 0;
   const { data: serviceOn } = useService();
-  const prefs = usePrefs();
   const drag = useRepoDrag(
     rows.map((r) => r.root),
     compact,
@@ -256,22 +235,6 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
           icon={<HardDrive />}
           label="Disk usage"
         />
-        <Item
-          compact={compact}
-          onClick={() => setUi({ activity: !getUi().activity })}
-          icon={<Activity />}
-          label="Activity"
-          dot={running.length > 0 ? "bg-bottle" : undefined}
-          tip={running.length ? `Activity · ${running.length} running` : "Activity"}
-          right={
-            running.length > 0 ? (
-              <span className="rounded-full bg-bottle-soft px-1.5 font-mono text-[10.5px] leading-[18px] text-bottle">
-                {running.length}
-              </span>
-            ) : null
-          }
-        />
-        <PrefsMenu compact={compact} label={`Open with ${APP_LABELS[prefs.editor]}`} />
       </div>
     </aside>
   );
@@ -385,7 +348,6 @@ export function Item({
   spinning = false,
   big = false,
   tip,
-  trigger,
 }: {
   compact: boolean;
   active?: boolean;
@@ -403,8 +365,6 @@ export function Item({
   /** Repo tiles grow more than line icons. */
   big?: boolean;
   tip?: ReactNode;
-  /** Wraps the row, e.g. as a menu trigger. */
-  trigger?: (row: ReactNode) => ReactNode;
 }) {
   const className = cn(
     ITEM,
@@ -488,7 +448,7 @@ export function Item({
   // The tooltip stays mounted either way, so collapsing never remounts the row.
   return (
     <Tooltip open={compact ? undefined : false}>
-      <TooltipTrigger asChild>{trigger ? trigger(row) : row}</TooltipTrigger>
+      <TooltipTrigger asChild>{row}</TooltipTrigger>
       <TooltipContent side="right">{tip ?? label}</TooltipContent>
     </Tooltip>
   );
@@ -520,43 +480,6 @@ function ServiceState() {
       <span className={cn("size-1.5 rounded-full", on ? "bg-sage" : "border border-faint")} />
       {on ? "on" : "off"}
     </span>
-  );
-}
-
-function PrefsMenu({ compact, label }: { compact: boolean; label: string }) {
-  const prefs = usePrefs();
-  const { data: installed } = useInstalledApps();
-  const has = (id: string) => !installed || installed.includes(id as never);
-  return (
-    <DropdownMenu>
-      <Item
-        compact={compact}
-        icon={<Settings2 />}
-        label="Open with"
-        tip={label}
-        right={<span className="text-[11.5px] text-muted-foreground">{APP_LABELS[prefs.editor]}</span>}
-        trigger={(row) => <DropdownMenuTrigger asChild>{row}</DropdownMenuTrigger>}
-      />
-      <DropdownMenuContent side={compact ? "right" : "top"} align={compact ? "end" : "start"} className="w-52">
-        <DropdownMenuLabel className="text-[11.5px] font-medium text-muted-foreground">Editor</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={prefs.editor} onValueChange={(v) => setPrefs({ editor: v as never })}>
-          {EDITORS.filter(has).map((a) => (
-            <DropdownMenuRadioItem key={a} value={a}>
-              {APP_LABELS[a]}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-[11.5px] font-medium text-muted-foreground">Terminal</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={prefs.terminal} onValueChange={(v) => setPrefs({ terminal: v as never })}>
-          {TERMINALS.filter(has).map((a) => (
-            <DropdownMenuRadioItem key={a} value={a}>
-              {APP_LABELS[a]}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 

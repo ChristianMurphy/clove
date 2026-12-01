@@ -1,3 +1,4 @@
+pub mod app_icon;
 pub mod commands;
 pub mod remote;
 pub mod upgrade;
@@ -182,6 +183,7 @@ pub fn run() {
             commands::machine_install,
             commands::set_active_machine,
             commands::installed_apps,
+            commands::app_icon,
             commands::open_in,
             commands::open_url,
             commands::copy_text,
