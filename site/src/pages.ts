@@ -18,6 +18,7 @@ const ORDER = [
   "freshness",
   "suggestions",
   "cleanup",
+  "disk-usage",
   "agents",
   "machines",
   "internals",

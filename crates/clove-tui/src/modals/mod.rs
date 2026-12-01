@@ -21,3 +21,4 @@ pub mod settings;
 pub mod stats;
 pub mod suggest;
 pub mod trash;
+pub mod usage;

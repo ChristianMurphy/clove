@@ -37,6 +37,7 @@ import type {
   UpgradeState,
 } from "@/lib/types";
 import { MOCK_ATTRS, MOCK_PACKAGES, MOCK_PATCH } from "./diff";
+import { mockDiskUsage, mockInside } from "./disk";
 import {
   CARGO_OUTPUT,
   type MockRepo,
@@ -306,6 +307,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const SLOW_MS = Number(new URLSearchParams(globalThis.location?.search).get("slow")) || 0;
 const SLOW = new Set(SLOW_MS ? ["repos", "repo_status", "clones", "worktrees"] : []);
 const now = () => Math.floor(Date.now() / 1000);
+/** `?duslow=2000`: disk measures take seconds, to see their loading states. */
+const DU_SLOW_MS = Number(new URLSearchParams(globalThis.location?.search).get("duslow")) || 0;
 
 /** Mirrors clove_core::repo::sanitize_name. */
 function sanitizeName(s: string): string {
@@ -363,6 +366,9 @@ function toTrash(r: MockRepo, c: CloneInfo, by: TrashRow["by"], reason: string |
   });
   return id;
 }
+
+const diskUsage = (r: MockRepo) =>
+  mockDiskUsage(r, trash, (name) => cpsOf(r.status.root, name), r.status.name !== "site");
 
 const item = ({ repo: _r, root: _o, clone: _c, ...t }: TrashRow & { clone: CloneInfo }): TrashItem => t;
 
@@ -1067,6 +1073,29 @@ const commands: CommandHandlers = {
     return { state: agentsState, opencode_skipped: false, skipped_foreign: 0 } satisfies AgentsSetResult;
   },
   stats: () => [...repos.values()].map((r) => mockStats(r.status.name, r.status.root, r.clones)),
+  disk_usage: async (a) => {
+    // Bigger repos take longer, so the disk page fills in row by row.
+    await sleep(DU_SLOW_MS ? DU_SLOW_MS * (0.4 + get(a.root).clones.length / 12) : 350);
+    return diskUsage(get(a.root));
+  },
+  disk_usage_all: async () => {
+    await sleep(DU_SLOW_MS * 2 || 500);
+    const all = [...repos.values()].map(diskUsage);
+    const home = 10.4 * MB;
+    return {
+      repos: all,
+      total_bytes: all.reduce((n, u) => n + u.total_bytes, 0) + home,
+      naive_bytes: all.reduce((n, u) => n + u.naive_bytes, 0) + home,
+      home_bytes: home,
+      disk_free: 143.6 * 1024 * MB,
+      disk_total: 994.7 * 1024 * MB,
+    };
+  },
+  disk_usage_inside: async (a) => {
+    await sleep(DU_SLOW_MS * 1.5 || 700);
+    const r = get(a.root);
+    return mockInside(r, a.what, diskUsage(r));
+  },
   history: () => [
     {
       repo: "mono",

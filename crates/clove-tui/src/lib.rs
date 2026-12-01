@@ -95,6 +95,11 @@ pub fn run(start_dir: &Path) -> Result<()> {
         {
             effects.push(Effect::LoadProcs { root });
         }
+        if app.needs_usage()
+            && let Some(root) = app.root()
+        {
+            effects.push(Effect::LoadUsage { root });
+        }
         if app.needs_sessions()
             && let Some(root) = app.root()
         {
@@ -252,6 +257,12 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
                 modals::procs::load_procs(tx.clone(), root);
             }
         }
+        Effect::LoadUsage { root } => {
+            if app.usage_asked() {
+                modals::usage::load_usage(tx.clone(), root);
+            }
+        }
+        Effect::LoadUsageInside { root, what } => modals::usage::load_inside(tx.clone(), root, what),
         Effect::LoadSessions { root } => {
             if !app.poll.sessions_loading {
                 app.poll.sessions_loading = true;

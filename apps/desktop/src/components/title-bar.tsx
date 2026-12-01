@@ -30,6 +30,7 @@ const PAGES: Record<string, string> = {
   "/cleanup": "Cleanup",
   "/history": "History",
   "/trash": "Trash",
+  "/disk": "Disk usage",
   "/settings": "Settings",
 };
 

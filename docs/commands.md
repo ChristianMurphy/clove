@@ -44,6 +44,7 @@ clove trash                      # removed clones that can come back: age, disk 
 clove trash empty                # delete them for good (--older-than 2d, or name entries)
 clove log                        # what clove removed, when, why, and how to get it (or the branch) back
 clove stats                      # how fast clones come: median, p90, where the time goes, reruns
+clove du                         # disk per clone, shared blocks once, and what removing each frees (see docs/disk-usage.md)
 
 # checkpoints and forks (see docs/design/checkpoints.md)
 clove checkpoint feat-login      # freeze it as it is now, uncommitted and ignored files included (~0.05s)

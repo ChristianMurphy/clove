@@ -104,6 +104,7 @@ terminal; as an agent, resolve them yourself.
     clove rm --keep-branch <clone> # keep the branch either way
     clove restore <clone>          # bring it back from the trash, files as they were
     clove trash                    # what the trash holds; `clove trash empty` deletes it
+    clove du --json                # disk per clone, shared blocks once, and what removing each frees
     clove close <clone> -y         # close its PR, trash it, delete its branch here and on the remote
 
 `clove close` closes the PR on GitHub, so run it only when the user asks to

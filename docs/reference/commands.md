@@ -47,6 +47,7 @@ Global options, accepted by every command:
 | [`prune`](#clove-prune) | Remove clones whose pull request is merged (asks GitHub through `gh`), and plain git worktrees whose PR is merged and that are clean and unlocked. Lists them unless --apply, or you confirm the prompt |
 | [`log`](#clove-log) | Clones and worktrees clove removed: when, by what (rm, prune, auto-prune, Claude Code, OpenCode), why, and how to get the branch back. Codex and Pi use the regular clove commands |
 | [`stats`](#clove-stats) | How fast clones come: median and p90, where the time goes, which clones reran setup, golden image builds, and the recent creations |
+| [`du`](#clove-du) | Disk this repo's clove state takes, blocks clones share counted once |
 | [`suggest`](#clove-suggest) | Setup steps to add, learned from the agent sessions that ran in this repo's clones: installs, builds and codegen agents ran by hand in 2 clones or more, each with its evidence and an `[[add_step]]` to paste. Reads the agents' logs on this machine; writes nothing unless --apply |
 | [`gc`](#clove-gc) | Find leftovers from interrupted operations |
 | [`config`](#clove-config) | Show the resolved config and where it comes from, or edit one layer |
@@ -539,6 +540,21 @@ clove stats [OPTIONS]
 |---|---|
 | `-n, --limit <LIMIT>` | Recent creations listed, newest first. Default: `10` |
 | `--all-repos` | Every repo clove manages, not just this one |
+
+## clove du
+
+Disk this repo's clove state takes, blocks clones share counted once.
+
+One row each for the golden image, each clone (its own bytes, what it shares with the golden image, its checkpoints), the spare, the trash, state and logs, with what removing each would free. --inside shows what a clone holds, by folder.
+
+```
+clove du [OPTIONS]
+```
+
+| Argument | Description |
+|---|---|
+| `--all-repos` | Every repo clove manages, with the disk they take together |
+| `--inside <CLONE>` | What a clone holds, by folder and by kind (node_modules, target, .git...). `golden` reads the golden image, `main` the main checkout |
 
 ## clove suggest
 

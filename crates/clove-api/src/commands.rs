@@ -414,6 +414,21 @@ pub fn trash_empty(root: PathBuf, older_than: Option<u64>) -> Result<Vec<clove_c
     Clove::open(&root)?.empty_trash(older_than)
 }
 
+/// Where a repo's disk goes, shared blocks counted once (`clove du`).
+pub fn disk_usage(root: PathBuf) -> Result<clove_core::RepoUsage> {
+    Ok(Clove::open(&root)?.disk_usage())
+}
+
+/// Every repo's disk usage, and the disk they are on (`clove du --all-repos`).
+pub fn disk_usage_all() -> Result<clove_core::AllUsage> {
+    Ok(clove_core::usage::disk_usage_all())
+}
+
+/// What a clone (`golden`, `main`) holds, by folder (`clove du --inside`).
+pub fn disk_usage_inside(root: PathBuf, what: String) -> Result<clove_core::Inside> {
+    Clove::open(&root)?.disk_usage_inside(&what)
+}
+
 #[derive(Serialize)]
 pub struct RepoStats {
     pub repo: String,

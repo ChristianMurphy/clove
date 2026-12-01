@@ -106,6 +106,17 @@ const shots = {
     await p.waitForSelector("text=agent-parser");
     await wait(400);
   },
+  disk: async (p) => {
+    await p.goto(`${base}/?theme=${p.theme}${MONO}`);
+    await p.getByRole("button", { name: "Disk", exact: true }).click();
+    await p.waitForSelector("text=Where it goes");
+    await wait(500);
+  },
+  "disk-all": async (p) => {
+    await p.goto(`${base}/?theme=${p.theme}#/disk`);
+    await p.waitForSelector("text=~/.clove");
+    await wait(500);
+  },
   history: async (p) => {
     await p.goto(`${base}/?theme=${p.theme}#/history`);
     await p.waitForSelector("text=Clone timings");

@@ -308,6 +308,17 @@ pub enum Msg {
         root: PathBuf,
         result: Result<clove_core::sessions::Links, String>,
     },
+    /// The repo's disk usage (`clove du`).
+    Usage {
+        root: PathBuf,
+        result: Result<Box<clove_core::RepoUsage>, String>,
+    },
+    /// What a clone or the golden image holds (`clove du --inside`).
+    UsageInside {
+        root: PathBuf,
+        what: String,
+        result: Result<Box<clove_core::Inside>, String>,
+    },
     /// A newer clove refreshed the agent setup clove had written.
     AgentsUpdated(clove_core::agent_update::Updated),
     /// The latest release, asked for when `forced`, else maybe from the cache.
@@ -751,6 +762,8 @@ pub enum Modal {
     Trash(TrashView),
     /// How fast clones come (`clove stats`); scrolls like the removals.
     Stats(RemovalsView),
+    /// Where the repo's disk goes (`clove du`).
+    Usage(Box<crate::modals::usage::UsageView>),
     New(NewForm),
     Remove(RemoveForm),
     Rename(RenameForm),

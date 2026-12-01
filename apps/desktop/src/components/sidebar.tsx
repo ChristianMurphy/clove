@@ -3,6 +3,7 @@ import {
   Activity,
   BrushCleaning,
   GripVertical,
+  HardDrive,
   History,
   Loader,
   Plus,
@@ -250,6 +251,13 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
         />
         <Item
           compact={compact}
+          active={path === "/disk"}
+          link={{ to: "/disk" }}
+          icon={<HardDrive />}
+          label="Disk usage"
+        />
+        <Item
+          compact={compact}
           onClick={() => setUi({ activity: !getUi().activity })}
           icon={<Activity />}
           label="Activity"
@@ -356,7 +364,7 @@ const ITEM =
 
 type LinkTarget =
   | { to: "/repo/$repoId"; params: { repoId: string } }
-  | { to: "/doctor" | "/cleanup" | "/history" | "/trash" }
+  | { to: "/doctor" | "/cleanup" | "/history" | "/trash" | "/disk" }
   | { to: "/settings"; search: { repo?: string } };
 
 /**

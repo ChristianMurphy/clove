@@ -1,4 +1,4 @@
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useWindowActive } from "@/hooks/use-window-active";
@@ -36,6 +36,9 @@ export const keys = {
   history: ["history"] as const,
   trash: ["trash"] as const,
   stats: ["stats"] as const,
+  diskUsage: (root: string) => ["disk-usage", root] as const,
+  diskUsageAll: ["disk-usage", "all"] as const,
+  diskInside: (root: string, what: string) => ["disk-inside", root, what] as const,
   shell: ["shell"] as const,
   apps: ["apps"] as const,
   repoCandidates: ["repo-candidates"] as const,
@@ -618,4 +621,48 @@ export async function checkpointNow(qc: QueryClient, root: string, name: string)
 /** Forks a clone on a generated name (`<name>-a`, its branch `<branch>-a`). */
 export function forkClone(root: string, from: string) {
   startOp({ kind: "fork", root, from }).catch((e) => toast.error(`Could not fork ${from}`, { description: String(e) }));
+}
+
+/** Where a repo's disk goes (`clove du`). The backend reuses a measure for a minute. */
+export function useDiskUsage(root: string | undefined) {
+  return useQuery({
+    queryKey: keys.diskUsage(root ?? ""),
+    queryFn: () => api.diskUsage(root ?? ""),
+    enabled: !!root,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+}
+
+/** Each repo's `clove du`, measured in parallel, sharing the cache with the repo's Disk tab. */
+export function useDiskUsages(roots: string[]) {
+  return useQueries({
+    queries: roots.map((root) => ({
+      queryKey: keys.diskUsage(root),
+      queryFn: () => api.diskUsage(root),
+      staleTime: 30_000,
+      refetchInterval: 60_000,
+    })),
+  });
+}
+
+/** Every repo's disk usage, and the disk they are on (`clove du --all-repos`). */
+export function useDiskUsageAll(enabled = true) {
+  return useQuery({
+    queryKey: keys.diskUsageAll,
+    queryFn: () => api.diskUsageAll(),
+    enabled,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+}
+
+/** What a clone, `golden` or `main` holds, by folder. Walks every file, so only on demand. */
+export function useDiskInside(root: string, what: string | null) {
+  return useQuery({
+    queryKey: keys.diskInside(root, what ?? ""),
+    queryFn: () => api.diskUsageInside(root, what ?? ""),
+    enabled: !!what,
+    staleTime: 5 * 60_000,
+  });
 }

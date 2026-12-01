@@ -16,6 +16,7 @@ On Linux:
 
 - **Clones share one volume per repo.** `clove unmount` without names unmounts it if nothing uses it; a single clone can't be unmounted. `clone_root` must be a folder of its own per repo (the default).
 - **Freed space comes back a few seconds late**, once btrfs cleans up a removed clone.
+- **`clove du` needs btrfs quotas to split the disk** between the golden image and clones (simple quotas from kernel 6.7). Without them it gives the exact total only. See [disk usage](disk-usage.md#linux).
 - **Checkpoints, rewind and fork have one test on btrfs:** the CLI scenario in CI. See [checkpoints](design/checkpoints.md#known-limits).
 - **The app's tray icon needs AppIndicator support.** KDE, Ubuntu's GNOME and most other desktops have it; stock GNOME needs the AppIndicator extension. Without it the app still works: closing the window hides it, and launching the app again brings it back.
 - **The app can't add the `/etc/fstab` line** that `clove init` offers at a terminal; it needs sudo. `clove doctor` and the app's Doctor page show the command.

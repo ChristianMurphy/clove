@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useParams } from "@tanstack/react-router";
-import { Copy, List, Network, Plus } from "lucide-react";
+import { useParams, useSearch } from "@tanstack/react-router";
+import { Copy, HardDrive, List, Network, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { PaneHeader } from "@/components/app-shell";
 import { CloneList, CloneListSkeleton } from "@/components/clone-list";
+import { DiskUsageView } from "@/components/disk-usage";
 import { GoldenCard, GoldenCardSkeleton } from "@/components/golden-card";
 import { RepoGraph } from "@/components/repo-graph";
 import { Segmented } from "@/components/segmented";
@@ -19,9 +20,16 @@ import { checkPrs, copyPath, keys, useClones, useRepo, useStatus, useWorktrees }
 import { withTransition } from "@/lib/transition";
 import { setUi } from "@/lib/ui";
 
+export type RepoView = "map" | "list" | "disk";
+
 export function RepoPage() {
-  const [view, setView] = useState<"map" | "list">("map");
+  const { view: asked } = useSearch({ from: "/shell/repo/$repoId" });
+  const [view, setView] = useState<RepoView>(asked ?? "map");
   const { repoId } = useParams({ from: "/shell/repo/$repoId" });
+  // A link to a tab (the disk page's) picks it, even with the page already open.
+  useEffect(() => {
+    if (asked) setView(asked);
+  }, [asked]);
   const { repo, isLoading, data: summaries } = useRepo(repoId);
   // As many placeholder rows as the repo has clones, once `repos` knows.
   const rows = Math.min(summaries?.find((r) => r.id === repoId)?.clones || 3, 8);
@@ -92,6 +100,7 @@ export function RepoPage() {
           options={[
             { value: "list", label: "List", icon: <List /> },
             { value: "map", label: "Map", icon: <Network /> },
+            { value: "disk", label: "Disk", icon: <HardDrive /> },
           ]}
           // To the map: the map fades itself in, so skip the crossfade (it would
           // freeze that fade on a blank snapshot). Back to the list: crossfade.
@@ -107,7 +116,9 @@ export function RepoPage() {
           <Shortcut keys="mod+n" className="ml-0.5 [&_kbd]:border-white/20 [&_kbd]:bg-white/15 [&_kbd]:text-white/90" />
         </Button>
       </PaneHeader>
-      {view === "map" && status.data && clones.data ? (
+      {view === "disk" ? (
+        <Body golden={<DiskUsageView key={repo.root} root={repo.root} />} clones={null} />
+      ) : view === "map" && status.data && clones.data ? (
         <RepoGraph key={repo.id} status={status.data} clones={clones.data} worktrees={worktrees.data ?? []} />
       ) : (
         <Body

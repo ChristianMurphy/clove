@@ -402,6 +402,17 @@ function Features() {
           alt="The clove app showing a homelab machine in its sidebar, with the dialog to change its icon and colour"
         />
       </Feature>
+      <Feature
+        kicker="clove du"
+        title={<>Disk usage, {em("shared blocks counted once.")}</>}
+        copy="Clones share most of their blocks with the golden image, so their sizes add up to far more than the disk they take. clove du maps each image's blocks and counts each one once: the golden image, what each clone wrote, its checkpoints, the spare and the trash, with what removing each frees. Then it shows what a clone holds, node_modules and target included."
+      >
+        <Window
+          title="clove · disk usage"
+          src="/shots/disk-usage.png"
+          alt="The clove app's Disk tab: a repo's total on disk, a chart of the golden image and each clone's own bytes, and what removing each frees"
+        />
+      </Feature>
     </section>
   );
 }

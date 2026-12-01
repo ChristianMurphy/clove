@@ -77,6 +77,7 @@ Commands:
                clove commands
   stats        How fast clones come: median and p90, where the time goes, which clones reran setup,
                golden image builds, and the recent creations
+  du           Disk this repo's clove state takes, blocks clones share counted once
   suggest      Setup steps to add, learned from the agent sessions that ran in this repo's clones:
                installs, builds and codegen agents ran by hand in 2 clones or more, each with its
                evidence and an `[[add_step]]` to paste. Reads the agents' logs on this machine;
@@ -769,6 +770,37 @@ Options:
       --json           Machine-readable output on stdout
   -v, --verbose        Show every line of step output
   -h, --help           Print help
+--- stderr
+$ clove du --help
+exit: 0
+--- stdout
+Disk this repo's clove state takes, blocks clones share counted once.
+
+One row each for the golden image, each clone (its own bytes, what it shares with the golden image,
+its checkpoints), the spare, the trash, state and logs, with what removing each would free. --inside
+shows what a clone holds, by folder.
+
+Usage: clove du [OPTIONS]
+
+Options:
+      --all-repos
+          Every repo clove manages, with the disk they take together
+
+  -C <DIR>
+          Run as if started in <DIR>
+
+      --inside <CLONE>
+          What a clone holds, by folder and by kind (node_modules, target, .git...). `golden` reads
+          the golden image, `main` the main checkout
+
+      --json
+          Machine-readable output on stdout
+
+  -v, --verbose
+          Show every line of step output
+
+  -h, --help
+          Print help (see a summary with '-h')
 --- stderr
 $ clove suggest --help
 exit: 0

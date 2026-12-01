@@ -45,6 +45,10 @@
   --sidebar-line: oklch(0.2 0 0 / 0.07);
   --pane-shadow: 0 0 0 1px oklch(0.2 0 0 / 0.06), 0 1px 3px oklch(0.2 0 0 / 0.04);
   --popover-surface: oklch(0.975 0.003 160 / 0.97);
+  /* Disk usage charts: every fill shares this lightness and chroma, ink sits on top. */
+  --du-l: 0.8;
+  --du-c: 0.105;
+  --du-ink: oklch(0.24 0.02 160);
 }
 
 .dark {
@@ -84,6 +88,9 @@
   --sidebar-line: oklch(1 0 0 / 0.06);
   --pane-shadow: 0 0 0 1px oklch(1 0 0 / 0.06), 0 1px 3px oklch(0 0 0 / 0.3);
   --popover-surface: oklch(0.21 0.004 160 / 0.97);
+  --du-l: 0.7;
+  --du-c: 0.1;
+  --du-ink: oklch(0.17 0.01 160);
 }
 
 /* Inside Tauri the window has native vibrancy behind transparent surfaces. */
@@ -1276,4 +1283,17 @@ button.conv-path:hover > code {
 /* The sessions list's tree lines. */
 .border-tree {
   border-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+}
+
+/* Loading states fade in after 150ms, so loads that finish sooner never flash one. */
+.calm-in {
+  animation: calm-in 220ms ease-out 150ms both;
+}
+@keyframes calm-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }

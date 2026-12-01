@@ -21,6 +21,8 @@ mod sys_macos;
 compile_error!("clove supports macOS and Linux");
 
 #[cfg(target_os = "linux")]
+pub(crate) use sys_linux::fs_used_bytes;
+#[cfg(target_os = "linux")]
 pub(crate) use sys_linux::proc_info;
 #[cfg(target_os = "linux")]
 pub(crate) use sys_linux::{is_mounted, users, users_of};

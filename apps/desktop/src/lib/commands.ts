@@ -7,6 +7,7 @@ import type {
   AgentsSetResult,
   AgentsState,
   AgentsUpdated,
+  AllUsage,
   AppId,
   Check,
   Checkpoint,
@@ -19,6 +20,7 @@ import type {
   Discovered,
   Hello,
   InitPreview,
+  Inside,
   Layer,
   Machine,
   MergeCheck,
@@ -33,6 +35,7 @@ import type {
   RepoStats,
   RepoStatus,
   RepoSummary,
+  RepoUsage,
   Restored,
   SessionSourceInfo,
   SetupSuggestions,
@@ -84,6 +87,10 @@ export type Commands = {
   trash_purge: { args: Root & { id: string }; result: TrashItem[] };
   trash_empty: { args: Root & { olderThan: number | null }; result: TrashItem[] };
   stats: { args: { limit: number }; result: RepoStats[] };
+  disk_usage: { args: Root; result: RepoUsage };
+  disk_usage_all: { args: None; result: AllUsage };
+  /** `what`: a clone's name, `golden`, or `main` (the main checkout). */
+  disk_usage_inside: { args: Root & { what: string }; result: Inside };
   prs: { args: Root; result: MergeCheck[] };
   check_prs: { args: Root & { force: boolean }; result: MergeCheck[] };
   branch_candidates: { args: Root; result: { name: string; remote: boolean }[] };
