@@ -81,7 +81,7 @@ impl Image {
                 ])
                 .arg(path))?,
             _ => run(Command::new("hdiutil")
-                .args(["create", "-quiet", "-type", "SPARSE", "-fs", "APFS"])
+                .args(["create", "-type", "SPARSE", "-fs", "APFS"])
                 .args(["-size", size, "-volname", volume_name])
                 .arg(path))?,
         };
@@ -107,7 +107,7 @@ impl Image {
                 .arg(mount_point)
                 .arg(image))?,
             _ => run(Command::new("hdiutil")
-                .args(["attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint"])
+                .args(["attach", "-nobrowse", "-noautoopen", "-mountpoint"])
                 .arg(mount_point)
                 .arg(image))?,
         };
@@ -122,18 +122,33 @@ impl Image {
     }
 }
 
-/// hdiutil and `diskutil image` fail now and then with no message while disk
-/// arbitration is busy (seen on CI runners): try again before giving up.
-fn retried(mut f: impl FnMut() -> Result<()>) -> Result<()> {
-    let mut last = f();
-    for wait_ms in [500, 1500] {
-        if last.is_ok() {
-            break;
+/// hdiutil and `diskutil image` fail now and then while disk arbitration is
+/// busy, mostly right after a detach (seen on CI runners): back off and try
+/// again, and if it never works report every attempt, not just the last.
+fn retried(f: impl FnMut() -> Result<()>) -> Result<()> {
+    retried_with(&[500, 1500, 3000, 5000], f)
+}
+
+fn retried_with(waits_ms: &[u64], mut f: impl FnMut() -> Result<()>) -> Result<()> {
+    let mut errors = Vec::new();
+    for wait_ms in waits_ms.iter().map(Some).chain([None]) {
+        match f() {
+            Ok(()) => return Ok(()),
+            Err(e) => errors.push(format!("{e:#}")),
         }
-        std::thread::sleep(std::time::Duration::from_millis(wait_ms));
-        last = f();
+        if let Some(ms) = wait_ms {
+            std::thread::sleep(std::time::Duration::from_millis(*ms));
+        }
     }
-    last
+    let last = errors.pop().unwrap_or_default();
+    if errors.is_empty() {
+        bail!("{last}");
+    }
+    bail!(
+        "{last} (after {} earlier failures: {})",
+        errors.len(),
+        errors.join("; ")
+    )
 }
 
 impl Store for Image {
@@ -336,13 +351,13 @@ impl Store for Image {
 
 #[cfg(test)]
 mod retry_tests {
-    use super::retried;
+    use super::retried_with;
 
     #[test]
     fn retries_until_it_works_then_stops() {
         let mut calls = 0;
         assert!(
-            retried(|| {
+            retried_with(&[1, 1], || {
                 calls += 1;
                 if calls < 2 { anyhow::bail!("busy") } else { Ok(()) }
             })
@@ -352,14 +367,14 @@ mod retry_tests {
     }
 
     #[test]
-    fn gives_up_after_three_tries_with_the_last_error() {
+    fn gives_up_with_every_error() {
         let mut calls = 0;
-        let err = retried(|| {
+        let err = retried_with(&[1, 1], || {
             calls += 1;
             anyhow::bail!("try {calls}")
         })
         .unwrap_err();
         assert_eq!(calls, 3);
-        assert_eq!(err.to_string(), "try 3");
+        assert_eq!(err.to_string(), "try 3 (after 2 earlier failures: try 1; try 2)");
     }
 }
