@@ -7,6 +7,7 @@ import {
   Code,
   Copy,
   FileDiff,
+  FolderInput,
   FolderOpen,
   GitBranch,
   GitFork,
@@ -48,6 +49,7 @@ export type CloneActionId =
   | "fork"
   | "mount"
   | "rename"
+  | "group"
   | "close"
   | "remove";
 
@@ -264,6 +266,15 @@ export function cloneActions(c: CloneInfo, env: CloneActionEnv, fx: CloneEffects
       keys: ["r"],
       enabled: true,
       run: () => fx.setUi({ rename: { root, clone: c } }),
+    },
+    {
+      id: "group",
+      label: "Move to group…",
+      icon: FolderInput,
+      group: "disk",
+      keys: ["g"],
+      enabled: true,
+      run: () => fx.setUi({ groupPick: { root, clones: [c.name] } }),
     },
     {
       id: "close",

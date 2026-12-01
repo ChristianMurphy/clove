@@ -83,6 +83,21 @@ pub enum Cmd {
     /// lose their working directory), unless --force.
     #[command(visible_alias = "mv")]
     Rename(RenameArgs),
+    /// File clones under a group (`clove group feat-a feat-b billing`), take
+    /// them out with --clear, or rename, recolour or dissolve a group. Groups
+    /// are yours: kept under ~/.clove, not in the repo. A clone is in one
+    /// group at most; its forks join it. With one clone, shows its group.
+    #[command(override_usage = "clove group <CLONE>... <GROUP>
+       clove group <CLONE>... --clear
+       clove group <CLONE>
+       clove group --rename <OLD> <NEW>
+       clove group --color <GROUP> <COLOR>
+       clove group --ungroup <GROUP>")]
+    Group(GroupArgs),
+    /// The repo's groups with their clones, then groups worth making:
+    /// ungrouped clones whose branches share a word (`feat/billing-retry`,
+    /// `fix/billing-rounding`), with the command that files them.
+    Groups,
     /// Change directory to a clone (needs shell integration). No argument: the main checkout.
     Cd(CdArgs),
     /// Print a clone's worktree path, mounting it if needed.
@@ -395,6 +410,9 @@ pub struct NewArgs {
     /// The agent session making it, `<agent>:<id>` (default: from the agent's environment).
     #[arg(long, hide = true, value_name = "AGENT:ID")]
     pub made_by: Option<String>,
+    /// File it under this group (see `clove group`).
+    #[arg(short, long, add = ArgValueCompleter::new(complete::groups))]
+    pub group: Option<String>,
 }
 
 #[derive(Args)]
@@ -475,6 +493,9 @@ pub struct ListArgs {
     /// One flat list: forks not drawn as a tree under their parent.
     #[arg(long)]
     pub flat: bool,
+    /// Only the clones in this group.
+    #[arg(short, long, add = ArgValueCompleter::new(complete::groups), conflicts_with = "worktrees")]
+    pub group: Option<String>,
 }
 
 #[derive(Args)]
@@ -526,6 +547,30 @@ pub struct RenameArgs {
     /// Rename even while processes use the clone.
     #[arg(short, long)]
     pub force: bool,
+}
+
+#[derive(Args)]
+pub struct GroupArgs {
+    /// Clones, then the group to file them under. With --clear, only clones.
+    #[arg(
+        value_name = "NAME",
+        add = ArgValueCompleter::new(complete::clones_and_groups),
+        required_unless_present_any = ["rename", "color", "ungroup"],
+        conflicts_with_all = ["rename", "color", "ungroup"]
+    )]
+    pub names: Vec<String>,
+    /// Take the clones out of their group.
+    #[arg(long)]
+    pub clear: bool,
+    /// Rename a group; its clones move with it (into NEW if it exists).
+    #[arg(long, num_args = 2, value_names = ["OLD", "NEW"], conflicts_with_all = ["color", "ungroup", "clear"])]
+    pub rename: Option<Vec<String>>,
+    /// Pick a group's colour: bottle, sage, teal, blue, plum, red, amber or slate.
+    #[arg(long, num_args = 2, value_names = ["GROUP", "COLOR"], conflicts_with_all = ["ungroup", "clear"])]
+    pub color: Option<Vec<String>>,
+    /// Take every clone out of a group, which then no longer exists. The clones stay.
+    #[arg(long, value_name = "GROUP", add = ArgValueCompleter::new(complete::groups), conflicts_with = "clear")]
+    pub ungroup: Option<String>,
 }
 
 #[derive(Args)]

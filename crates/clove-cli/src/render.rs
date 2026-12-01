@@ -322,6 +322,8 @@ fn wrap(s: &str, width: usize) -> Vec<String> {
 /// visible width so ANSI codes do not break alignment.
 pub struct Table {
     rows: Vec<Vec<(String, usize)>>,
+    /// Lines printed whole before the row at that index, outside the columns.
+    sections: Vec<(usize, String)>,
 }
 
 impl Table {
@@ -333,7 +335,13 @@ impl Table {
                     .map(|h| (paint(DIM, h), h.chars().count()))
                     .collect(),
             ],
+            sections: vec![],
         }
+    }
+
+    /// A heading line before the next row.
+    pub fn section(&mut self, line: String) {
+        self.sections.push((self.rows.len(), line));
     }
 
     pub fn row(&mut self, cells: Vec<(String, usize)>) {
@@ -352,7 +360,10 @@ impl Table {
                     .unwrap_or(0)
             })
             .collect();
-        for r in &self.rows {
+        for (n, r) in self.rows.iter().enumerate() {
+            for (_, s) in self.sections.iter().filter(|(at, _)| *at == n) {
+                println!("{s}");
+            }
             let mut line = String::new();
             for (i, (s, w)) in r.iter().enumerate() {
                 line.push_str(s);
@@ -363,6 +374,12 @@ impl Table {
             println!("{}", line.trim_end());
         }
     }
+}
+
+/// A group's colour as a terminal style.
+pub fn group_style(color: &str) -> Style {
+    let (r, g, b) = clove_core::groups::rgb(color);
+    Style::new().fg_color(Some(anstyle::Color::Rgb(anstyle::RgbColor(r, g, b))))
 }
 
 pub fn cell(s: impl Into<String>) -> (String, usize) {

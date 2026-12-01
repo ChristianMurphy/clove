@@ -27,6 +27,13 @@ export const api = {
   unmount: (root: string, name: string, force = false) => invoke("unmount_clone", { root, name, force }),
   rename: (root: string, name: string, newName: string, keepBranch: boolean, force: boolean) =>
     invoke("rename_clone", { root, name, newName, keepBranch, force }),
+  groups: (root: string) => invoke("clone_groups", { root }),
+  /** Files clones under `group`; null takes them out of theirs. */
+  setGroup: (root: string, clones: string[], group: string | null) => invoke("set_group", { root, clones, group }),
+  renameGroup: (root: string, name: string, newName: string) => invoke("rename_group", { root, name, newName }),
+  setGroupColor: (root: string, name: string, color: string) => invoke("set_group_color", { root, name, color }),
+  /** Dissolves a group; its clones stay. */
+  ungroup: (root: string, name: string) => invoke("ungroup", { root, name }),
   discover: (dir: string) => invoke("discover", { dir }),
   repoCandidates: () => invoke("repo_candidates"),
   initPreview: (dir: string) => invoke("init_preview", { dir }),

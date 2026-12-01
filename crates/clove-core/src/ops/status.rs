@@ -319,6 +319,7 @@ impl Clove {
             checkpoints: self.checkpoint_count(name),
             port_offset: self.saved_slot(name).map(|s| s * crate::identity::PORT_STRIDE),
             id: self.saved_id(name),
+            group: meta.group,
         })
     }
 

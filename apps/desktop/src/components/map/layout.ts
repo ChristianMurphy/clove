@@ -1,5 +1,16 @@
 import type { CloneInfo } from "@/lib/types";
-import { ageOf, type Box, bounds, centerBox, type LabelSpot, nearestOn, overlaps, spotToward } from "./geometry";
+import {
+  ageOf,
+  type Box,
+  bounds,
+  centerBox,
+  type LabelSpot,
+  nearestOn,
+  overlaps,
+  SANS,
+  spotToward,
+  textWidth,
+} from "./geometry";
 import { isFolded as folded, forest } from "./lineage";
 
 /** How far apart clones sit along the ring. */
@@ -16,6 +27,12 @@ export const REPO_LABEL_BOX = { w: 180, h: 32 };
 const PAD = 30;
 /** How far out each generation of forks grows past the clone it came off. */
 const FORK_STEP = 62;
+/** The angle left empty between two groups' clones on the ring. */
+const GROUP_GAP = 0.16;
+/** A group's region reaches this far past its cloves, in and out along their rays. */
+const REGION_PAD = 40;
+/** The group name's font, for its box. */
+export const GROUP_FONT = `600 11px ${SANS}`;
 
 /** Where a label may go: out along the clove's ray, sliding a little along the ring before moving further out. */
 function outwardSpots(x: number, y: number, ux: number, uy: number, w: number, h: number) {
@@ -76,8 +93,24 @@ export function ringsLayout(
     const k = shown(c);
     return k.length ? k.reduce((n, x) => n + leaves(x), 0) : 1;
   };
-  // Lineage roots on the base ring, grouped by image age, newest first.
-  const roots = clones.filter(f.isRoot).sort((a, b) => ageOfClone(a) - ageOfClone(b) || b.created_at - a.created_at);
+  // Lineage roots on the base ring, by image age, newest first. With groups,
+  // each group's roots sit together (groups by name, then the ungrouped).
+  const grouped = clones.some((c) => c.group);
+  const rank = (c: CloneInfo) => (c.group ? 0 : 1);
+  const roots = clones
+    .filter(f.isRoot)
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        (a.group ?? "").localeCompare(b.group ?? "") ||
+        ageOfClone(a) - ageOfClone(b) ||
+        b.created_at - a.created_at,
+    );
+  // Between two neighbours of different groups (the ring wraps round), a gap.
+  const breakAfter = roots.map(
+    (c, i) => grouped && roots.length > 1 && (c.group ?? null) !== (roots[(i + 1) % roots.length].group ?? null),
+  );
+  const gaps = breakAfter.filter(Boolean).length;
 
   // Each root needs SPACING px along the ring (on the short axis, the tighter
   // one), or the room its shown forks take further out. When the circle can't
@@ -88,7 +121,7 @@ export function ringsLayout(
       SPACING / (r + depth * FORK_STEP),
       shown(c).reduce((n, k) => n + need(k, depth + 1), 0),
     );
-  const needed = () => roots.reduce((n, c) => n + need(c, 0), 0);
+  const needed = () => roots.reduce((n, c) => n + need(c, 0), 0) + gaps * GROUP_GAP;
   for (let i = 0; i < 6 && needed() > Math.PI * 2; i++) r *= (needed() / (Math.PI * 2)) * 1.02;
   const spare = Math.max(0, Math.PI * 2 - needed());
   const cx = 0;
@@ -108,7 +141,9 @@ export function ringsLayout(
   };
   // Each root owns a wedge sized by its shown leaves and sits mid-wedge; its
   // forks fan out across the wedge, one FORK_STEP further out per generation.
-  const totalLeaves = roots.reduce((n, c) => n + leaves(c), 0) || 1;
+  // A group's clones keep close: the spare room goes mostly between groups.
+  const weight = (c: CloneInfo) => (c.group ? 0.3 : 1) * leaves(c);
+  const totalWeight = roots.reduce((n, c) => n + weight(c), 0) + gaps;
   const place = (c: CloneInfo, a0: number, w: number, depth: number, parent: string | null) => {
     const angle = a0 + w / 2;
     const folded = isFolded(c) ? f.descendants(c.name) : 0;
@@ -129,12 +164,15 @@ export function ringsLayout(
       cursor += kw;
     });
   };
-  let cursor = -Math.PI / 2;
-  for (const c of roots) {
-    const w = need(c, 0) + (spare * leaves(c)) / totalLeaves;
+  const gapShare = gaps ? spare / totalWeight : 0;
+  // The wrap-round gap is split between the start and the end of the ring.
+  let cursor = -Math.PI / 2 + (breakAfter[roots.length - 1] ? (GROUP_GAP + gapShare) / 2 : 0);
+  roots.forEach((c, i) => {
+    const w = need(c, 0) + (spare * weight(c)) / (totalWeight || 1);
     place(c, cursor, w, 0, null);
     cursor += w;
-  }
+    if (breakAfter[i] && i < roots.length - 1) cursor += GROUP_GAP + gapShare;
+  });
   /** Lineages that fold into a bulb, open or not. */
   const bulbs = new Map<string, { forks: number; open: boolean }>();
   for (const c of clones)
@@ -151,6 +189,39 @@ export function ringsLayout(
   const rings = [{ ring: 0, r }];
   const outer = r;
 
+  // Each group's region: a band along the ring over its cloves (forks
+  // included), from inside the ring to past its outermost fork, and its name
+  // just outside, at the band's middle.
+  const rootOf = new Map<string, string>();
+  for (const n of placed) rootOf.set(n.clone.name, n.parent ? (rootOf.get(n.parent) ?? n.parent) : n.clone.name);
+  const groupNames = [...new Set(roots.map((c) => c.group).filter((g): g is string => !!g))];
+  const regions = groupNames.map((name) => {
+    const members = placed.filter((n) => byRoot(n)?.group === name);
+    const pad = SPACING / 2 / r;
+    const a0 = Math.min(...members.map((n) => n.angle)) - pad;
+    const a1 = Math.max(...members.map((n) => n.angle)) + pad;
+    const depth = Math.max(...members.map((n) => n.depth));
+    const inner = -REGION_PAD;
+    const outerOut = depth * FORK_STEP + REGION_PAD;
+    const steps = Math.max(6, Math.ceil((a1 - a0) / 0.05));
+    const arc = (out: number, from: number, to: number) =>
+      Array.from({ length: steps + 1 }, (_, i) => at(from + ((to - from) * i) / steps, out));
+    const points = [...arc(outerOut, a0, a1), ...arc(inner, a1, a0)];
+    const mid = (a0 + a1) / 2;
+    const tip = at(mid, outerOut + 6);
+    const ux = Math.cos(mid);
+    const uy = Math.sin(mid);
+    // Every clone in it, folded forks included.
+    const count = clones.filter((c) => c.group === name).length;
+    const w = Math.ceil(textWidth(name, GROUP_FONT) + textWidth(` ${count}`, `11px ${SANS}`)) + 30;
+    const label = spotToward(tip.x, tip.y, ux, uy, w, 18);
+    return { name, count, points, label };
+  });
+  function byRoot(n: Placed) {
+    const root = rootOf.get(n.clone.name);
+    return placed.find((p) => p.clone.name === root)?.clone;
+  }
+
   // Every label hugs its own clove: outward first, then either side along
   // the ring, then inward, clear of other cloves, labels, edges and stems.
   // A clove with forks showing keeps its name on the side away from them.
@@ -165,6 +236,7 @@ export function ringsLayout(
   const cloves = placed.map((n) => centerBox(n.x, n.y, n.folded ? 50 : 34));
   const obstacles: Box[] = [
     centerBox(cx, cy, 150),
+    ...regions.map((g) => g.label),
     // The repo's name and image, under the bulb.
     centerBox(cx, cy + REPO_LABEL_Y, REPO_LABEL_BOX.w, REPO_LABEL_BOX.h),
     // A bulb's huddle of cloves and its count sit beside the clove.
@@ -243,7 +315,11 @@ export function ringsLayout(
   });
 
   // The world hugs the rings and their labels, so the map stays centred.
-  const box = bounds([...obstacles, centerBox(cx, cy, outer * STRETCH * 2, outer * 2)]);
+  const box = bounds([
+    ...obstacles,
+    centerBox(cx, cy, outer * STRETCH * 2, outer * 2),
+    ...regions.flatMap((g) => g.points.map((p) => centerBox(p.x, p.y, 24))),
+  ]);
   const ox = PAD - box.x0;
   const oy = PAD - box.y0;
   const shift = <T extends { x: number; y: number }>(p: T): T => ({ ...p, x: p.x + ox, y: p.y + oy });
@@ -258,6 +334,11 @@ export function ringsLayout(
     layers,
     hiddenInto,
     bulbs,
+    groups: regions.map((g) => ({
+      ...g,
+      points: g.points.map(shift),
+      label: shift(g.label),
+    })),
     width: box.x1 - box.x0 + PAD * 2,
     height: box.y1 - box.y0 + PAD * 2,
     cx: cx + ox,

@@ -47,6 +47,7 @@ import {
   seedCheckpoints,
   worktreeCheck,
 } from "./fixtures";
+import { mockGroupCommands } from "./groups";
 import { mockConversation, mockPaths, mockSessions, mockSources, mockUnwatch, mockWatch } from "./sessions";
 import { mockStats } from "./stats";
 import { mockSuggestions } from "./suggestions";
@@ -483,6 +484,7 @@ async function runOp(id: string, op: OpRequest): Promise<unknown> {
         golden_generation: r.status.golden?.generation ?? 1,
         timings: [],
         failed_steps: [],
+        ...(op.group?.trim() ? { group: op.group.trim() } : {}),
       };
       r.clones.unshift(info);
       return info;
@@ -844,6 +846,7 @@ function startOp(op: OpRequest): string {
 }
 
 const commands: CommandHandlers = {
+  ...mockGroupCommands((root) => get(root).clones),
   repos: (): RepoSummary[] =>
     arrange(
       [...repos.values()]

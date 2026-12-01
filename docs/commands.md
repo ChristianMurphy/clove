@@ -21,6 +21,8 @@ eval "$(clove env)"              # in a clone: CLOVE_CLONE, CLOVE_PORT_OFFSET, .
 clove diff                       # in a clone: its changes against the base, committed or not
 clove diff feat-login --packages # changed lines per package (--stat: per file)
 clove rename swift-basil login   # rename a clone; its branch follows if named after it and unpushed
+clove group feat-a feat-b billing  # file clones under a group (see Groups below; --clear takes them out)
+clove groups                     # groups with their clones, and the ones branch names suggest
 clove update                     # in a clone: rebase onto the latest base, rerun changed setup steps
 clove setup                      # in a clone, after a pull: rerun the setup steps that changed
 clove ps                         # what uses this clone: pid, program, the app it runs in, ports, age (--all: every clone)
@@ -173,6 +175,30 @@ Cost: nothing extra per call. The fields ride on the PR watcher's one GraphQL re
 - **It refuses while something works in the clone** (a shell, an editor, a dev server, an agent), naming them: they'd lose their working directory. Close them, or pass `--force`. A shell with clove's shell integration that runs the rename from inside the clone follows it to the new path.
 - **If it fails partway, everything goes back.** A rename that was killed is put back by the next rename or `clove gc --apply` (`clove doctor` points at it).
 - In the terminal UI, `N` renames the selected clone; in the desktop app, "Rename…" is in the clone's menu (on the list and on the map) and the command palette, and `r` renames the selected clone on the list.
+
+## Groups
+
+A group is a name you file clones under, to keep related work together: `billing`, `onboarding`, a release. Groups are yours. clove keeps them with each clone's record under `~/.clove`, not in `.clove.toml`, so teammates don't see yours.
+
+```
+clove group feat-a feat-b billing   # file clones under billing (a new group, or an existing one)
+clove group feat-a --clear          # take it out of its group
+clove group feat-a                  # its group, or the one its branch suggests
+clove group --rename billing money  # rename a group; its clones move with it (renaming onto an existing group merges them)
+clove group --color billing plum    # bottle, sage, teal, blue, plum, red, amber or slate
+clove group --ungroup billing       # dissolve it; the clones stay, ungrouped
+clove groups                        # groups, their clones, and suggestions with the command to apply each
+clove new feat/billing-x --group billing   # file a new clone right away (agents do this too)
+clove ls --group billing            # only that group's clones; plain `clove ls` lists clones under a heading per group
+```
+
+- **One group per clone, at most.** Clones without one stay as they always were.
+- **Groups follow the clone.** A fork joins its parent's group, and a rename or a `clove restore` keeps it.
+- **A group lives while it has clones.** Removing its last clone, or `--ungroup`, ends it. Neither removes a clone.
+- **Suggestions, never automatic.** clove reads the first word after a branch's type prefix (`billing` in `feat/billing-retry` and `fix/billing-rounding`; prefixes like `feat`, `fix`, `chore`, `docs`, `refactor`, `ci`, `test`, `perf`, `build`, `release`, `hotfix` are skipped, and so is a leading `<you>/`). It suggests a group when two clones share that word, forks of one clone counting once, or when the word names an existing group. You apply it or not.
+- **Colours** come from the same palette as machines, so the list, the map and the terminal agree. Without one picked, a group gets a stable colour from its name. Picked colours sit in `groups.json` next to the clones' records.
+
+In the terminal UI, `G` moves the selected clone (or the marked ones) to a group: pick one, the suggestion, "group these N", or type a new name. The list shows a heading per group. In the desktop app, "Move to group" is in a clone's menu, `g` opens the same choices for the selected or picked clones, and you can drag rows onto a group's heading. The list folds each group's section; its heading's menu renames, recolours or ungroups it. On the map, a group's clones sit together in a soft band of its colour, its name on the band opens the same menu, and forks stay with their parent.
 
 ## Closing a PR
 

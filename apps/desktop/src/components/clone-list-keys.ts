@@ -109,6 +109,8 @@ export function useCloneListKeys({
     if (k === "arrowdown" || k === "j") setSelected((s) => Math.min(shown.length - 1, s + 1));
     else if (k === "arrowup" || k === "k") setSelected((s) => Math.max(0, s - 1));
     else if (mod && k === "backspace" && pickedClones.length) removePicked();
+    else if (k === "g" && !mod && pickedClones.length)
+      setUi({ groupPick: { root, clones: pickedClones.map((c) => c.name) } });
     else if (action) action.run();
     else if (row && k === " ") togglePick(selected);
     else if (k === "escape" && picked.size > 0) setPicked(new Set());

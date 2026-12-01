@@ -17,7 +17,7 @@ use clove_core::{CloneInfo, OtherWorktree, StatusPart};
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Margin, Position, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 
@@ -986,6 +986,46 @@ fn draw_list(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, inline_wts: 
     draw_table(f, app, out, area, inner, &clones, &wts, &tree, cols);
 }
 
+/// Per listed clone, the heading before it when it starts a group's section:
+/// (group, colour, clones listed in it). Empty when no clone has a group.
+/// A fork lists under its parent, so a section follows its roots' groups.
+#[allow(clippy::type_complexity)]
+fn group_heads(app: &App) -> Vec<Option<(Option<String>, Color, usize)>> {
+    let Some(d) = app.current() else { return vec![] };
+    if d.clones.iter().all(|c| c.group.is_none()) {
+        return vec![];
+    }
+    let rows = app.tree();
+    let mut sect: Vec<Option<String>> = vec![];
+    let mut cur = None;
+    for r in &rows {
+        if r.depth == 0 {
+            cur = r.clone.group.clone();
+        }
+        sect.push(cur.clone());
+    }
+    let mut out = vec![];
+    for (i, s) in sect.iter().enumerate() {
+        if i > 0 && sect[i - 1] == *s {
+            out.push(None);
+            continue;
+        }
+        let n = sect[i..].iter().take_while(|x| *x == s).count();
+        let color = match s {
+            Some(g) => group_color(d.group_colors.get(g).map(String::as_str), g),
+            None => MUTED,
+        };
+        out.push(Some((s.clone(), color, n)));
+    }
+    out
+}
+
+/// A group's colour for the terminal: the picked one, else the derived one.
+pub fn group_color(picked: Option<&str>, name: &str) -> Color {
+    let (r, g, b) = clove_core::groups::rgb(picked.unwrap_or(clove_core::groups::default_color(name)));
+    Color::Rgb(r, g, b)
+}
+
 /// Where a clone sits in the fork tree: connectors before its name, and
 /// `+N forks` after a folded parent's.
 struct TreeMark {
@@ -1116,6 +1156,8 @@ fn draw_worktrees(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
 /// before it), or a plain worktree.
 enum ListLine<'a> {
     Clone(usize, &'a CloneInfo),
+    /// A group's heading: its name, colour and clone count; None for the ungrouped.
+    Group(Option<String>, Color, usize),
     Gap,
     Heading,
     Worktree(usize, &'a OtherWorktree),
@@ -1154,11 +1196,14 @@ fn draw_table(
         Line::from(Span::styled(head, muted().add_modifier(Modifier::BOLD))),
     );
 
-    let mut lines: Vec<ListLine> = clones
-        .iter()
-        .enumerate()
-        .map(|(i, c)| ListLine::Clone(i, c))
-        .collect();
+    let heads = group_heads(app);
+    let mut lines: Vec<ListLine> = vec![];
+    for (i, c) in clones.iter().enumerate() {
+        if let Some(Some((g, color, n))) = heads.get(i) {
+            lines.push(ListLine::Group(g.clone(), *color, *n));
+        }
+        lines.push(ListLine::Clone(i, c));
+    }
     if !wts.is_empty() {
         if !clones.is_empty() {
             lines.push(ListLine::Gap);
@@ -1190,6 +1235,22 @@ fn draw_table(
         let r = row(inner, 1 + (li - off) as u16);
         let vi = match l {
             ListLine::Gap => continue,
+            ListLine::Group(g, color, n) => {
+                let (mark, name) = match g {
+                    Some(g) => ("■ ", Span::styled(g.clone(), bold())),
+                    None => ("□ ", Span::styled("no group", muted())),
+                };
+                put(
+                    f,
+                    r,
+                    Line::from(vec![
+                        Span::styled(mark, fg(*color)),
+                        name,
+                        Span::styled(format!("  {n}"), muted()),
+                    ]),
+                );
+                continue;
+            }
             ListLine::Heading => {
                 put(
                     f,
@@ -1936,6 +1997,23 @@ fn draw_detail(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect) {
             vec![Span::raw(id.clone()), sep(), Span::styled("CLOVE_ID", muted())],
         ));
     }
+    if let Some(g) = &c.group {
+        let color = group_color(
+            app.current()
+                .and_then(|d| d.group_colors.get(g))
+                .map(String::as_str),
+            g,
+        );
+        lines.push(kv(
+            "group",
+            vec![
+                Span::styled("■ ", fg(color)),
+                Span::raw(g.clone()),
+                sep(),
+                Span::styled("G moves it", muted()),
+            ],
+        ));
+    }
     // Lineage and checkpoints, only when there are some.
     if let Some(p) = &c.forked_from {
         let (p, t) = cut(p, vw.saturating_sub(5));
@@ -2116,6 +2194,7 @@ pub(crate) fn hints(app: &App) -> Vec<Hint> {
         Some(Modal::Diff(_)) => crate::diffview::hints(app.diff_prefs),
         Some(Modal::Doctor(_)) => doctor::hints(),
         Some(Modal::Machines(_)) => crate::modals::machines::hints(),
+        Some(Modal::Group(_)) => crate::modals::group::hints(),
         Some(Modal::Suggest(v)) => crate::modals::suggest::hints(v),
         Some(Modal::Removals(_)) => log::hints(app),
         Some(Modal::Trash(v)) => trash::hints(app, v),
@@ -2336,6 +2415,7 @@ fn draw_modal(f: &mut Frame, app: &App, out: &mut Drawn, area: Rect, s: &Screen)
         Modal::Gc(g) => gc::draw(f, app, out, area, g),
         Modal::Doctor(d) => doctor::draw(f, app, out, area, d),
         Modal::Machines(v) => crate::modals::machines::draw(f, out, area, v),
+        Modal::Group(p) => crate::modals::group::draw(f, out, area, p),
         Modal::Suggest(v) => crate::modals::suggest::draw(f, app, out, area, v),
         Modal::Removals(v) => log::draw(f, app, out, area, v),
         Modal::Trash(v) => trash::draw(f, app, out, area, v),

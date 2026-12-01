@@ -13,11 +13,13 @@ import type {
   Checkpoint,
   Cleanup,
   CloneDiff,
+  CloneGroup,
   CloneInfo,
   CloneProcesses,
   CloneSessions,
   ConversationPage,
   Discovered,
+  Groups,
   Hello,
   InitPreview,
   Inside,
@@ -66,6 +68,12 @@ export type Commands = {
   mount_clone: { args: Clone; result: string };
   unmount_clone: { args: Clone & { force: boolean }; result: null };
   rename_clone: { args: Clone & { newName: string; keepBranch: boolean; force: boolean }; result: Renamed };
+  clone_groups: { args: Root; result: Groups };
+  /** Null `group` takes the clones out of theirs. */
+  set_group: { args: Root & { clones: string[]; group: string | null }; result: string[] };
+  rename_group: { args: Root & { name: string; newName: string }; result: CloneGroup };
+  set_group_color: { args: Root & { name: string; color: string }; result: CloneGroup };
+  ungroup: { args: Root & { name: string }; result: string[] };
   discover: { args: { dir: string }; result: Discovered };
   repo_candidates: { args: None; result: RepoCandidate[] };
   init_preview: { args: { dir: string }; result: InitPreview };

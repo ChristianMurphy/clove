@@ -67,6 +67,7 @@ fn clone(name: &str, branch: Option<&str>, mounted: bool) -> CloneInfo {
         checkpoints: 0,
         port_offset: None,
         id: None,
+        group: None,
     }
 }
 
@@ -206,6 +207,7 @@ fn data(root: impl Into<PathBuf>, status: RepoStatus, clones: Vec<CloneInfo>) ->
         trash: vec![],
         created: vec![],
         golden_builds: vec![],
+        group_colors: Default::default(),
     }
 }
 
@@ -3985,6 +3987,7 @@ fn bound(app: &App, k: KeyEvent) -> bool {
         Some(Modal::Gc(_)) => find(gc::KEYS, k).is_some(),
         Some(Modal::Doctor(_)) => find(doctor::KEYS, k).is_some(),
         Some(Modal::Machines(_)) => find(crate::modals::machines::KEYS, k).is_some(),
+        Some(Modal::Group(_)) => find(crate::modals::group::KEYS, k).is_some(),
         Some(Modal::Suggest(v)) if v.confirm => find(crate::modals::suggest::CONFIRM, k).is_some(),
         Some(Modal::Suggest(_)) => find(crate::modals::suggest::KEYS, k).is_some(),
         Some(Modal::Removals(_)) => find(log::KEYS, k).is_some(),
@@ -4484,4 +4487,107 @@ fn disk_usage_view() {
     assert!(matches!(&app.modal, Some(Modal::Usage(v)) if v.inside.is_none()));
     key(&mut app, KeyCode::Esc);
     assert!(app.modal.is_none());
+}
+
+// ---- groups ------------------------------------------------------------
+
+fn grouped() -> App {
+    let mut cl = clones();
+    cl[0].group = Some("auth".into());
+    cl[3].group = Some("auth".into());
+    cl[1].group = Some("perf".into());
+    let mut kid = clone("fix-race-a", Some("fix/race-a"), true);
+    kid.forked_from = Some("fix-race".into());
+    kid.group = Some("perf".into());
+    cl.push(kid);
+    cl.push(clone("feat-billing-retry", Some("feat/billing-retry"), true));
+    cl.push(clone("fix-billing-rounding", Some("fix/billing-rounding"), true));
+    let mut app = app_with(true, cl);
+    let root = app.current().unwrap().root.clone();
+    let d = app.data.get_mut(&root).unwrap();
+    d.group_colors.insert("auth".into(), "blue".into());
+    app
+}
+
+#[test]
+fn grouped_list() {
+    let mut app = grouped();
+    let (s, _) = render(&mut app, 120, 24);
+    insta::assert_snapshot!(s);
+    let order: Vec<&str> = app.visible().iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        order,
+        [
+            "feat-login",
+            "pierre-onboarding-flow",
+            "fix-race",
+            "fix-race-a",
+            "spike-cache",
+            "detached",
+            "feat-billing-retry",
+            "fix-billing-rounding"
+        ],
+        "groups by name, forks under their parent, the ungrouped last"
+    );
+}
+
+#[test]
+fn g_moves_a_clone_to_a_group() {
+    use crate::modals::group::Choice;
+    let mut app = grouped();
+    let i = app
+        .visible()
+        .iter()
+        .position(|c| c.name == "feat-billing-retry")
+        .unwrap();
+    app.list.selected = i;
+    key(&mut app, KeyCode::Char('G'));
+    let Some(Modal::Group(p)) = &app.modal else {
+        panic!("G opens the picker")
+    };
+    let choices = p.choices();
+    assert_eq!(
+        choices[0],
+        Choice::Group("billing".into()),
+        "the suggestion first"
+    );
+    assert!(
+        matches!(&choices[1], Choice::All(g, all) if g == "billing" && all.len() == 2),
+        "{choices:?}"
+    );
+    assert!(choices.contains(&Choice::Group("auth".into())));
+    assert!(!choices.contains(&Choice::Clear), "it is in no group");
+    let (s, _) = render(&mut app, 120, 30);
+    assert!(s.contains("group these 2 clones as billing"), "{s}");
+    assert_hints_bound(&app, "group picker");
+
+    typed(&mut app, "docs");
+    let Some(Modal::Group(p)) = &app.modal else {
+        panic!()
+    };
+    assert_eq!(p.choices(), vec![Choice::New("docs".into())]);
+    let fx = key(&mut app, KeyCode::Enter);
+    assert!(app.modal.is_none());
+    assert_eq!(
+        fx,
+        vec![Effect::SetGroup {
+            root: "/work/app".into(),
+            clones: vec!["feat-billing-retry".into()],
+            group: Some("docs".into()),
+        }]
+    );
+
+    app.list.selected = 0;
+    key(&mut app, KeyCode::Char('G'));
+    let Some(Modal::Group(p)) = &app.modal else {
+        panic!()
+    };
+    assert_eq!(p.current.as_deref(), Some("auth"));
+    assert_eq!(p.choices().last(), Some(&Choice::Clear));
+    key(&mut app, KeyCode::Up);
+    let fx = key(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(&fx[..], [Effect::SetGroup { group: None, .. }]),
+        "{fx:?}"
+    );
 }

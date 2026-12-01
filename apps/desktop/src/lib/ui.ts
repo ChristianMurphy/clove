@@ -33,6 +33,12 @@ export type UiState = {
   processes: { root: string; clone: string | null } | null;
   activity: boolean;
   upgrade: boolean;
+  /** Pick a group for these clones, or name a new one. */
+  groupPick: { root: string; clones: string[] } | null;
+  /** Rename or recolour a group. */
+  groupEdit: { root: string; name: string } | null;
+  /** Per repo root, the groups folded in the clone list. */
+  foldedGroups: Record<string, readonly string[]>;
 };
 
 /** Shows (or, with `open` false, folds) these clones' forks, on the map and in the list of `root`. */
@@ -69,7 +75,34 @@ let state: UiState = {
   processes: null,
   activity: false,
   upgrade: false,
+  groupPick: null,
+  groupEdit: null,
+  foldedGroups: readFolded(),
 };
+
+const FOLDED_KEY = "clove.foldedGroups";
+
+function readFolded(): Record<string, readonly string[]> {
+  try {
+    return JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+/** Folds or unfolds a group's section in the list of `root`; remembered on this computer. */
+export function foldGroup(root: string, group: string, folded: boolean) {
+  const now = new Set(state.foldedGroups[root] ?? []);
+  if (folded) now.add(group);
+  else now.delete(group);
+  const next = { ...state.foldedGroups, [root]: [...now] };
+  try {
+    localStorage.setItem(FOLDED_KEY, JSON.stringify(next));
+  } catch {
+    // Private mode: folds last until the window reloads.
+  }
+  setUi({ foldedGroups: next });
+}
 const subs = new Set<() => void>();
 
 export function setUi(p: Partial<UiState>) {

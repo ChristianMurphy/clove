@@ -193,6 +193,7 @@ export function seed(): Map<string, MockRepo> {
         checkpoints: 2,
         port_offset: 10,
         id: "3fa2c91b",
+        group: "onboarding",
       }),
       // A fork of the one above (`clove fork`), trying another approach.
       clone("mono", {
@@ -205,6 +206,7 @@ export function seed(): Map<string, MockRepo> {
         age: 6 * 60,
         head: "2b9e41c07a5d",
         forked_from: "feat-onboarding-checklist",
+        group: "onboarding",
       }),
       // Four more tries at the same checklist: five forks in all.
       ...(["b", "c", "d", "e"] as const).map((x, i) =>
@@ -218,6 +220,7 @@ export function seed(): Map<string, MockRepo> {
           age: (5 - i) * 60,
           head: "2b9e41c07a5d",
           forked_from: "feat-onboarding-checklist",
+          group: "onboarding",
         }),
       ),
       // Modified, on the previous image: amber, a little muted.
@@ -232,6 +235,7 @@ export function seed(): Map<string, MockRepo> {
         age: 22 * 3600,
         golden_generation: 13,
         head: "6e7f8091a2b3",
+        group: "cache",
       }),
       // A long name: its label is cut to fit, and shows in full on hover.
       clone("mono", {
@@ -269,6 +273,7 @@ export function seed(): Map<string, MockRepo> {
           age: (30 - i * 8) * 60,
           head: "a90e3f1c7d22",
           forked_from: i ? `fix-cache-stampede${"-a".repeat(i)}` : "fix-cache-stampede",
+          group: "cache",
         }),
       ),
       clone("mono", {
@@ -289,6 +294,7 @@ export function seed(): Map<string, MockRepo> {
         image_bytes: 96 * MB,
         age: 38 * 60,
         head: "a90e3f1c7d22",
+        group: "cache",
       }),
       clone("mono", {
         name: "feat-billing-v2",
@@ -307,6 +313,16 @@ export function seed(): Map<string, MockRepo> {
           { step: "checkout", ms: 240 },
           { step: "setup pnpm", ms: 6_820 },
         ],
+      }),
+      // Shares "billing" with feat-billing-v2: the app suggests grouping them.
+      clone("mono", {
+        name: "fix-billing-rounding",
+        own_bytes: 7 * MB,
+        branch: "fix/billing-rounding",
+        ahead: 1,
+        image_bytes: 64 * MB,
+        age: 4 * 3600,
+        head: "77ab12cd34ef",
       }),
       clone("mono", {
         name: "chore-bump-vite",

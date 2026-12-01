@@ -1297,3 +1297,39 @@ button.conv-path:hover > code {
     opacity: 1;
   }
 }
+
+/* Clone groups on the map: a soft band in the group's colour behind its
+   cloves, its corners rounded by a wide stroke, and its name as a pill. */
+.map-group-region {
+  fill: var(--group);
+  stroke: var(--group);
+  stroke-width: 30;
+  stroke-linejoin: round;
+  opacity: 0.075;
+  pointer-events: none;
+  transition: d 400ms ease;
+}
+.dark .map-group-region {
+  opacity: 0.13;
+}
+.map-group-pill {
+  fill: color-mix(in oklab, var(--group) 13%, var(--background));
+  stroke: color-mix(in oklab, var(--group) 35%, transparent);
+  stroke-width: 1;
+}
+.map-group-dot {
+  fill: var(--group);
+}
+.map-group-name {
+  font-size: 11px;
+  font-weight: 600;
+  fill: color-mix(in oklab, var(--group) 70%, var(--foreground));
+}
+.map-group-count {
+  font-weight: 400;
+  fill: var(--muted-foreground);
+}
+.map-group-label:hover .map-group-pill,
+.map-group-label:focus-visible .map-group-pill {
+  stroke: var(--group);
+}

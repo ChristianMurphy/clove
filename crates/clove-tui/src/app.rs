@@ -42,6 +42,12 @@ pub enum Effect {
     SaveLayout,
     /// Persist the order of the repos (`clove_core::repo_order`).
     SaveRepoOrder(Vec<PathBuf>),
+    /// Files clones under a group, or takes them out of theirs, then reloads.
+    SetGroup {
+        root: PathBuf,
+        clones: Vec<String>,
+        group: Option<String>,
+    },
     /// Look for git repos clove doesn't manage yet.
     FindRepos,
     /// Work out what `init` would do for this path.
@@ -802,7 +808,8 @@ impl App {
     }
 
     /// Stores freshly loaded data, keeping the selection on the same clone.
-    pub fn apply_data(&mut self, d: RepoData) {
+    pub fn apply_data(&mut self, mut d: RepoData) {
+        clove_core::groups::sort_by_group(&mut d.clones);
         let is_current = self.repo().is_some_and(|r| r.root == d.root);
         if is_current {
             self.poll.watch = Some(d.watch.clone());
@@ -959,6 +966,7 @@ impl App {
             Modal::Gc(g) => self.gc_key(g, k),
             Modal::Doctor(d) => self.doctor_key(d, k),
             Modal::Machines(v) => self.machines_key(v, k),
+            Modal::Group(p) => self.group_key(p, k),
             Modal::Suggest(v) => self.suggest_key(v, k),
             Modal::Removals(v) => self.removals_key(v, k),
             Modal::Trash(v) => self.trash_key(v, k),

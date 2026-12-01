@@ -70,6 +70,9 @@ export function PickBox({
   );
 }
 
+/** The drag payload of clone rows: their names, as JSON. */
+export const CLONES_MIME = "application/x-clove-clones";
+
 export function CloneRow({
   clone: c,
   root,
@@ -84,6 +87,7 @@ export function CloneRow({
   procs,
   onPick,
   onSelect,
+  dragNames,
 }: {
   clone: CloneInfo;
   root: string;
@@ -101,6 +105,8 @@ export function CloneRow({
   procs?: CloneProcess[];
   onPick: (range: boolean) => void;
   onSelect: (e: MouseEvent) => void;
+  /** What dragging it carries to a group's section: it, or every picked clone. */
+  dragNames?: string[];
 }) {
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const actions = useCloneActions(root, c);
@@ -122,6 +128,12 @@ export function CloneRow({
         setMenuAt({ x: e.clientX, y: e.clientY });
       }}
       onDoubleClick={() => act("open-editor")?.run()}
+      draggable={!!dragNames}
+      onDragStart={(e) => {
+        if (!dragNames) return;
+        e.dataTransfer.setData(CLONES_MIME, JSON.stringify(dragNames));
+        e.dataTransfer.effectAllowed = "move";
+      }}
       className={cn(
         "group grid h-[52px] items-center gap-x-4 border-b px-4 transition-colors last:border-b-0",
         COLS,

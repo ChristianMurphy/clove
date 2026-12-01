@@ -1,6 +1,7 @@
 import { ChevronsDownUp, ChevronsUpDown, Minus, Plus, Scan } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { GroupMenuItems } from "@/components/groups";
 import { BulbArt } from "@/components/map/bulb";
 import { type DrawerItem, MapDrawer } from "@/components/map/drawer";
 import { ageOf, type LabelSpot } from "@/components/map/geometry";
@@ -18,12 +19,13 @@ import { type Pull, usePull } from "@/components/map/pull";
 import { CloneRadialMenu, ImageRadialMenu } from "@/components/map/radial-menu";
 import { Scene } from "@/components/map/scene";
 import { bulbSeed, type MapScene, type SceneNode, SceneView } from "@/components/map/svg-map";
+import { PointerMenu } from "@/components/pointer-menu";
 import { busy } from "@/components/processes";
 import { Button } from "@/components/ui/button";
 import { type Box, useMapCamera } from "@/hooks/use-map-camera";
 import { startOp, useOps } from "@/lib/ops";
 import { usePrefs } from "@/lib/prefs";
-import { openIn, usePrCheck, useProcesses, usePrs } from "@/lib/queries";
+import { openIn, useGroupColors, usePrCheck, useProcesses, usePrs } from "@/lib/queries";
 import type { CloneInfo, OtherWorktree, RepoStatus } from "@/lib/types";
 import { setBulbs, setUi, useUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
@@ -87,6 +89,8 @@ export function RepoGraph({
   const openBulbs = useMemo(() => new Set(openList ?? []), [openList]);
   const closedBulbs = useMemo(() => new Set(closedList ?? []), [closedList]);
   const { data: prs } = usePrs(status.root);
+  const groupColors = useGroupColors(status.root);
+  const [groupMenu, setGroupMenu] = useState<{ name: string; at: { x: number; y: number } } | null>(null);
   usePrCheck(status.root);
   const { data: procs } = useProcesses(status.root);
   const ops = useOps();
@@ -494,6 +498,24 @@ export function RepoGraph({
       window.removeEventListener("pointerdown", onPointer, true);
     };
   }, [viewport]);
+  // `g` moves the picked clone (or the one whose ring is open) to a group, as on the list.
+  const groupTarget = useRef<string | undefined>(undefined);
+  groupTarget.current = radial?.target.kind === "clone" ? radial.target.name : picked?.name;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "g" || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      const t = event.target as Element | null;
+      if (t?.closest("input, textarea, [contenteditable], [role=dialog], [role=alertdialog]")) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      const name = groupTarget.current;
+      if (!name) return;
+      event.preventDefault();
+      dismissRadial();
+      setUi({ groupPick: { root: status.root, clones: [name] } });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dismissRadial, status.root]);
   // Escape closes an open menu (the menu handles that); with none open, it picks nothing.
   const radialOpen = useRef(false);
   radialOpen.current = !!radial;
@@ -585,10 +607,21 @@ export function RepoGraph({
               </Button>
             </div>
           ) : (
-            <SceneView layout={layout} ctx={ctx} scene={scene} />
+            <SceneView
+              layout={layout}
+              ctx={ctx}
+              scene={scene}
+              groupColors={groupColors}
+              onGroupMenu={(name, at) => setGroupMenu({ name, at })}
+            />
           )}
         </div>
         <WorktreeShelf worktrees={worktrees} ctx={ctx} />
+        {groupMenu && (
+          <PointerMenu at={groupMenu.at} onClose={() => setGroupMenu(null)}>
+            <GroupMenuItems root={status.root} name={groupMenu.name} />
+          </PointerMenu>
+        )}
         {radial && (
           <Anchored scene={scene} target={radial.target} camera={camera}>
             {radialClone && (

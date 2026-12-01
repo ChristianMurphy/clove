@@ -181,6 +181,29 @@ pub fn unmount_clone(root: PathBuf, name: String, force: bool) -> Result<()> {
 
 /// Renames a clone (`clove rename`). The branch follows unless `keep_branch`;
 /// refuses while processes use the clone unless `force`.
+/// The repo's groups with their clones, and the groups branch names suggest.
+pub fn clone_groups(root: PathBuf) -> Result<clove_core::groups::Groups> {
+    Clove::open(&root)?.clone_groups()
+}
+
+/// Files clones under `group`, or takes them out of theirs with null.
+pub fn set_group(root: PathBuf, clones: Vec<String>, group: Option<String>) -> Result<Vec<String>> {
+    Clove::open(&root)?.set_group(&clones, group.as_deref())
+}
+
+pub fn rename_group(root: PathBuf, name: String, new_name: String) -> Result<clove_core::groups::Group> {
+    Clove::open(&root)?.rename_group(&name, &new_name)
+}
+
+pub fn set_group_color(root: PathBuf, name: String, color: String) -> Result<clove_core::groups::Group> {
+    Clove::open(&root)?.set_group_color(&name, &color)
+}
+
+/// Dissolves a group; its clones stay, ungrouped.
+pub fn ungroup(root: PathBuf, name: String) -> Result<Vec<String>> {
+    Clove::open(&root)?.ungroup(&name)
+}
+
 pub fn rename_clone(
     root: PathBuf,
     name: String,

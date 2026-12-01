@@ -6,6 +6,7 @@ mod diff;
 mod doctor;
 mod du;
 mod goto;
+mod groups;
 mod hook;
 pub(crate) mod init;
 mod list;
@@ -50,6 +51,8 @@ pub fn run(ctx: &Ctx, cmd: Option<&Cmd>) -> Result<()> {
         Cmd::Remove(a) => remove::remove(ctx, a),
         Cmd::Close(a) => close::close(ctx, a),
         Cmd::Rename(a) => rename::rename(ctx, a),
+        Cmd::Group(a) => groups::group(ctx, a),
+        Cmd::Groups => groups::groups(ctx),
         Cmd::Restore(a) => trash::restore(ctx, a),
         Cmd::Trash(a) => trash::trash(ctx, a),
         Cmd::Cd(a) => goto::cd(ctx, a),

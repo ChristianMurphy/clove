@@ -82,4 +82,26 @@ describe("ringsLayout", () => {
       expect(n.label.y - n.y).toBeCloseTo(was.label.y - was.y);
     }
   });
+
+  it("keeps a group's clones together, forks with their parent, in one region each", () => {
+    const g = (i: number) => (i % 3 === 0 ? { group: "billing" } : i % 3 === 1 ? { group: "auth" } : {});
+    const clones = [...many(9, g), clone("kid", { forked_from: "c0", group: "auth" })];
+    const l = ringsLayout(clones, 1, label);
+    expect(l.groups.map((x) => [x.name, x.count])).toEqual([
+      ["auth", 4],
+      ["billing", 3],
+    ]);
+    // Walking the ring, each group's top-level clones come in one run.
+    const order = l.nodes
+      .filter((n) => !n.parent)
+      .sort((a, b) => Math.atan2(a.y - l.cy, a.x - l.cx + 1e-9) - Math.atan2(b.y - l.cy, b.x - l.cx + 1e-9))
+      .map((n) => n.clone.group ?? "-");
+    const runs = order.filter((x, i) => i === 0 || x !== order[i - 1]);
+    expect(new Set(runs).size).toBe(runs.length - (runs[0] === runs[runs.length - 1] ? 1 : 0));
+    for (const r of l.groups) for (const p of r.points) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+  });
+
+  it("draws no regions without groups", () => {
+    expect(ringsLayout(many(4), 1, label).groups).toEqual([]);
+  });
 });

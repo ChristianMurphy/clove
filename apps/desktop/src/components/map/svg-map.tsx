@@ -42,7 +42,21 @@ export type MapScene = Scene<SceneNode>;
 const SYMBOL = 17;
 
 /** Feeds a layout to the scene, and draws the scene. */
-export function SceneView({ layout, ctx, scene }: { layout: RingsLayout; ctx: MapCtx; scene: MapScene }) {
+export function SceneView({
+  layout,
+  ctx,
+  scene,
+  groupColors,
+  onGroupMenu,
+}: {
+  layout: RingsLayout;
+  ctx: MapCtx;
+  scene: MapScene;
+  /** Each group's colour, as a hex. */
+  groupColors?: ReadonlyMap<string, string>;
+  /** A group's name clicked: its menu, at the pointer. */
+  onGroupMenu?: (name: string, at: { x: number; y: number }) => void;
+}) {
   // Targets: where everything should be; the scene eases there.
   useLayoutEffect(() => {
     const targets = layout.nodes.map((n) => {
@@ -158,6 +172,14 @@ export function SceneView({ layout, ctx, scene }: { layout: RingsLayout; ctx: Ma
   const byName = new Map(members.map((m) => [m.id, m]));
   return (
     <svg className="map-scene absolute top-0 left-0 overflow-visible" width={layout.width} height={layout.height}>
+      {layout.groups.map((g) => (
+        <GroupRegion
+          key={`group-${g.name}`}
+          group={g}
+          color={groupColors?.get(g.name) ?? "var(--bottle)"}
+          onMenu={onGroupMenu}
+        />
+      ))}
       <g>
         {members.map((m) => (
           <path
@@ -797,5 +819,49 @@ function LayerButtons({
         </g>
       )}
     </>
+  );
+}
+
+/** A group's soft region behind its cloves, and its name, which opens the group's menu. */
+function GroupRegion({
+  group: g,
+  color,
+  onMenu,
+}: {
+  group: RingsLayout["groups"][number];
+  color: string;
+  onMenu?: (name: string, at: { x: number; y: number }) => void;
+}) {
+  const d = `M ${g.points.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" L ")} Z`;
+  const { label: b } = g;
+  return (
+    <g className="map-group" style={{ "--group": color } as CSSProperties}>
+      <path d={d} className="map-group-region" />
+      <g
+        role="button"
+        tabIndex={0}
+        aria-label={`Group ${g.name}, ${g.count} clone${g.count === 1 ? "" : "s"}`}
+        className="map-group-label"
+        transform={`translate(${Math.round(b.x)} ${Math.round(b.y)})`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onMenu?.(g.name, { x: e.clientX, y: e.clientY });
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          const r = (e.currentTarget as SVGGElement).getBoundingClientRect();
+          onMenu?.(g.name, { x: r.left, y: r.bottom });
+        }}
+      >
+        <rect className="map-group-pill" width={b.w} height={b.h} rx={b.h / 2} />
+        <circle className="map-group-dot" cx={10} cy={b.h / 2} r={3.5} />
+        <text className="map-group-name" x={19} y={b.h / 2} dominantBaseline="central">
+          {g.name}
+          <tspan className="map-group-count"> {g.count}</tspan>
+        </text>
+      </g>
+    </g>
   );
 }

@@ -324,6 +324,7 @@ mod tests {
                 forked_from: None,
                 past: vec![],
                 made_by: vec![],
+                group: None,
             },
         )
         .unwrap();

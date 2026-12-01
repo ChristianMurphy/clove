@@ -384,6 +384,7 @@ mod tests {
             forked_from: None,
             past: vec![],
             made_by: vec![],
+            group: None,
         };
         c.record_created(&meta);
         // An older clone, made before the log existed, only has its metadata.

@@ -106,7 +106,21 @@ export type CloneInfo = {
   port_offset?: number;
   /** `CLOVE_ID`: kept across renames and the trash; missing until first made. */
   id?: string;
+  /** The group it is filed under (`clove group`); forks inherit it. */
+  group?: string;
 };
+
+/** A colour name from the machines' palette (`MACHINE_COLORS`). */
+export type GroupColor = "bottle" | "sage" | "teal" | "blue" | "plum" | "red" | "amber" | "slate";
+
+/** A group of clones (`clove_core::groups::Group`). */
+export type CloneGroup = { name: string; color: GroupColor; clones: string[] };
+
+/** Ungrouped clones whose branches share a word: offered, never applied. */
+export type GroupSuggestion = { name: string; clones: string[]; existing: boolean };
+
+/** `clove groups`. */
+export type Groups = { groups: CloneGroup[]; suggestions: GroupSuggestion[] };
 
 /** A process using a clone (`clove_core::CloneProcess`). */
 export type CloneProcess = {
@@ -424,6 +438,7 @@ export type OpRequest =
       name?: string | null;
       no_setup?: boolean;
       detach?: boolean;
+      group?: string | null;
     }
   | { kind: "remove"; root: string; name: string; force?: boolean; delete_branch?: boolean; no_teardown?: boolean }
   | { kind: "close"; root: string; name: string; force?: boolean; keep_remote?: boolean; comment?: string | null }

@@ -57,6 +57,8 @@ pub struct RepoData {
     pub created: Vec<clove_core::stats::Created>,
     /// Golden image builds, newest first.
     pub golden_builds: Vec<clove_core::stats::GoldenBuild>,
+    /// Each group's colour name (`clove_core::groups::COLORS`).
+    pub group_colors: BTreeMap<String, String>,
 }
 
 pub use clove_core::{GitRef, RefKind};
@@ -777,6 +779,8 @@ pub enum Modal {
     Doctor(DoctorView),
     /// Other computers to open clove on (`M`).
     Machines(crate::modals::machines::MachinesView),
+    /// Files clones under a group (`G`).
+    Group(crate::modals::group::GroupPicker),
     Suggest(crate::modals::suggest::SuggestView),
     Settings(SettingsView),
     /// A clone's changes against its base.
