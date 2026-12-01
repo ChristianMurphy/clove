@@ -57,3 +57,22 @@ two_steps:
   local:
     .env: |
       SECRET=1
+
+# A warm step that takes 20s once lock.txt is no longer v1: a refresh slow
+# enough to run commands during it.
+slow_refresh:
+  files:
+    .clove.toml: |
+      image_size = "2G"
+      spare = false
+      [refresh]
+      auto = false
+      max_behind = 0
+      [[step]]
+      name = "deps"
+      warm = "mkdir -p out && cp lock.txt out/deps && if [ \"$(cat lock.txt)\" != v1 ]; then sleep 20; fi"
+      watch = ["lock.txt"]
+    .gitignore: |
+      out/
+    lock.txt: |
+      v1

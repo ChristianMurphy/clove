@@ -33,6 +33,7 @@ export function CleanupPage() {
       queryKey: keys.cleanup(r.root),
       queryFn: () => api.cleanup(r.root, false),
       staleTime: 30_000,
+      refetchInterval: 60_000,
     })),
   });
   const loading = results.some((q) => q.isLoading);

@@ -39,9 +39,40 @@ pub use remove::{PENDING_FILE, Removal, RemoveOptions};
 pub use status::{BranchCandidate, Freshness, GoldenStatus, RepoStatus, RepoSummary};
 pub use teardown::Teardown;
 
+/// How lock waits read: `clove new --json` prints these to stderr.
+pub const LOCK_WAIT: &str = "waiting for the repo lock: ";
+
+/// Whether `e` is a [`Clove::lock_reporting`] notice.
+pub fn is_lock_wait(e: &crate::events::Event) -> bool {
+    matches!(e, crate::events::Event::Info { message } if message.starts_with(LOCK_WAIT))
+}
+
 impl Clove {
+    /// The repo lock: which clones exist and which golden generation is current.
     pub(crate) fn lock(&self) -> Result<FileLock> {
+        self.lock_reporting(&crate::events::Silent)
+    }
+
+    /// Like [`Clove::lock`], saying who holds it while it waits.
+    pub(crate) fn lock_reporting(&self, r: &dyn crate::events::Reporter) -> Result<FileLock> {
         std::fs::create_dir_all(&self.state)?;
-        FileLock::acquire(&self.lock_path())
+        let path = self.lock_path();
+        let lock = FileLock::acquire_patiently(
+            &path,
+            std::time::Duration::from_secs(1),
+            std::time::Duration::from_secs(15),
+            |waited| {
+                let holder = crate::util::LockHolder::read(&path);
+                r.event(crate::events::Event::Info {
+                    message: format!(
+                        "{LOCK_WAIT}{} (waited {}; Ctrl-C to cancel)",
+                        crate::util::LockHolder::describe(holder.as_ref()),
+                        crate::util::human_age(waited.as_secs())
+                    ),
+                });
+            },
+        )?;
+        lock.note_holder();
+        Ok(lock)
     }
 }

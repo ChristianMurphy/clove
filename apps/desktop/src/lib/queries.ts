@@ -66,7 +66,10 @@ export function useRepoChanges() {
           const k = String(q.queryKey[0]);
           if (only) return only.includes(k);
           // Suggestions read agent logs: only the repo page and its dialog ask.
+          // Cleanup asks GitHub and writes the PR cache, itself a change: it
+          // polls on its own instead of looping here.
           return ![
+            "cleanup",
             "prs-check",
             "doctor",
             "apps",

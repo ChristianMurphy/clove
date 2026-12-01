@@ -91,7 +91,7 @@ impl Clove {
         })?;
         let lock = match lock {
             Some(lock) => lock,
-            None => self.lock()?,
+            None => self.lock_reporting(r)?,
         };
         let trash = !opts.purge && self.trash_enabled();
         let label = if trash { "move to trash" } else { "delete image" };

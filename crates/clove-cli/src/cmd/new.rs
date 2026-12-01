@@ -35,7 +35,16 @@ pub fn new(ctx: &Ctx, a: &NewArgs) -> Result<()> {
             .unwrap_or_else(|| "new clone".into());
         eprintln!("{} {}", paint(GREEN, "+"), paint(BOLD, label));
     }
-    let info = c.new_clone(&opts, ctx.reporter())?;
+    // stdout is the JSON; a wait for the repo lock still says why on stderr.
+    let waits = |e: clove_core::Event| {
+        if let clove_core::Event::Info { message } = &e
+            && clove_core::is_lock_wait(&e)
+        {
+            eprintln!("{message}");
+        }
+    };
+    let r: &dyn clove_core::Reporter = if ctx.json { &waits } else { ctx.reporter() };
+    let info = c.new_clone(&opts, r)?;
     c.spawn_spare_fill();
     if ctx.json {
         output::emit(&info)?;

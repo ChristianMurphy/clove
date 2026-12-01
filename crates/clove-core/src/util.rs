@@ -251,6 +251,50 @@ impl FileLock {
         Self::try_lock(f, path)
     }
 
+    /// Like [`FileLock::acquire`], calling `waiting` with the time waited so
+    /// far after `first` and then every `every`, while someone else holds it.
+    pub fn acquire_patiently(
+        path: &Path,
+        first: std::time::Duration,
+        every: std::time::Duration,
+        mut waiting: impl FnMut(std::time::Duration),
+    ) -> Result<Self> {
+        if let Ok(lock) = Self::try_acquire(path) {
+            return Ok(lock);
+        }
+        let start = std::time::Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let owned = path.to_path_buf();
+        // A blocking flock keeps the kernel's wake-up order; polling with
+        // LOCK_NB would lose to every blocked waiter.
+        std::thread::spawn(move || {
+            let _ = tx.send(Self::acquire(&owned));
+        });
+        let mut next = first;
+        loop {
+            match rx.recv_timeout(next.saturating_sub(start.elapsed())) {
+                Ok(lock) => return lock,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    waiting(start.elapsed());
+                    next += every;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    bail!("lock {}: waiter died", path.display())
+                }
+            }
+        }
+    }
+
+    /// Records who holds the lock, for those waiting on it ([`LockHolder::read`]).
+    pub fn note_holder(&self) {
+        use std::io::{Seek, Write};
+        let mut f = &self.0;
+        let line = format!("{} {} {}\n", std::process::id(), now_unix(), process_label());
+        let _ = f.set_len(0);
+        let _ = f.seek(std::io::SeekFrom::Start(0));
+        let _ = f.write_all(line.as_bytes());
+    }
+
     fn try_lock(f: std::fs::File, path: &Path) -> Result<Self> {
         use std::os::fd::AsRawFd;
         // SAFETY: fd is valid for the lifetime of `f`.
@@ -260,6 +304,62 @@ impl FileLock {
         }
         Ok(Self(f))
     }
+}
+
+/// The last process that took a lock with [`FileLock::note_holder`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockHolder {
+    pub pid: u32,
+    /// Unix time it took the lock.
+    pub since: u64,
+    /// Its command, like `clove refresh --all-repos`.
+    pub what: String,
+}
+
+impl LockHolder {
+    pub fn read(path: &Path) -> Option<Self> {
+        Self::parse(&std::fs::read_to_string(path).ok()?)
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        let mut it = s.lines().next()?.splitn(3, ' ');
+        Some(Self {
+            pid: it.next()?.parse().ok()?,
+            since: it.next()?.parse().ok()?,
+            what: it.next().unwrap_or("").trim().to_string(),
+        })
+    }
+
+    /// "`clove gc` (pid 12) has held it for 3m", or a vaguer line when the
+    /// record is missing or left by a process that is gone.
+    pub fn describe(holder: Option<&Self>) -> String {
+        // SAFETY: signal 0 only checks that the pid exists.
+        match holder.filter(|h| unsafe { libc::kill(h.pid as i32, 0) } == 0) {
+            Some(h) => format!(
+                "`{}` (pid {}) has held it for {}",
+                if h.what.is_empty() { "clove" } else { &h.what },
+                h.pid,
+                human_age(now_unix().saturating_sub(h.since))
+            ),
+            None => "another clove process holds it".into(),
+        }
+    }
+}
+
+/// This process's command line, short: `clove refresh --all-repos --if-stale`.
+fn process_label() -> String {
+    let mut args = std::env::args();
+    let exe = args
+        .next()
+        .map(|a| {
+            Path::new(&a)
+                .file_name()
+                .map_or(a.clone(), |n| n.to_string_lossy().to_string())
+        })
+        .unwrap_or_default();
+    let rest: Vec<String> = args.filter(|a| !a.contains('\n')).take(4).collect();
+    let s = std::iter::once(exe).chain(rest).collect::<Vec<_>>().join(" ");
+    s.chars().take(120).collect()
 }
 
 impl Drop for FileLock {
@@ -390,6 +490,41 @@ mod tests {
         assert_eq!(human_bytes(512), "512B");
         assert_eq!(human_bytes(3 * 1024 * 1024 * 1024 / 2), "1.5G");
         assert_eq!(human_age(7200), "2h");
+    }
+
+    #[test]
+    fn a_lock_holder_reads_back_and_a_dead_one_is_vague() {
+        let h = LockHolder::parse("42 1700000000 clove refresh --all-repos\n").unwrap();
+        assert_eq!(
+            h,
+            LockHolder {
+                pid: 42,
+                since: 1_700_000_000,
+                what: "clove refresh --all-repos".into()
+            }
+        );
+        assert_eq!(LockHolder::parse("").map(|h| h.pid), None);
+        assert_eq!(LockHolder::parse("x 1 y"), None);
+        let me = LockHolder {
+            pid: std::process::id(),
+            since: now_unix() - 130,
+            what: "clove gc".into(),
+        };
+        assert!(
+            LockHolder::describe(Some(&me)).starts_with("`clove gc` (pid "),
+            "{}",
+            LockHolder::describe(Some(&me))
+        );
+        assert!(LockHolder::describe(Some(&me)).ends_with("for 2m"));
+        let gone = LockHolder {
+            pid: i32::MAX as u32,
+            ..me
+        };
+        assert_eq!(
+            LockHolder::describe(Some(&gone)),
+            "another clove process holds it"
+        );
+        assert_eq!(LockHolder::describe(None), "another clove process holds it");
     }
 }
 

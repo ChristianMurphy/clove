@@ -209,9 +209,12 @@ impl Clove {
 
         match result {
             Ok(meta) => {
-                let _lock = self.lock()?;
-                self.set_current_generation(next)?;
-                // Clones are independent files; old generations can go right away.
+                {
+                    let _lock = self.lock()?;
+                    self.set_current_generation(next)?;
+                }
+                // Clones are independent files, and `new` only reads the
+                // current generation: old ones can go, outside the lock.
                 self.prune_generations(store, next);
                 Ok(GoldenMeta { timings, ..meta })
             }
