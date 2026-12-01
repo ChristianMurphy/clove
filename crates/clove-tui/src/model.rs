@@ -270,6 +270,8 @@ pub enum Msg {
     },
     /// A background PR check finished; reload to show it.
     PrsChecked,
+    /// How far cleanup's PR check is.
+    GcProgress(clove_core::prune::CheckProgress),
     /// A repo's setup suggestions, read from its clones' agent sessions.
     Suggestions {
         root: PathBuf,

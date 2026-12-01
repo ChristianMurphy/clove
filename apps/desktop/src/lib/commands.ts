@@ -104,6 +104,8 @@ export type Commands = {
   check_prs: { args: Root & { force: boolean }; result: MergeCheck[] };
   branch_candidates: { args: Root; result: { name: string; remote: boolean }[] };
   cleanup: { args: Root & { apply: boolean }; result: Cleanup };
+  /** The last PR check as a listing, at once; null before the first. */
+  cleanup_cached: { args: Root; result: Cleanup | null };
   clone_diff: { args: Clone; result: CloneDiff };
   clone_file: { args: Clone & { rev: string | null; path: string }; result: string };
   list_checkpoints: { args: Clone; result: Checkpoint[] };

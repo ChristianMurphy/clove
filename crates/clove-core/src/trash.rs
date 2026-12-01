@@ -629,22 +629,26 @@ impl Clove {
 
     /// What [`Self::expire_trash`] would delete now: entries past `trash.keep`,
     /// then the oldest ones while the disk is low.
+    /// Sizes are measured only where they matter: expired entries, and the
+    /// rest only while the disk is low.
     pub fn trash_due(&self) -> Vec<Purged> {
         let now = now_unix();
-        let mut items = self.trash();
-        items.reverse();
-        let (old, young): (Vec<TrashItem>, Vec<TrashItem>) =
-            items.into_iter().partition(|i| now >= i.expires_at);
+        let keep = self.config.trash.keep_secs;
+        let mut entries = self.entries();
+        entries.reverse();
+        let (old, young): (Vec<TrashEntry>, Vec<TrashEntry>) =
+            entries.into_iter().partition(|e| now >= e.at + keep);
         let mut out: Vec<Purged> = old
             .into_iter()
-            .map(|item| Purged {
-                item,
+            .map(|e| Purged {
+                item: self.item(e),
                 why: PurgeWhy::Expired,
             })
             .collect();
         let freed: u64 = out.iter().map(|p| p.item.bytes).sum();
         let deficit = self.space_deficit().saturating_sub(freed);
         if deficit > 0 {
+            let young: Vec<TrashItem> = young.into_iter().map(|e| self.item(e)).collect();
             let victims = pressure_victims(&young, deficit);
             out.extend(
                 young

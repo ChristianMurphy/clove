@@ -593,6 +593,8 @@ export type WorktreeCheck = {
 };
 
 export type Cleanup = {
+  /** When GitHub was asked (unix seconds). */
+  checked_at: number | null;
   leftovers: string[];
   checks: MergeCheck[];
   worktrees: WorktreeCheck[];
@@ -601,6 +603,9 @@ export type Cleanup = {
   removed_worktrees: string[];
   kept: string[];
 };
+
+/** How far a cleanup's PR check is (`cleanup-progress` events). */
+export type CheckProgress = { stage: "git_hub"; branches: number } | { stage: "local"; done: number; total: number };
 
 /** Whether coding agents know clove (`clove agents`); null when none is installed. */
 export type AgentsState = "installed" | "outdated" | "missing" | null;

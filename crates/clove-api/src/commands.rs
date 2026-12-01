@@ -505,19 +505,32 @@ pub fn check_prs(root: PathBuf, force: bool) -> Result<Vec<MergeCheck>> {
 
 /// Leftovers plus clones and plain worktrees whose PR is merged. `apply`
 /// removes the provably merged ones with their branches and the leftovers,
-/// like the TUI's cleanup.
+/// like the TUI's cleanup. While it runs, `cleanup-progress` events say how
+/// far the PR check is: `{ root, progress }`.
 ///
 /// Listings for one repo run one at a time, and callers that asked while one
 /// ran take its answer. The app asks again on every change it sees, and a
 /// listing writes the PR cache, which is a change: without this they piled up
 /// by the hundred.
-pub fn cleanup(root: PathBuf, apply: bool) -> Result<clove_core::Cleanup> {
+pub fn cleanup(sink: Arc<dyn Sink>, root: PathBuf, apply: bool) -> Result<clove_core::Cleanup> {
+    let progress = |p: clove_core::prune::CheckProgress| {
+        sink.emit(
+            "cleanup-progress",
+            serde_json::json!({ "root": root, "progress": p }),
+        );
+    };
     if apply {
-        return Clove::open(&root)?.cleanup(true, &clove_core::Silent);
+        return Clove::open(&root)?.cleanup_with(true, &clove_core::Silent, &progress);
     }
-    single_flight(&CLEANUPS, root, |root| {
-        Clove::open(root)?.cleanup(false, &clove_core::Silent)
+    single_flight(&CLEANUPS, root.clone(), |root| {
+        Clove::open(root)?.cleanup_with(false, &clove_core::Silent, &progress)
     })
+}
+
+/// The last PR check as a cleanup listing, at once, for the page to show
+/// while [`cleanup`] asks again. None before the first check.
+pub fn cleanup_cached(root: PathBuf) -> Result<Option<clove_core::Cleanup>> {
+    Ok(Clove::open(&root)?.cleanup_cached())
 }
 
 type Flights<T> = std::sync::Mutex<

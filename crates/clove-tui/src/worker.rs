@@ -170,12 +170,21 @@ pub fn run_task(tx: Sender<Msg>, id: u64, root: Option<PathBuf>, task: Task) {
         let reporter = move |e: Event| {
             let _ = events.send(Msg::Event(id, e));
         };
-        let res = guarded(|| execute(root.as_deref(), task, &reporter));
+        let progress_tx = tx.clone();
+        let progress = move |p: clove_core::prune::CheckProgress| {
+            let _ = progress_tx.send(Msg::GcProgress(p));
+        };
+        let res = guarded(|| execute(root.as_deref(), task, &reporter, &progress));
         let _ = tx.send(Msg::Done(id, res));
     });
 }
 
-fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Result<Outcome, TaskError> {
+fn execute(
+    root: Option<&Path>,
+    task: Task,
+    r: &dyn clove_core::Reporter,
+    progress: &(dyn Fn(clove_core::prune::CheckProgress) + Sync),
+) -> Result<Outcome, TaskError> {
     let e = TaskError::from;
     if let Task::Service { install } = task {
         let res = if install {
@@ -344,7 +353,7 @@ fn execute(root: Option<&Path>, task: Task, r: &dyn clove_core::Reporter) -> Res
         }
         .map_err(e),
         Task::Unmount { name } => c.unmount(&name, false).map(|_| Outcome::Unmounted).map_err(e),
-        Task::Gc { apply } => c.cleanup(apply, r).map(Outcome::Gc).map_err(e),
+        Task::Gc { apply } => c.cleanup_with(apply, r, progress).map(Outcome::Gc).map_err(e),
         Task::Restore { query } => c
             .restore(&query, None, r)
             .map(|d| Outcome::Restored(Box::new(d)))

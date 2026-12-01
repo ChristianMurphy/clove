@@ -83,7 +83,9 @@ export const api = {
   prs: (root: string) => invoke("prs", { root }),
   checkPrs: (root: string, force = false) => invoke("check_prs", { root, force }),
   branchCandidates: (root: string) => invoke("branch_candidates", { root }),
+  /** Emits `cleanup-progress` ({ root, progress }) while it asks GitHub and git. */
   cleanup: (root: string, apply: boolean) => invoke("cleanup", { root, apply }),
+  cleanupCached: (root: string) => invoke("cleanup_cached", { root }),
   cloneDiff: (root: string, name: string) => invoke("clone_diff", { root, name }),
   /** A file at `rev`, or as it is in the worktree when `rev` is null. */
   cloneFile: (root: string, name: string, rev: string | null, path: string) =>

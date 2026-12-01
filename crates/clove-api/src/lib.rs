@@ -86,7 +86,7 @@ pub fn hello() -> Hello {
 macro_rules! table {
     ($( $name:ident ( $($arg:ident : $ty:ty),* ) ),* $(,)?) => {
         /// Every command [`dispatch`] answers.
-        pub const COMMANDS: &[&str] = &["session_watch", "start_op", $(stringify!($name)),*];
+        pub const COMMANDS: &[&str] = &["session_watch", "start_op", "cleanup", $(stringify!($name)),*];
 
         fn plain(cmd: &str, args: Value) -> Option<anyhow::Result<Value>> {
             Some(match cmd {
@@ -148,7 +148,7 @@ table! {
     prs(root: PathBuf),
     branch_candidates(root: PathBuf),
     check_prs(root: PathBuf, force: bool),
-    cleanup(root: PathBuf, apply: bool),
+    cleanup_cached(root: PathBuf),
     shell_status(),
     shell_install(),
     clone_diff(root: PathBuf, name: String),
@@ -190,6 +190,15 @@ pub fn dispatch(cmd: &str, args: Value, sink: &Arc<dyn Sink>) -> Result<Value, C
                 (_, Some(op)) if cmd == "start_op" => json(&ops::start_op(sink.clone(), op)?),
                 _ => anyhow::bail!("arguments for {cmd}: missing"),
             })
+        })(),
+        "cleanup" => (|| {
+            #[derive(Deserialize)]
+            struct A {
+                root: PathBuf,
+                apply: bool,
+            }
+            let a: A = serde_json::from_value(args).context("arguments for cleanup")?;
+            Ok(json(&commands::cleanup(sink.clone(), a.root, a.apply)?))
         })(),
         _ => plain(cmd, args).unwrap_or_else(|| Err(anyhow::anyhow!("clove doesn't know the command {cmd}"))),
     };

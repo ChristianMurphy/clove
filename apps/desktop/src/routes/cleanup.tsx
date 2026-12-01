@@ -1,18 +1,21 @@
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { BrushCleaning, CircleCheck, GitMerge, Loader, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageTitle, PaneHeader } from "@/components/app-shell";
 import { Empty } from "@/components/empty";
 import { RepoMark } from "@/components/sidebar";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useElapsed } from "@/hooks/use-elapsed";
 import { api } from "@/lib/api";
+import { listen } from "@/lib/bridge";
+import { progressText, staleNote } from "@/lib/cleanup";
 import { bytes, tildify } from "@/lib/format";
 import { keys, useHistory, useRepos } from "@/lib/queries";
 import { restoreFromTrash } from "@/lib/restore";
 import { justTrashed } from "@/lib/trash";
-import type { Cleanup, MergeCheck, RepoSummary, WorktreeCheck } from "@/lib/types";
+import type { CheckProgress, Cleanup, MergeCheck, RepoSummary, WorktreeCheck } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { RemovalList } from "@/routes/history";
 
@@ -26,9 +29,26 @@ const merged = (c: Cleanup) => c.checks.filter((m) => m.verdict !== "keep");
 /** Plain git worktrees worth showing, the same way. */
 const mergedWorktrees = (c: Cleanup) => c.worktrees.filter((m) => m.verdict !== "keep");
 
+/** Something on the page for this listing: merged ones, leftovers or a warning. */
+const worthShowing = (c: Cleanup) =>
+  merged(c).length > 0 || mergedWorktrees(c).length > 0 || c.leftovers.length > 0 || !!c.warning;
+
+/** The latest `cleanup-progress` per repo root, for as long as the page is open. */
+function useCleanupProgress() {
+  const [progress, setProgress] = useState<Record<string, CheckProgress>>({});
+  useEffect(() => {
+    const un = listen<{ root: string; progress: CheckProgress }>("cleanup-progress", (e) =>
+      setProgress((p) => ({ ...p, [e.root]: e.progress })),
+    );
+    return () => void un.then((f) => f());
+  }, []);
+  return progress;
+}
+
 export function CleanupPage() {
   const { data: repos = [] } = useRepos();
-  const results = useQueries({
+  const progress = useCleanupProgress();
+  const fresh = useQueries({
     queries: repos.map((r) => ({
       queryKey: keys.cleanup(r.root),
       queryFn: () => api.cleanup(r.root, false),
@@ -36,18 +56,28 @@ export function CleanupPage() {
       refetchInterval: 60_000,
     })),
   });
-  const loading = results.some((q) => q.isLoading);
-  const shown = repos
-    .map((r, i) => ({ repo: r, data: results[i]?.data, error: results[i]?.error }))
-    .filter(
-      (x) =>
-        x.error ||
-        (x.data &&
-          (merged(x.data).length > 0 ||
-            mergedWorktrees(x.data).length > 0 ||
-            x.data.leftovers.length > 0 ||
-            x.data.warning)),
-    );
+  // The last check, shown at once while the fresh one runs.
+  const cached = useQueries({
+    queries: repos.map((r) => ({
+      queryKey: keys.cleanupCached(r.root),
+      queryFn: () => api.cleanupCached(r.root),
+      staleTime: 30_000,
+    })),
+  });
+  const rows = repos.map((repo, i) => {
+    const f = fresh[i];
+    return {
+      repo,
+      fresh: f?.data,
+      cached: cached[i]?.data ?? undefined,
+      error: f?.error,
+      checking: !!f?.isLoading,
+    };
+  });
+  const checking = rows.filter((r) => r.checking);
+  const shown = rows.filter(
+    (r) => r.error || ((r.fresh ?? r.cached) && worthShowing((r.fresh ?? r.cached) as Cleanup)),
+  );
 
   return (
     <>
@@ -60,15 +90,14 @@ export function CleanupPage() {
       </PaneHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-[860px] flex-col gap-6 px-6 pt-5 pb-16">
-          {loading ? (
-            <>
-              <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-                <Loader className="size-3.5 animate-spin" />
-                Asking GitHub about pull requests…
-              </div>
-              <Skeleton className="h-28 rounded-xl" />
-            </>
-          ) : shown.length === 0 ? (
+          {checking.length > 0 && (
+            <section className="overflow-hidden rounded-xl border bg-card">
+              {checking.map((r) => (
+                <CheckingRow key={r.repo.id} repo={r.repo} progress={progress[r.repo.root]} />
+              ))}
+            </section>
+          )}
+          {shown.length === 0 && checking.length === 0 ? (
             <div className="rounded-xl border border-dashed">
               <Empty icon={<CircleCheck className="text-sage" />} title="Nothing to clean up">
                 No merged clones, half-created clones, stray mount points or old golden images in{" "}
@@ -76,7 +105,7 @@ export function CleanupPage() {
               </Empty>
             </div>
           ) : (
-            shown.map(({ repo, data, error }) =>
+            shown.map(({ repo, fresh, cached, error }) =>
               error ? (
                 <section
                   key={repo.id}
@@ -84,8 +113,10 @@ export function CleanupPage() {
                 >
                   {repo.name}: {String(error)}
                 </section>
-              ) : data ? (
-                <RepoCleanup key={repo.id} repo={repo} data={data} />
+              ) : fresh ? (
+                <RepoCleanup key={repo.id} repo={repo} data={fresh} />
+              ) : cached ? (
+                <RepoCleanup key={repo.id} repo={repo} data={cached} stale />
               ) : null,
             )
           )}
@@ -93,6 +124,29 @@ export function CleanupPage() {
         </div>
       </div>
     </>
+  );
+}
+
+/** One repo whose first check is still running: what it waits on, and for how long. */
+function CheckingRow({ repo, progress }: { repo: RepoSummary; progress: CheckProgress | undefined }) {
+  const secs = useElapsed(true);
+  const share = progress?.stage === "local" && progress.total > 0 ? progress.done / progress.total : null;
+  return (
+    <div className="relative flex items-center gap-2.5 border-b px-4 py-2.5 last:border-b-0">
+      <RepoMark name={repo.name} />
+      <span className="text-[13px] font-medium">{repo.name}</span>
+      <Loader className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+      <span className="min-w-0 truncate text-[12.5px] text-muted-foreground">{progressText(progress)}</span>
+      <div className="flex-1" />
+      <span className="font-mono text-[11.5px] tabular-nums text-faint">{secs >= 1 ? `${Math.floor(secs)}s` : ""}</span>
+      <div className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-muted">
+        {share === null ? (
+          <div className="h-full w-1/3 animate-pulse bg-sage/50" />
+        ) : (
+          <div className="h-full bg-sage transition-[width] duration-300" style={{ width: `${share * 100}%` }} />
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -114,7 +168,8 @@ function RecentlyRemoved() {
   );
 }
 
-function RepoCleanup({ repo, data }: { repo: RepoSummary; data: Cleanup }) {
+/** `stale`: the last check, shown while a fresh one runs; nothing can be removed from it. */
+function RepoCleanup({ repo, data, stale = false }: { repo: RepoSummary; data: Cleanup; stale?: boolean }) {
   const qc = useQueryClient();
   const apply = useMutation({
     mutationFn: async () => {
@@ -162,7 +217,7 @@ function RepoCleanup({ repo, data }: { repo: RepoSummary; data: Cleanup }) {
   const worktrees = mergedWorktrees(result);
   const readyWt = worktrees.filter((m) => m.verdict === "prune" && !result.removed_worktrees.includes(m.path));
   const keptWt = result.worktrees.length - worktrees.length;
-  const work = !apply.data && hasWork(result);
+  const work = !stale && !apply.data && hasWork(result);
 
   return (
     <section className="overflow-hidden rounded-xl border bg-card">
@@ -179,6 +234,12 @@ function RepoCleanup({ repo, data }: { repo: RepoSummary; data: Cleanup }) {
             .join(" · ")}
         </span>
         <div className="flex-1" />
+        {stale && (
+          <span className="flex items-center gap-1.5 text-[12px] text-faint">
+            <Loader className="size-3 animate-spin" />
+            {staleNote(data.checked_at)}
+          </span>
+        )}
         {work && (
           <Button
             variant="destructive"
