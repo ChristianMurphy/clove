@@ -1,14 +1,17 @@
-//! Tauri commands. clove's own commands go through [`call`] to
-//! `clove_api::dispatch`; the rest act on this computer: opening apps and
-//! terminals, the clipboard. Blocking work runs on the blocking pool so the
-//! webview never waits on the main thread.
+//! Tauri commands. clove's own commands go through [`call`], to this
+//! computer's clove in process or to another machine's over ssh
+//! ([`crate::remote`]); the rest act on this computer: opening apps and
+//! terminals, the clipboard, the machine list. Blocking work runs on the
+//! blocking pool so the webview never waits on the main thread.
 
+use crate::remote;
 use clove_api::{CmdError, Sink};
+use clove_core::machines::{self, Machine, sh_quote};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
-use tauri::{AppHandle, Emitter};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager};
 
 pub type CmdResult<T> = Result<T, CmdError>;
 
@@ -22,32 +25,141 @@ pub async fn block<T: Send + 'static>(
         .map_err(CmdError::from)
 }
 
-/// clove's events (op progress, repo changes, conversation appends) go to every window.
-pub struct WindowSink(pub AppHandle);
+/// The machine the windows show: None for this computer.
+#[derive(Default)]
+pub struct Active(pub Mutex<Option<String>>);
+
+pub fn is_active(app: &AppHandle, machine: Option<&str>) -> bool {
+    app.state::<Active>()
+        .0
+        .lock()
+        .map(|a| a.as_deref() == machine)
+        .unwrap_or(true)
+}
+
+/// Events from one machine reach the windows while it is the one they show.
+pub struct WindowSink {
+    pub app: AppHandle,
+    pub machine: Option<String>,
+}
 
 impl Sink for WindowSink {
     fn emit(&self, event: &str, payload: Value) {
-        let _ = self.0.emit(event, payload);
+        if is_active(&self.app, self.machine.as_deref()) {
+            let _ = self.app.emit(event, payload);
+        }
     }
 }
 
-/// One of clove's commands (see `clove_api::COMMANDS`).
+/// One of clove's commands (see `clove_api::COMMANDS`), on this computer
+/// when `machine` is null, else on that machine.
 #[tauri::command]
-pub async fn call(app: AppHandle, cmd: String, args: Value) -> Result<Value, CmdError> {
-    tauri::async_runtime::spawn_blocking(move || run(&app, &cmd, args))
+pub async fn call(
+    app: AppHandle,
+    machine: Option<String>,
+    cmd: String,
+    args: Value,
+) -> Result<Value, CmdError> {
+    tauri::async_runtime::spawn_blocking(move || run(&app, machine.as_deref(), &cmd, args))
         .await
         .map_err(|e| CmdError::from(e.to_string()))?
 }
 
-pub fn run(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, CmdError> {
-    let sink: Arc<dyn Sink> = Arc::new(WindowSink(app.clone()));
-    clove_api::dispatch(cmd, args, &sink)
+pub fn run(app: &AppHandle, machine: Option<&str>, cmd: &str, args: Value) -> Result<Value, CmdError> {
+    match machine {
+        None => {
+            let sink: Arc<dyn Sink> = Arc::new(WindowSink {
+                app: app.clone(),
+                machine: None,
+            });
+            clove_api::dispatch(cmd, args, &sink)
+        }
+        Some(m) => remote::client(app, m).map_err(CmdError::from)?.call(cmd, args),
+    }
 }
 
-fn run_as<T: serde::de::DeserializeOwned>(app: &AppHandle, cmd: &str, args: Value) -> anyhow::Result<T> {
-    let v = run(app, cmd, args).map_err(|e| anyhow::anyhow!(e.message))?;
+fn run_as<T: serde::de::DeserializeOwned>(
+    app: &AppHandle,
+    machine: Option<&str>,
+    cmd: &str,
+    args: Value,
+) -> anyhow::Result<T> {
+    let v = run(app, machine, cmd, args).map_err(|e| anyhow::anyhow!(e.message))?;
     Ok(serde_json::from_value(v)?)
 }
+
+// ---- machines ----
+
+#[tauri::command]
+pub async fn machines() -> CmdResult<Vec<Machine>> {
+    block(machines::list).await
+}
+
+/// Adds a machine, or saves one under `previous` (renaming it when the
+/// name changed).
+#[tauri::command]
+pub async fn machine_save(
+    app: AppHandle,
+    previous: Option<String>,
+    machine: Machine,
+) -> CmdResult<Vec<Machine>> {
+    block(move || {
+        let m = Machine {
+            name: machine.name.trim().to_string(),
+            ssh: machine.ssh.trim().to_string(),
+            clove: machine.clove.filter(|c| !c.trim().is_empty()),
+            icon: machine.icon.filter(|c| !c.trim().is_empty()),
+            color: machine.color.filter(|c| !c.trim().is_empty()),
+        };
+        if let Some(p) = &previous {
+            remote::forget(&app, p);
+        }
+        machines::save_as(previous.as_deref(), m)?;
+        machines::list()
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn machine_remove(app: AppHandle, name: String) -> CmdResult<Vec<Machine>> {
+    block(move || {
+        remote::forget(&app, &name);
+        machines::remove(&name)?;
+        machines::list()
+    })
+    .await
+}
+
+/// Installs clove's latest release on the machine over ssh.
+#[tauri::command]
+pub async fn machine_install(app: AppHandle, name: String) -> CmdResult<Vec<Machine>> {
+    block(move || {
+        remote::forget(&app, &name);
+        clove_api::install::install(&name, None)?;
+        machines::list()
+    })
+    .await
+}
+
+/// Connects (or reuses the connection) and returns who answered.
+#[tauri::command]
+pub async fn machine_connect(app: AppHandle, name: String) -> CmdResult<clove_api::Hello> {
+    block(move || Ok(remote::client(&app, &name)?.hello.clone())).await
+}
+
+/// Which machine the windows show; events from the others are dropped.
+#[tauri::command]
+pub fn set_active_machine(app: AppHandle, machine: Option<String>) {
+    if let Ok(mut a) = app.state::<Active>().0.lock() {
+        *a = machine;
+    }
+}
+
+fn machine(name: Option<&str>) -> anyhow::Result<Option<Machine>> {
+    name.map(machines::get).transpose()
+}
+
+// ---- this computer ----
 
 #[tauri::command]
 pub async fn installed_apps() -> CmdResult<Vec<String>> {
@@ -63,21 +175,68 @@ pub async fn open_url(url: String) -> CmdResult<()> {
         if !(lower.starts_with("https://") || lower.starts_with("http://")) {
             anyhow::bail!("not a web link: {url}");
         }
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        clove_core::util::output(Command::new(opener).arg(&url))?;
-        Ok(())
+        open_link(&url)
     })
     .await
 }
 
+fn open_link(url: &str) -> anyhow::Result<()> {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    clove_core::util::output(Command::new(opener).arg(url))?;
+    Ok(())
+}
+
 /// Opens a folder in an editor, a terminal, or the file manager (`finder`).
+/// On another machine: editors through their SSH remote, terminals through
+/// `ssh -t`; the file manager can't reach it.
 #[tauri::command]
-pub async fn open_in(path: PathBuf, app: String) -> CmdResult<()> {
-    block(move || clove_core::open_with::open(&path, &app)).await
+pub async fn open_in(path: PathBuf, app: String, machine: Option<String>) -> CmdResult<()> {
+    block(move || match self::machine(machine.as_deref())? {
+        None => clove_core::open_with::open(&path, &app),
+        Some(m) => open_remote(&m, &path, &app),
+    })
+    .await
+}
+
+fn open_remote(m: &Machine, path: &Path, app: &str) -> anyhow::Result<()> {
+    let p = path.to_string_lossy();
+    match app {
+        "vscode" => open_link(&format!("vscode://vscode-remote/ssh-remote+{}{p}", m.ssh)),
+        "cursor" => open_link(&format!("cursor://vscode-remote/ssh-remote+{}{p}", m.ssh)),
+        "zed" => {
+            let cli = if cfg!(target_os = "macos") {
+                PathBuf::from("/Applications/Zed.app/Contents/MacOS/cli")
+            } else {
+                clove_core::util::which("zed")
+                    .or_else(|| clove_core::util::which("zeditor"))
+                    .ok_or_else(|| anyhow::anyhow!("zed isn't installed"))?
+            };
+            Command::new(cli).arg(format!("ssh://{}{p}", m.ssh)).spawn()?;
+            Ok(())
+        }
+        "finder" => anyhow::bail!("{} is on {}: the file manager here can't open it", p, m.name),
+        terminal => ssh_in_terminal(
+            m,
+            terminal,
+            &format!("cd {} && exec \"${{SHELL:-/bin/sh}}\" -l", sh_quote(&p)),
+            "shell",
+        ),
+    }
+}
+
+/// Opens `terminal` here running `remote` on the machine through `ssh -t`.
+fn ssh_in_terminal(m: &Machine, terminal: &str, remote: &str, label: &str) -> anyhow::Result<()> {
+    let script = format!(
+        "#!/bin/sh\nexec ssh -t {} -- {}\n",
+        sh_quote(&m.ssh),
+        sh_quote(remote)
+    );
+    let path = write_script(&format!("{}-{label}", m.name), &script)?;
+    clove_core::open_with::run_in_terminal(terminal, &clove_core::util::home(), &path)
 }
 
 fn write_script(name: &str, body: &str) -> anyhow::Result<PathBuf> {
@@ -98,11 +257,6 @@ fn write_script(name: &str, body: &str) -> anyhow::Result<PathBuf> {
     std::fs::write(&path, body)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
     Ok(path)
-}
-
-/// Single-quotes a word for a POSIX shell.
-fn sh_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
 }
 
 fn login_shell() -> &'static str {
@@ -129,13 +283,28 @@ pub async fn resolve_in_terminal(
     root: PathBuf,
     name: String,
     terminal: String,
+    machine: Option<String>,
 ) -> CmdResult<()> {
     block(move || {
         let plan: ResolvePlan = run_as(
             &app,
+            machine.as_deref(),
             "resolve_plan",
             serde_json::json!({ "root": root, "name": name }),
         )?;
+        if let Some(m) = self::machine(machine.as_deref())? {
+            let inner = format!(
+                "{} \"$(printf %s {} | base64 -d)\"",
+                plan.resolver,
+                base64(&plan.prompt)
+            );
+            let remote = format!(
+                "cd {} && exec \"${{SHELL:-/bin/sh}}\" -ilc {}",
+                sh_quote(&plan.cwd.to_string_lossy()),
+                sh_quote(&inner)
+            );
+            return ssh_in_terminal(&m, &terminal, &remote, &format!("resolve-{name}"));
+        }
         let q = |p: &Path| sh_quote(&p.to_string_lossy());
         let prompt_file = write_script(&format!("{name}-prompt"), &plan.prompt)?;
         let script = format!(
@@ -181,11 +350,21 @@ pub fn copy_text(app: tauri::AppHandle, text: String) -> CmdResult<()> {
 
 /// Opens a config file in the default text editor (`xdg-open` on Linux),
 /// creating it from the shared template first so CLI, TUI and app start from
-/// the same file.
+/// the same file. On another machine, `$EDITOR` there in a terminal here.
 #[tauri::command]
-pub async fn edit_config(path: PathBuf) -> CmdResult<()> {
+pub async fn edit_config(app: AppHandle, path: PathBuf, machine: Option<String>) -> CmdResult<()> {
     block(move || {
-        clove_core::config::ensure_file(&path)?;
+        run(
+            &app,
+            machine.as_deref(),
+            "ensure_config",
+            serde_json::json!({ "path": path }),
+        )
+        .map_err(|e| anyhow::anyhow!(e.message))?;
+        if let Some(m) = self::machine(machine.as_deref())? {
+            let remote = format!("exec \"${{EDITOR:-vi}}\" {}", sh_quote(&path.to_string_lossy()));
+            return ssh_in_terminal(&m, "terminal", &remote, "config");
+        }
         if cfg!(target_os = "macos") {
             clove_core::util::output(Command::new("open").arg("-t").arg(&path))?;
             Ok(())
@@ -206,9 +385,28 @@ struct ResumePlan {
 /// Rejoins a session in the user's terminal: its agent's resume command in
 /// the folder it ran in, through the login shell so the agent is on PATH.
 #[tauri::command]
-pub async fn resume_session(app: AppHandle, id: String, terminal: String) -> CmdResult<String> {
+pub async fn resume_session(
+    app: AppHandle,
+    id: String,
+    terminal: String,
+    machine: Option<String>,
+) -> CmdResult<String> {
     block(move || {
-        let plan: ResumePlan = run_as(&app, "resume_plan", serde_json::json!({ "id": id }))?;
+        let plan: ResumePlan = run_as(
+            &app,
+            machine.as_deref(),
+            "resume_plan",
+            serde_json::json!({ "id": id }),
+        )?;
+        if let Some(m) = self::machine(machine.as_deref())? {
+            let remote = format!(
+                "cd {} && exec \"${{SHELL:-/bin/sh}}\" -ilc {}",
+                sh_quote(&plan.cwd.to_string_lossy()),
+                sh_quote(&plan.command)
+            );
+            ssh_in_terminal(&m, &terminal, &remote, &format!("resume-{id}"))?;
+            return Ok(format!("ssh {} -- {}", m.ssh, plan.shell));
+        }
         let path = write_script(&format!("resume-{id}"), &resume_script(&plan.cwd, &plan.command))?;
         clove_core::open_with::run_in_terminal(&terminal, &plan.cwd, &path)?;
         Ok(plan.shell)
@@ -226,6 +424,23 @@ fn resume_script(cwd: &Path, cmd: &str) -> String {
     )
 }
 
+fn base64(s: &str) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let b = s.as_bytes();
+    let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -233,5 +448,14 @@ mod tests {
         let s = super::resume_script("/w/it's here".as_ref(), "claude --resume s-1");
         assert!(s.contains(r"cd '/w/it'\''s here' || exit 1"), "{s}");
         assert!(s.contains("-ilc 'claude --resume s-1'"), "{s}");
+    }
+
+    #[test]
+    fn base64_matches_the_standard_alphabet() {
+        assert_eq!(super::base64(""), "");
+        assert_eq!(super::base64("f"), "Zg==");
+        assert_eq!(super::base64("fo"), "Zm8=");
+        assert_eq!(super::base64("foo"), "Zm9v");
+        assert_eq!(super::base64("hello, world"), "aGVsbG8sIHdvcmxk");
     }
 }

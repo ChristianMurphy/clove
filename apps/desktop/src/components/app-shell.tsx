@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { useHotkey } from "@/hooks/use-hotkey";
 import { cycleAppearance } from "@/hooks/use-theme";
 import { listen } from "@/lib/bridge";
+import { useMachine } from "@/lib/machine";
 import { setPrefs, usePrefs } from "@/lib/prefs";
 import {
   keys,
@@ -32,6 +33,7 @@ import { AdoptDialog, RemoveWorktreeDialog } from "./worktree-dialogs";
 
 export function AppShell() {
   const navigate = useNavigate();
+  const machine = useMachine();
   useRepoChanges();
   useAutoPruneToasts();
   useAgentsUpdateToasts();
@@ -95,7 +97,7 @@ export function AppShell() {
           <Sidebar compact={collapsed} />
         </div>
         <main className="relative mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-background shadow-[var(--pane-shadow)]">
-          <div className="route-view flex min-h-0 flex-1 flex-col">
+          <div key={machine ?? ""} className="route-view flex min-h-0 flex-1 flex-col">
             <Outlet />
           </div>
           <OpsPanel />

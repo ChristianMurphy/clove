@@ -19,6 +19,7 @@ const ORDER = [
   "suggestions",
   "cleanup",
   "agents",
+  "machines",
   "internals",
   "limits",
   "benchmarks",

@@ -17,8 +17,10 @@ import type {
   CloneSessions,
   ConversationPage,
   Discovered,
+  Hello,
   InitPreview,
   Layer,
+  Machine,
   MergeCheck,
   OpRequest,
   OtherWorktree,
@@ -117,6 +119,12 @@ export type Commands = {
   restart_app: { args: None; result: null };
   open_release: { args: { url: string }; result: null };
   open_url: { args: { url: string }; result: null };
+  machines: { args: None; result: Machine[] };
+  machine_save: { args: { previous: string | null; machine: Machine }; result: Machine[] };
+  machine_remove: { args: { name: string }; result: Machine[] };
+  machine_connect: { args: { name: string }; result: Hello };
+  machine_install: { args: { name: string }; result: Machine[] };
+  set_active_machine: { args: { machine: string | null }; result: null };
   open_main: { args: { route?: string; action?: string }; result: null };
   hide_popover: { args: None; result: null };
   quit: { args: None; result: null };

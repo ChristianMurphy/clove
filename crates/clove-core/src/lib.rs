@@ -29,6 +29,7 @@ mod layout;
 #[cfg(test)]
 mod lifecycle_tests;
 pub mod lineage;
+pub mod machines;
 pub mod memo;
 pub(crate) mod names;
 pub mod open_with;

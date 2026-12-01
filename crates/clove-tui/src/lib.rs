@@ -144,6 +144,14 @@ pub fn run(start_dir: &Path) -> Result<()> {
     }
     drop(term);
 
+    if let Some(Exit::On(name)) = &app.exit {
+        let m = clove_core::machines::get(name)?;
+        let status = m.ssh(&["tui".into()], true).status();
+        if let Err(e) = status {
+            eprintln!("clove: run ssh: {e}");
+        }
+        return run(start_dir);
+    }
     if let Some(Exit::CdThen(path, args)) = &app.exit
         && let Some(f) = std::env::var_os("CLOVE_CD_FILE")
     {

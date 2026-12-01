@@ -91,6 +91,8 @@ pub enum Exit {
     /// cd to the path, then run `clove <args>` there (removing the clone the
     /// shell was standing in, which keeps its volume busy).
     CdThen(PathBuf, Vec<String>),
+    /// Open the TUI on that machine over ssh, then come back here.
+    On(String),
 }
 
 /// Reload interval while the filesystem watcher runs: it covers clones, the
@@ -928,6 +930,7 @@ impl App {
             Modal::Close(f) => self.close_key(f, k),
             Modal::Gc(g) => self.gc_key(g, k),
             Modal::Doctor(d) => self.doctor_key(d, k),
+            Modal::Machines(v) => self.machines_key(v, k),
             Modal::Suggest(v) => self.suggest_key(v, k),
             Modal::Removals(v) => self.removals_key(v, k),
             Modal::Trash(v) => self.trash_key(v, k),

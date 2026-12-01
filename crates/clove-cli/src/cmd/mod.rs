@@ -8,6 +8,7 @@ mod goto;
 mod hook;
 pub(crate) mod init;
 mod list;
+mod machines;
 mod mount;
 mod new;
 mod prs;
@@ -87,6 +88,9 @@ pub fn run(ctx: &Ctx, cmd: Option<&Cmd>) -> Result<()> {
         Cmd::Hook(a) => hook::hook(a),
         Cmd::ShellInit(a) => shell_init::shell_init(a),
         Cmd::Tui => tui(ctx),
+        Cmd::Machines(a) => machines::machines(ctx, a),
+        Cmd::On(a) => machines::on(ctx, a),
+        Cmd::Serve(_) => clove_api::serve::run(),
         Cmd::Upgrade(a) => service::upgrade(ctx, a),
     }
 }

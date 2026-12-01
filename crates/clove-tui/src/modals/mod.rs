@@ -9,6 +9,7 @@ pub mod gc;
 pub mod help;
 pub mod job;
 pub mod log;
+pub mod machines;
 pub mod new;
 pub mod procs;
 pub mod remove;

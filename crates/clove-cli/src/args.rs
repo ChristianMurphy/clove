@@ -195,6 +195,15 @@ pub enum Cmd {
     /// Terminal UI: repos, clones, live progress. Bare `clove` opens it too.
     #[command(alias = "ui")]
     Tui,
+    /// Other computers you run clove on over SSH, for `clove on` and the app.
+    #[command(args_conflicts_with_subcommands = true)]
+    Machines(MachinesArgs),
+    /// Run clove on another machine over SSH: `clove on lab ls`. No command
+    /// opens its TUI.
+    On(OnArgs),
+    /// Answer clove's desktop app on another computer: one JSON request per
+    /// line on stdin, replies and events on stdout. The app starts it over ssh.
+    Serve(ServeArgs),
     /// Upgrade clove (and the app) with Homebrew, then restart the service.
     /// Other installs get the download link.
     Upgrade(UpgradeArgs),
@@ -825,6 +834,57 @@ pub struct SpareArgs {
 pub struct ServiceArgs {
     #[command(subcommand)]
     pub action: ServiceAction,
+}
+
+#[derive(Args)]
+pub struct MachinesArgs {
+    #[command(subcommand)]
+    pub action: Option<MachinesAction>,
+}
+
+#[derive(Subcommand)]
+pub enum MachinesAction {
+    /// Add a machine, or change the one with that name.
+    Add {
+        name: String,
+        /// The ssh destination: a Host from ~/.ssh/config, or user@host.
+        ssh: String,
+        /// clove's path there, when its login shell doesn't find it.
+        #[arg(long, value_name = "PATH")]
+        clove: Option<String>,
+        /// The app's icon for it, e.g. server, laptop, desktop, cloud, home, database.
+        #[arg(long)]
+        icon: Option<String>,
+        /// The app's colour for it: bottle, sage, teal, blue, plum, red, amber, slate.
+        #[arg(long)]
+        color: Option<String>,
+    },
+    /// Give a machine another name.
+    Rename { name: String, new_name: String },
+    /// Forget a machine.
+    #[command(visible_alias = "rm")]
+    Remove { name: String },
+    /// Connect and show the clove version and system it runs.
+    Check { name: String },
+    /// Install clove's latest release there, in ~/.local/bin, over ssh.
+    /// Needs curl or wget there; system packages are `clove on <name> doctor`'s.
+    Install { name: String },
+}
+
+#[derive(Args)]
+pub struct OnArgs {
+    /// A name from `clove machines`.
+    pub machine: String,
+    /// The clove command to run there, with its arguments.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    pub args: Vec<String>,
+}
+
+#[derive(Args)]
+pub struct ServeArgs {
+    /// Talk over stdin and stdout (the only transport so far).
+    #[arg(long, required = true)]
+    pub stdio: bool,
 }
 
 #[derive(Args)]

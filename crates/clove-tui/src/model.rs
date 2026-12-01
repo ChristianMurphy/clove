@@ -762,6 +762,8 @@ pub enum Modal {
     Fork(ForkForm),
     Gc(GcView),
     Doctor(DoctorView),
+    /// Other computers to open clove on (`M`).
+    Machines(crate::modals::machines::MachinesView),
     Suggest(crate::modals::suggest::SuggestView),
     Settings(SettingsView),
     /// A clone's changes against its base.

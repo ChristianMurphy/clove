@@ -181,6 +181,9 @@ branch back.
     clove config                   # settings and the files they come from
     clove suggest                  # setup steps learned from agent sessions in clones
     clove init / clove deinit      # set a repo up, or remove clove from it (ask the user first)
+    clove machines                 # other computers clove runs on over ssh (add, rename, check)
+    clove on <machine> <command>   # run a clove command on one of them, e.g. `clove on lab ls --json`
+    clove serve --stdio            # what the desktop app runs over ssh; not for direct use
 
 Every command takes `--json`. Output for people goes to stderr; with
 `--json`, stdout carries only JSON.

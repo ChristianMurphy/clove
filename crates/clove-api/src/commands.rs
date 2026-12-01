@@ -1,5 +1,5 @@
-//! The commands the app sends, as plain functions the desktop app runs in
-//! process.
+//! The commands the app sends, as plain functions: the desktop app runs them
+//! in process, `clove serve --stdio` for an app on another computer.
 
 use crate::Sink;
 use anyhow::Result;

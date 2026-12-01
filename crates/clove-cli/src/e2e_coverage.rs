@@ -11,7 +11,10 @@ const README: &str = "crates/clove-cli/tests/e2e/README.md";
 
 /// Commands and flags no scenario can drive, and why. Keep it short: a fake
 /// on PATH (`bin:` in a scenario) or an env variable usually does the job.
-const UNTESTED: &[(&str, &str)] = &[("clove tui", "interactive: needs a terminal")];
+const UNTESTED: &[(&str, &str)] = &[
+    ("clove tui", "interactive: needs a terminal"),
+    ("clove machines install", "downloads a release from GitHub"),
+];
 
 #[derive(Default)]
 struct Seen {

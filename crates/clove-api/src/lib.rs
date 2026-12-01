@@ -1,9 +1,12 @@
-//! What the desktop app asks of clove, by command name with JSON arguments:
-//! the app calls [`dispatch`] in process. Plain functions, so other front
-//! ends can call them too.
+//! What the desktop app asks of clove, by command name with JSON arguments.
+//! The app calls [`dispatch`] in process for this computer, and through
+//! `ssh <machine> clove serve --stdio` ([`serve`]) for another one.
 
+pub mod client;
 pub mod commands;
+pub mod install;
 pub mod ops;
+pub mod serve;
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
@@ -12,7 +15,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Where events go: the app's windows.
+/// Bumped when a command's arguments or results change shape, so an app
+/// and a remote clove that disagree say so instead of failing oddly.
+pub const PROTOCOL: u32 = 1;
+
+/// Where events go: the app's windows, or the serve connection.
 pub trait Sink: Send + Sync {
     fn emit(&self, event: &str, payload: Value);
 }
@@ -49,6 +56,30 @@ impl From<String> for CmdError {
             message,
             users: vec![],
         }
+    }
+}
+
+/// Who answers: sent first by `clove serve`, so the app can check the
+/// protocol and show which machine and version it talks to.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Hello {
+    pub protocol: u32,
+    pub version: String,
+    pub os: String,
+    pub host: String,
+    pub home: PathBuf,
+}
+
+pub fn hello() -> Hello {
+    Hello {
+        protocol: PROTOCOL,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        os: std::env::consts::OS.to_string(),
+        host: std::process::Command::new("hostname")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default(),
+        home: clove_core::util::home(),
     }
 }
 
