@@ -67,7 +67,13 @@ export function mockSuggestions(root: string, repo: string, clones: string[]): S
             {
               clones: some(3),
               fixes: 1,
-              commands: [{ text: "pnpm --filter '@acme/api^...' build", count: 3 }],
+              commands: [
+                { text: "pnpm --filter '@acme/api^...' build", count: 3 },
+                {
+                  text: "cd /Users/me/dev/mono.clove/feature-billing-retry/mono/packages/api && pnpm exec tsc -p tsconfig.build.json --noEmit",
+                  count: 2,
+                },
+              ],
               errors: [
                 {
                   text: 'Error: Failed to resolve import "@acme/shared" from "src/routes.ts". Does the file exist?',
