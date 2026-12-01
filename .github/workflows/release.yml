@@ -90,9 +90,10 @@ jobs:
 
   notarized:
     # Apple's verdicts on the CLI binaries; red here means a rejection.
+    # Through Apple's web API, so it doesn't wait for one of the few macOS runners.
     needs: [signing, release]
     if: needs.signing.outputs.on == 'true'
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -103,11 +104,7 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: |
-          for f in notary-*.id; do
-            echo "== ${f#notary-}"
-            scripts/ci/notarize.sh wait "$(cat "$f")"
-          done
+        run: scripts/ci/notary-wait.py $(cat notary-*.id)
 
   app:
     # After the release, so a slow notarization delays only the app.
