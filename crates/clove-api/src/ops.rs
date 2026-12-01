@@ -1,23 +1,13 @@
 //! Long operations (init, refresh, new, remove, deinit) run on their own
-//! thread and stream clove's progress events to every window.
+//! thread and stream clove's progress events to the sink.
 
-use crate::commands::{CmdError, CmdResult, err};
+use crate::{CmdError, Sink, json};
 use clove_core::{Clove, Event, NewOptions, RemoveOptions};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter};
-
-/// Runs blocking work off the async runtime and flattens the error for the frontend.
-pub async fn block<T: Send + 'static>(
-    f: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
-) -> CmdResult<T> {
-    tauri::async_runtime::spawn_blocking(f)
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(err)
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -152,53 +142,51 @@ fn now_ms() -> u64 {
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// Starts an operation and returns its id at once. Every window hears
+/// Starts an operation and returns its id at once. The sink hears
 /// `op-started`, then `op-event` for progress and `op-finished` for the outcome.
-#[tauri::command]
-pub fn start_op(app: AppHandle, op: OpRequest) -> CmdResult<String> {
+pub fn start_op(sink: Arc<dyn Sink>, op: OpRequest) -> anyhow::Result<String> {
     let id = format!("op-{}-{}", now_ms(), NEXT.fetch_add(1, Ordering::Relaxed));
-    let thread_id = id.clone();
-    let _ = app.emit(
+    sink.emit(
         "op-started",
-        OpStarted {
+        json(&OpStarted {
             id: id.clone(),
             at: now_ms(),
             op: op.clone(),
-        },
+        }),
     );
+    let thread_id = id.clone();
     std::thread::Builder::new()
         .name(format!("clove-{id}"))
         .spawn(move || {
             let id = thread_id;
-            let events_app = app.clone();
+            let events = sink.clone();
             let events_id = id.clone();
             let reporter = move |event: Event| {
-                let _ = events_app.emit(
+                events.emit(
                     "op-event",
-                    OpEvent {
+                    json(&OpEvent {
                         id: events_id.clone(),
                         at: now_ms(),
                         event,
-                    },
+                    }),
                 );
             };
             let res = run(&op, &reporter);
             let (ok, error, result) = match res {
                 Ok(v) => (true, None, v),
-                Err(e) => (false, Some(err(e)), serde_json::Value::Null),
+                Err(e) => (false, Some(CmdError::from(e)), serde_json::Value::Null),
             };
-            let _ = app.emit(
+            sink.emit(
                 "op-finished",
-                OpFinished {
+                json(&OpFinished {
                     id,
                     at: now_ms(),
                     ok,
                     error,
                     result,
-                },
+                }),
             );
-        })
-        .map_err(|e| e.to_string())?;
+        })?;
     Ok(id)
 }
 
