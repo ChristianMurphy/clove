@@ -31,6 +31,8 @@ export const api = {
   repoCandidates: () => invoke("repo_candidates"),
   initPreview: (dir: string) => invoke("init_preview", { dir }),
   installedApps: () => invoke("installed_apps"),
+  /** The app's own icon as a data URL, or null to keep the glyph. */
+  appIcon: (id: AppId) => invoke("app_icon", { id }),
   machines: () => invoke("machines"),
   /** Adds a machine, or saves the one named `previous` (renaming it). */
   saveMachine: (previous: string | null, machine: Machine) => invoke("machine_save", { previous, machine }),

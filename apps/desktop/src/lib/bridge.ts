@@ -11,6 +11,7 @@ import { activeMachine } from "./machine";
 /** Commands this app answers itself, whatever machine it shows. */
 const APP_COMMANDS = new Set<string>([
   "installed_apps",
+  "app_icon",
   "open_in",
   "open_url",
   "copy_text",

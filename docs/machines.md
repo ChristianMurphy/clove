@@ -27,9 +27,10 @@ Opening a clone from another machine:
 
 | target | how |
 |---|---|
-| VS Code, Cursor | their SSH remote (`vscode://vscode-remote/ssh-remote+<ssh>/<path>`) |
+| VS Code, VS Code Insiders, Cursor, Windsurf, VSCodium | their SSH remote (`vscode://vscode-remote/ssh-remote+<ssh>/<path>`, each with its own scheme) |
 | Zed | `zed ssh://<ssh>/<path>` |
 | a terminal | `ssh -t <ssh>`, in the clone, with your login shell |
+| JetBrains IDEs, Sublime Text, Xcode | not offered: they can't open a folder over ssh |
 | Finder | refused: the files are on the other machine |
 
 Resuming an agent session and resolving update conflicts open a terminal the same way, through `ssh -t`.

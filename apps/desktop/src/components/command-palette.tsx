@@ -36,12 +36,14 @@ import {
 import { useCloneActions } from "@/hooks/use-clone-actions";
 import { api } from "@/lib/api";
 import type { CloneActionId } from "@/lib/clone-actions";
+import { useMachine } from "@/lib/machine";
 import { startOp } from "@/lib/ops";
 import { MOD } from "@/lib/platform";
-import { APP_LABELS, EDITORS, setPrefs, TERMINALS, usePrefs } from "@/lib/prefs";
+import { APP_LABELS, EDITORS, offeredApps, setPrefs, TERMINALS, usePrefs } from "@/lib/prefs";
 import {
   checkPrs,
   keys,
+  openIn,
   useCheckUpgradeNow,
   useInstalledApps,
   useRepos,
@@ -221,8 +223,16 @@ function RootPage({ go, close }: { go: (p: Page) => void; close: () => void }) {
             <Cpu /> Processes using {current.name}'s clones…
           </CommandItem>
         )}
+        {current && (
+          <CommandItem
+            value={`open ${current.name} in editor ${APP_LABELS[prefs.editor]}`}
+            onSelect={run(() => void openIn(current.root, prefs.editor))}
+          >
+            <Code /> Open {current.name} in {APP_LABELS[prefs.editor]}
+          </CommandItem>
+        )}
         <CommandItem value="open with editor terminal preferences" onSelect={() => go({ kind: "apps" })}>
-          <Settings2 /> Open clones with…
+          <Settings2 /> Open with…
           <CommandShortcut className="tracking-normal">
             {APP_LABELS[prefs.editor]}, {APP_LABELS[prefs.terminal]}
           </CommandShortcut>
@@ -302,11 +312,11 @@ function ClonePage({ repo, clone: c, close }: { repo: RepoSummary; clone: CloneI
 function AppsPage({ close }: { close: () => void }) {
   const prefs = usePrefs();
   const { data: installed } = useInstalledApps();
-  const has = (a: string) => !installed || installed.includes(a as never);
+  const machine = useMachine();
   return (
     <>
       <CommandGroup heading="Editor">
-        {EDITORS.filter(has).map((a) => (
+        {offeredApps(EDITORS, installed, machine).map((a) => (
           <CommandItem
             key={a}
             value={`editor ${a}`}
@@ -321,7 +331,7 @@ function AppsPage({ close }: { close: () => void }) {
         ))}
       </CommandGroup>
       <CommandGroup heading="Terminal">
-        {TERMINALS.filter(has).map((a) => (
+        {offeredApps(TERMINALS, installed, machine).map((a) => (
           <CommandItem
             key={a}
             value={`terminal ${a}`}

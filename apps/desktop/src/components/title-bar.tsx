@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
-import { ArrowUpCircle, ChevronRight, Loader, Monitor, Moon, PanelLeft, Search, Sun } from "lucide-react";
+import { Activity, ArrowUpCircle, ChevronRight, Loader, Monitor, Moon, PanelLeft, Search, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { cycleAppearance } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
@@ -9,9 +9,10 @@ import { useMachine } from "@/lib/machine";
 import { useOps } from "@/lib/ops";
 import { isMac } from "@/lib/platform";
 import { setPrefs, usePrefs } from "@/lib/prefs";
-import { useRepo, useService, useUpgrade } from "@/lib/queries";
+import { useClones, useRepo, useService, useUpgrade } from "@/lib/queries";
 import { getUi, setUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
+import { AppPicker } from "./app-picker";
 import { Glyph } from "./glyph";
 import { machineColor, machineIcon } from "./machine-switcher";
 import { Shortcut } from "./shortcut";
@@ -39,7 +40,7 @@ const PAGES: Record<string, string> = {
  * the middle, what clove is doing on the right. All of it drags the window.
  */
 /** Words beside a title-bar icon: shown only when the bar has room for them. */
-const WIDE = "hidden @min-[1100px]:inline";
+const WIDE = "hidden @min-[1400px]:inline";
 
 export function TitleBar() {
   const collapsed = usePrefs().sidebarCollapsed;
@@ -68,15 +69,18 @@ export function TitleBar() {
         </BarButton>
         <Crumbs />
       </div>
-      <button
-        type="button"
-        onClick={() => setUi({ palette: true })}
-        className="flex h-[26px] w-[clamp(220px,32vw,420px)] items-center gap-2 rounded-md border border-sidebar-line bg-background/50 px-2.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground"
-      >
-        <Search className="size-3.5 shrink-0" />
-        <span className="flex-1 truncate text-left">Search or run a command</span>
-        <Shortcut keys="mod+k" className="[&_kbd]:h-4 [&_kbd]:min-w-4 [&_kbd]:text-[10px]" />
-      </button>
+      <div data-tauri-drag-region className="flex min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setUi({ palette: true })}
+          className="flex h-[26px] w-[clamp(180px,24vw,420px)] @min-[1000px]:w-[clamp(220px,32vw,420px)] items-center gap-2 rounded-md border border-sidebar-line bg-background/50 px-2.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground"
+        >
+          <Search className="size-3.5 shrink-0" />
+          <span className="flex-1 truncate text-left">Search or run a command</span>
+          <Shortcut keys="mod+k" className="[&_kbd]:h-4 [&_kbd]:min-w-4 [&_kbd]:text-[10px]" />
+        </button>
+        <OpenHere />
+      </div>
       <div data-tauri-drag-region className="flex min-w-0 items-center justify-end gap-3 whitespace-nowrap">
         <Upgrade />
         <Running />
@@ -140,10 +144,40 @@ function Crumbs() {
 
 const CRUMB = "truncate rounded px-1 py-0.5 transition-colors hover:bg-foreground/[0.06] hover:text-foreground";
 
-/** Operations in flight; opens the activity panel. */
+/** "Open in" for what's on screen: the open clone, else the repo's root. */
+function OpenHere() {
+  const params = useParams({ strict: false }) as { repoId?: string; clone?: string };
+  const { repo } = useRepo(params.repoId);
+  const clone = useClones(params.clone ? repo?.root : undefined).data?.find((c) => c.name === params.clone);
+  const target = params.clone
+    ? clone && { path: clone.path, name: clone.name }
+    : repo && { path: repo.root, name: repo.name };
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      <AppPicker kind="editor" target={target ?? null} />
+      <AppPicker kind="terminal" target={target ?? null} />
+    </div>
+  );
+}
+
+/** Operations in flight, or once they're done, a way back to them; opens the activity panel. */
 function Running() {
-  const running = useOps().filter((o) => o.status === "running");
-  if (running.length === 0) return null;
+  const ops = useOps();
+  const running = ops.filter((o) => o.status === "running");
+  const failed = ops.some((o) => o.status === "error");
+  if (running.length === 0) {
+    if (ops.length === 0) return null;
+    return (
+      <span className="relative flex">
+        <BarButton label="Recent activity" onClick={() => setUi({ activity: !getUi().activity })}>
+          <Activity />
+        </BarButton>
+        {failed && (
+          <span className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-destructive ring-[1.5px] ring-sidebar" />
+        )}
+      </span>
+    );
+  }
   return (
     <button
       type="button"
