@@ -33,7 +33,7 @@ export function SuggestionsBadge({ root }: { root: string }) {
         {n} setup suggestion{n === 1 ? "" : "s"}
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] max-w-[720px] gap-4 overflow-y-auto rounded-xl sm:max-w-[720px]">
+        <DialogContent className="max-h-[85vh] max-w-[720px] gap-4 overflow-y-auto overflow-x-hidden rounded-xl sm:max-w-[720px] [&>*]:min-w-0">
           <DialogHeader>
             <DialogTitle className="text-[15px]">Setup suggestions for {data.repo}</DialogTitle>
             <DialogDescription className="text-[13px] leading-relaxed">
@@ -42,7 +42,7 @@ export function SuggestionsBadge({ root }: { root: string }) {
               {data.clones === 1 ? "" : "s"}. Ask an agent to "tune clove for this repo" to test them first.
             </DialogDescription>
           </DialogHeader>
-          <ul className="flex flex-col gap-3" aria-label="Setup suggestions">
+          <ul className="flex min-w-0 flex-col gap-3" aria-label="Setup suggestions">
             {data.suggestions.map((s) => (
               <SuggestionCard key={s.name} root={root} s={s} />
             ))}
@@ -75,16 +75,16 @@ function SuggestionCard({ root, s }: { root: string; s: SetupSuggestion }) {
       .then(() => toast.success("Copied the step"))
       .catch((err) => toast.error("Couldn't copy", { description: String(err) }));
   return (
-    <li className="rounded-lg border p-3">
-      <div className="flex items-baseline gap-2">
-        <span className="font-mono text-[13px] font-medium">{s.name}</span>
+    <li className="min-w-0 rounded-lg border p-3">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className="break-all font-mono text-[13px] font-medium">{s.name}</span>
         <span className={cn("text-[12px]", CONFIDENCE[s.confidence])}>{s.confidence}</span>
         <span className="text-[12px] text-muted-foreground">
           {s.scope === "team" ? "fits .clove.toml" : "names this machine's paths"}
         </span>
       </div>
       <p className="mt-1 text-[12px] text-muted-foreground">{why.join(" · ")}</p>
-      <ul className="mt-2 flex flex-col gap-0.5 font-mono text-[11.5px]">
+      <ul className="mt-2 flex flex-col gap-0.5 font-mono text-[11.5px] [overflow-wrap:anywhere]">
         {e.commands.map((c) => (
           <li key={`c-${c.text}`}>
             <span className="text-muted-foreground">ran ×{c.count} </span>
@@ -99,10 +99,10 @@ function SuggestionCard({ root, s }: { root: string; s: SetupSuggestion }) {
         ))}
       </ul>
       <p className="mt-1 truncate text-[11.5px] text-muted-foreground">clones: {e.clones.join(", ")}</p>
-      <pre className="mt-2 overflow-x-auto rounded-md bg-muted/60 p-2 font-mono text-[11.5px] leading-relaxed">
+      <pre className="mt-2 whitespace-pre-wrap rounded-md bg-muted/60 p-2 font-mono text-[11.5px] leading-relaxed [overflow-wrap:anywhere]">
         {s.toml}
       </pre>
-      <div className="mt-2 flex items-center justify-end gap-2">
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
         <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-[12px]" onClick={copy}>
           <Copy className="size-3.5" />
           Copy
