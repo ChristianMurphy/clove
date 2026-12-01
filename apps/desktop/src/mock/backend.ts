@@ -22,6 +22,7 @@ import type {
   GoldenStatus,
   InitPreview,
   Layer,
+  Machine,
   NestedNote,
   OpRequest,
   Refs,
@@ -176,6 +177,7 @@ const procs = new Map<string, CloneProcess[]>([
 let serviceOn = true;
 let agentsState: "installed" | "outdated" | "missing" = "missing";
 let shellOn = false;
+let machines: Machine[] = [{ name: "homelab", ssh: "beelink", icon: "home", color: "teal" }];
 
 // A Homebrew install one release behind. `start_upgrade` "relaunches" (a
 // reload) on the new version, remembered for the browser tab's session.
@@ -1170,6 +1172,25 @@ const commands: CommandHandlers = {
   },
   installed_apps: (): AppId[] => ["terminal", "ghostty", "vscode", "cursor", "zed"],
   open_in: () => null,
+  machines: () => machines,
+  machine_save: (a) => {
+    machines = [...machines.filter((m) => m.name !== (a.previous ?? a.machine.name)), a.machine];
+    return machines;
+  },
+  machine_remove: (a) => {
+    machines = machines.filter((m) => m.name !== a.name);
+    return machines;
+  },
+  machine_connect: async (a) => {
+    await sleep(400);
+    if (!machines.some((m) => m.name === a.name)) throw new Error(`no machine named ${a.name}`);
+    return { protocol: 1, version: "0.1.37", os: "linux", host: a.name, home: "/home/me" };
+  },
+  machine_install: async () => {
+    await sleep(1500);
+    return machines;
+  },
+  set_active_machine: () => null,
   open_url: (a) => {
     window.open(a.url, "_blank");
     return null;

@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "./bridge";
-import type { AppId, Layer, OpRequest, Step } from "./types";
+import type { AppId, Layer, Machine, OpRequest, Step } from "./types";
 
 /**
  * clove-core leaves a step's defaults out of its JSON (an empty `watch` or
@@ -31,6 +31,15 @@ export const api = {
   repoCandidates: () => invoke("repo_candidates"),
   initPreview: (dir: string) => invoke("init_preview", { dir }),
   installedApps: () => invoke("installed_apps"),
+  machines: () => invoke("machines"),
+  /** Adds a machine, or saves the one named `previous` (renaming it). */
+  saveMachine: (previous: string | null, machine: Machine) => invoke("machine_save", { previous, machine }),
+  removeMachine: (name: string) => invoke("machine_remove", { name }),
+  /** Connects to a machine's clove (or reuses the connection): who answered. */
+  connectMachine: (name: string) => invoke("machine_connect", { name }),
+  /** Installs clove's latest release there over ssh. */
+  installClove: (name: string) => invoke("machine_install", { name }),
+  setActiveMachine: (machine: string | null) => invoke("set_active_machine", { machine }),
   openIn: (path: string, app: AppId) => invoke("open_in", { path, app }),
   copy: (text: string) => invoke("copy_text", { text }),
   resolveInTerminal: (root: string, name: string, terminal: AppId) =>

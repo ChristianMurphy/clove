@@ -159,6 +159,7 @@ impl App {
             Main::Undo => return self.undo(),
             Main::Timings => self.open_stats(),
             Main::Doctor => return self.open_doctor(),
+            Main::Machines => self.open_machines(),
             Main::Suggest => self.open_suggest(),
             Main::Upgrade => return self.upgrade_key(),
             Main::Settings => self.open_settings(),
@@ -518,6 +519,8 @@ pub enum Main {
     Undo,
     Timings,
     Doctor,
+    /// Other computers to open clove on.
+    Machines,
     /// Setup suggestions learned from agent sessions.
     Suggest,
     Upgrade,
@@ -669,6 +672,9 @@ pub const MAIN: &[Binding<Main>] = &[
     bind(&[Any(Char('D'))], "D", "doctor", Main::Doctor)
         .tip("check the setup: disk images, git, steps, golden image")
         .help("anywhere", "D", "doctor"),
+    bind(&[Any(Char('M'))], "M", "machines", Main::Machines)
+        .tip("open clove on another computer over ssh")
+        .help("anywhere", "M", "machines: clove on another computer"),
     bind(&[Any(Char('I'))], "I", "setup suggestions", Main::Suggest)
         .tip("steps the golden image could run: what agents ran by hand in clones")
         .help("anywhere", "I", "setup suggestions from agent sessions"),

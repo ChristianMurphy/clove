@@ -336,6 +336,7 @@ dependencies = [
  "anyhow",
  "clap",
  "clap_complete",
+ "clove-api",
  "clove-core",
  "clove-tui",
  "insta",

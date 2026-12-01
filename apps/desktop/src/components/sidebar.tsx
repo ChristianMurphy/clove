@@ -39,6 +39,7 @@ import { totalBytes } from "@/lib/trash";
 import type { RepoRef, RepoSummary } from "@/lib/types";
 import { getUi, setUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
+import { MachinesSection } from "./machine-switcher";
 import { Shortcut } from "./shortcut";
 import { Skeleton } from "./ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -75,6 +76,7 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
   return (
     <aside className="flex h-full shrink-0 flex-col" style={{ width: SIDEBAR }}>
       <nav className="mt-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+        <MachinesSection compact={compact} />
         <div
           className="group/section flex items-center justify-between overflow-hidden pr-4 pl-4 transition-[height] duration-200 ease-out"
           style={{ height: compact ? 8 : 24 }}
@@ -335,7 +337,7 @@ function useRepoDrag(roots: string[], compact: boolean) {
 }
 
 /** Text that fades out as the sidebar collapses; its space stays so nothing shifts. */
-function Fade({ compact, className, children }: { compact: boolean; className?: string; children: ReactNode }) {
+export function Fade({ compact, className, children }: { compact: boolean; className?: string; children: ReactNode }) {
   return (
     <span
       aria-hidden={compact || undefined}
@@ -361,7 +363,7 @@ type LinkTarget =
  * A sidebar row: icon slot, label, and whatever sits on the right. Its width
  * shrinks to the icon slot with the sidebar; the tooltip only shows then.
  */
-function Item({
+export function Item({
   compact,
   active = false,
   muted = false,

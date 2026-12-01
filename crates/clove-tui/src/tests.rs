@@ -3984,6 +3984,7 @@ fn bound(app: &App, k: KeyEvent) -> bool {
         Some(Modal::Sessions(_)) => find(sessions::KEYS, k).is_some(),
         Some(Modal::Gc(_)) => find(gc::KEYS, k).is_some(),
         Some(Modal::Doctor(_)) => find(doctor::KEYS, k).is_some(),
+        Some(Modal::Machines(_)) => find(crate::modals::machines::KEYS, k).is_some(),
         Some(Modal::Suggest(v)) if v.confirm => find(crate::modals::suggest::CONFIRM, k).is_some(),
         Some(Modal::Suggest(_)) => find(crate::modals::suggest::KEYS, k).is_some(),
         Some(Modal::Removals(_)) => find(log::KEYS, k).is_some(),

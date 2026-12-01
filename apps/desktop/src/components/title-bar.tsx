@@ -3,7 +3,9 @@ import { Link, useParams, useRouterState } from "@tanstack/react-router";
 import { ArrowUpCircle, ChevronRight, Loader, Monitor, Moon, PanelLeft, Search, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { cycleAppearance } from "@/hooks/use-theme";
+import { api } from "@/lib/api";
 import { isTauri } from "@/lib/bridge";
+import { useMachine } from "@/lib/machine";
 import { useOps } from "@/lib/ops";
 import { isMac } from "@/lib/platform";
 import { setPrefs, usePrefs } from "@/lib/prefs";
@@ -11,6 +13,7 @@ import { useRepo, useService, useUpgrade } from "@/lib/queries";
 import { getUi, setUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { Glyph } from "./glyph";
+import { machineColor, machineIcon } from "./machine-switcher";
 import { Shortcut } from "./shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { skew } from "./upgrade-dialog";
@@ -89,6 +92,7 @@ function Crumbs() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const params = useParams({ strict: false }) as { repoId?: string; clone?: string };
   const { repo } = useRepo(params.repoId);
+  const machine = useMachine();
   const parts: ReactNode[] = [];
   if (repo) {
     parts.push(
@@ -114,6 +118,12 @@ function Crumbs() {
         <Glyph className="size-[15px]" />
         clove
       </Link>
+      {machine && (
+        <span className="flex shrink-0 items-center gap-1">
+          <ChevronRight className="size-3 shrink-0 text-faint" />
+          <MachineCrumb name={machine} />
+        </span>
+      )}
       {parts.map((p, i) => (
         <span
           key={(p as { key: string }).key ?? i}
@@ -262,5 +272,22 @@ function BarButton({
         {keys && <Shortcut keys={keys} className="ml-1.5" />}
       </TooltipContent>
     </Tooltip>
+  );
+}
+
+/** The machine shown, in its own icon and colour. */
+function MachineCrumb({ name }: { name: string }) {
+  const { data } = useQuery({ queryKey: ["machine-list"], queryFn: api.machines, staleTime: 5000 });
+  const m = data?.find((x) => x.name === name) ?? null;
+  const Icon = machineIcon(m ?? { icon: null });
+  const color = machineColor(m);
+  return (
+    <span
+      className="flex items-center gap-1 rounded px-1.5 py-0.5 font-medium"
+      style={{ color, backgroundColor: `${color}1f` }}
+    >
+      <Icon className="size-3" />
+      {name}
+    </span>
   );
 }

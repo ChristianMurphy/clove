@@ -54,7 +54,7 @@ fn main() {
 /// The TUI does its own; `agents` and `upgrade` are about this very setup.
 fn agent_update_mode(cli: &Cli) -> Option<bool> {
     let background = match &cli.cmd {
-        None | Some(Cmd::Tui | Cmd::Agents(_) | Cmd::Upgrade(_)) => return None,
+        None | Some(Cmd::Tui | Cmd::Agents(_) | Cmd::Upgrade(_) | Cmd::On(_) | Cmd::Serve(_)) => return None,
         Some(Cmd::Refresh(a)) => a.all_repos,
         Some(Cmd::Mount(a)) => a.all_repos,
         Some(
@@ -88,6 +88,8 @@ fn wants_upgrade_hint(cli: &Cli) -> bool {
                 | Cmd::Run(_)
                 | Cmd::Guide
                 | Cmd::Tui
+                | Cmd::On(_)
+                | Cmd::Serve(_)
         )
     );
     !quiet_cmd && !cli.json && std::env::var_os("CLOVE_NO_UPDATE_CHECK").is_none() && ctx::tty()

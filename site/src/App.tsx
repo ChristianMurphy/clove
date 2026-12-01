@@ -390,6 +390,18 @@ function Features() {
           </L>
         </Term>
       </Feature>
+      <Feature
+        flip
+        kicker="clove machines · clove on"
+        title={<>Clones on {em("another computer.")}</>}
+        copy="Keep the app on your laptop and the clones on a Linux box or another Mac. The app and the terminal UI switch machines from their sidebar; clove on lab runs any command there. It all goes over ssh with your own keys, and clove machines install sets clove up on the other side."
+      >
+        <Window
+          title="clove · machines"
+          src="/shots/app-machines.png"
+          alt="The clove app showing a homelab machine in its sidebar, with the dialog to change its icon and colour"
+        />
+      </Feature>
     </section>
   );
 }

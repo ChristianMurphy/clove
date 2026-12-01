@@ -747,3 +747,15 @@ export type UpgradeState = {
   /** A newer app is installed on disk than the one running. */
   restart_to: string | null;
 };
+
+/** Another computer clove runs on, reached over ssh (`clove machines`). */
+export type Machine = {
+  name: string;
+  ssh: string;
+  clove?: string | null;
+  icon?: string | null;
+  color?: string | null;
+};
+
+/** What a machine's clove says when the app connects. */
+export type Hello = { protocol: number; version: string; os: string; host: string; home: string };

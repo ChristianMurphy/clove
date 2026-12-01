@@ -94,6 +94,10 @@ Commands:
   shell-init   Shell integration (cd into clones, completions). `--install` adds it to your rc file;
                without it, prints the code for `eval "$(clove shell-init zsh)"`
   tui          Terminal UI: repos, clones, live progress. Bare `clove` opens it too
+  machines     Other computers you run clove on over SSH, for `clove on` and the app
+  on           Run clove on another machine over SSH: `clove on lab ls`. No command opens its TUI
+  serve        Answer clove's desktop app on another computer: one JSON request per line on stdin,
+               replies and events on stdout. The app starts it over ssh
   upgrade      Upgrade clove (and the app) with Homebrew, then restart the service. Other installs
                get the download link
   help         Print this message or the help of the given subcommand(s)
@@ -1373,6 +1377,147 @@ Usage: clove tui [OPTIONS]
 
 Options:
   -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove machines --help
+exit: 0
+--- stdout
+Other computers you run clove on over SSH, for `clove on` and the app
+
+Usage: clove machines [OPTIONS]
+       clove machines <COMMAND>
+
+Commands:
+  add      Add a machine, or change the one with that name
+  rename   Give a machine another name
+  remove   Forget a machine [alias: rm]
+  check    Connect and show the clove version and system it runs
+  install  Install clove's latest release there, in ~/.local/bin, over ssh. Needs curl or wget
+           there; system packages are `clove on <name> doctor`'s
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove machines add --help
+exit: 0
+--- stdout
+Add a machine, or change the one with that name
+
+Usage: clove machines add [OPTIONS] <NAME> <SSH>
+
+Arguments:
+  <NAME>  
+  <SSH>   The ssh destination: a Host from ~/.ssh/config, or user@host
+
+Options:
+  -C <DIR>             Run as if started in <DIR>
+      --clove <PATH>   clove's path there, when its login shell doesn't find it
+      --icon <ICON>    The app's icon for it, e.g. server, laptop, desktop, cloud, home, database
+      --json           Machine-readable output on stdout
+      --color <COLOR>  The app's colour for it: bottle, sage, teal, blue, plum, red, amber, slate
+  -v, --verbose        Show every line of step output
+  -h, --help           Print help
+--- stderr
+$ clove machines rename --help
+exit: 0
+--- stdout
+Give a machine another name
+
+Usage: clove machines rename [OPTIONS] <NAME> <NEW_NAME>
+
+Arguments:
+  <NAME>      
+  <NEW_NAME>  
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove machines remove --help
+exit: 0
+--- stdout
+Forget a machine
+
+Usage: clove machines remove [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove machines check --help
+exit: 0
+--- stdout
+Connect and show the clove version and system it runs
+
+Usage: clove machines check [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove machines install --help
+exit: 0
+--- stdout
+Install clove's latest release there, in ~/.local/bin, over ssh. Needs curl or wget there; system
+packages are `clove on <name> doctor`'s
+
+Usage: clove machines install [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove on --help
+exit: 0
+--- stdout
+Run clove on another machine over SSH: `clove on lab ls`. No command opens its TUI
+
+Usage: clove on [OPTIONS] <MACHINE> [ARGS]...
+
+Arguments:
+  <MACHINE>  A name from `clove machines`
+  [ARGS]...  The clove command to run there, with its arguments
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --json     Machine-readable output on stdout
+  -v, --verbose  Show every line of step output
+  -h, --help     Print help
+--- stderr
+$ clove serve --help
+exit: 0
+--- stdout
+Answer clove's desktop app on another computer: one JSON request per line on stdin, replies and
+events on stdout. The app starts it over ssh
+
+Usage: clove serve [OPTIONS] --stdio
+
+Options:
+  -C <DIR>       Run as if started in <DIR>
+      --stdio    Talk over stdin and stdout (the only transport so far)
       --json     Machine-readable output on stdout
   -v, --verbose  Show every line of step output
   -h, --help     Print help

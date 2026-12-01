@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod remote;
 pub mod upgrade;
 
 use std::sync::Mutex;
@@ -170,8 +171,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_positioner::init())
         .manage(PopoverState(Mutex::new(None)))
+        .manage(commands::Active::default())
+        .manage(remote::Connections::default())
         .invoke_handler(tauri::generate_handler![
             commands::call,
+            commands::machines,
+            commands::machine_save,
+            commands::machine_remove,
+            commands::machine_connect,
+            commands::machine_install,
+            commands::set_active_machine,
             commands::installed_apps,
             commands::open_in,
             commands::open_url,
@@ -191,7 +200,10 @@ pub fn run() {
             quit,
         ])
         .setup(|app| {
-            clove_api::watch_repos(std::sync::Arc::new(commands::WindowSink(app.handle().clone())));
+            clove_api::watch_repos(std::sync::Arc::new(commands::WindowSink {
+                app: app.handle().clone(),
+                machine: None,
+            }));
             let open = MenuItem::with_id(app, "open", "Open clove", true, None::<&str>)?;
             let quick = MenuItem::with_id(app, "quick", "Quick open…", true, None::<&str>)?;
             let updates = MenuItem::with_id(app, "check-updates", "Check for Updates…", true, None::<&str>)?;

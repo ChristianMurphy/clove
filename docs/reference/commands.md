@@ -58,6 +58,9 @@ Global options, accepted by every command:
 | [`hook`](#clove-hook) | Hooks for Claude Code, OpenCode and Pi. Codex uses instructions only |
 | [`shell-init`](#clove-shell-init) | Shell integration (cd into clones, completions). `--install` adds it to your rc file; without it, prints the code for `eval "$(clove shell-init zsh)"` |
 | [`tui`](#clove-tui) | Terminal UI: repos, clones, live progress. Bare `clove` opens it too |
+| [`machines`](#clove-machines) | Other computers you run clove on over SSH, for `clove on` and the app |
+| [`on`](#clove-on) | Run clove on another machine over SSH: `clove on lab ls`. No command opens its TUI |
+| [`serve`](#clove-serve) | Answer clove's desktop app on another computer: one JSON request per line on stdin, replies and events on stdout. The app starts it over ssh |
 | [`upgrade`](#clove-upgrade) | Upgrade clove (and the app) with Homebrew, then restart the service. Other installs get the download link |
 
 ## clove init
@@ -832,6 +835,107 @@ Terminal UI: repos, clones, live progress. Bare `clove` opens it too
 ```
 clove tui [OPTIONS]
 ```
+
+## clove machines
+
+Other computers you run clove on over SSH, for `clove on` and the app
+
+```
+clove machines [OPTIONS]
+clove machines <COMMAND>
+```
+
+## clove machines add
+
+Add a machine, or change the one with that name
+
+```
+clove machines add [OPTIONS] <NAME> <SSH>
+```
+
+| Argument | Description |
+|---|---|
+| `<NAME>` |  |
+| `<SSH>` | The ssh destination: a Host from ~/.ssh/config, or user@host |
+| `--clove <PATH>` | clove's path there, when its login shell doesn't find it |
+| `--icon <ICON>` | The app's icon for it, e.g. server, laptop, desktop, cloud, home, database |
+| `--color <COLOR>` | The app's colour for it: bottle, sage, teal, blue, plum, red, amber, slate |
+
+## clove machines rename
+
+Give a machine another name
+
+```
+clove machines rename [OPTIONS] <NAME> <NEW_NAME>
+```
+
+| Argument | Description |
+|---|---|
+| `<NAME>` |  |
+| `<NEW_NAME>` |  |
+
+## clove machines remove
+
+Alias: `rm`
+
+Forget a machine
+
+```
+clove machines remove [OPTIONS] <NAME>
+```
+
+| Argument | Description |
+|---|---|
+| `<NAME>` |  |
+
+## clove machines check
+
+Connect and show the clove version and system it runs
+
+```
+clove machines check [OPTIONS] <NAME>
+```
+
+| Argument | Description |
+|---|---|
+| `<NAME>` |  |
+
+## clove machines install
+
+Install clove's latest release there, in ~/.local/bin, over ssh. Needs curl or wget there; system packages are `clove on <name> doctor`'s
+
+```
+clove machines install [OPTIONS] <NAME>
+```
+
+| Argument | Description |
+|---|---|
+| `<NAME>` |  |
+
+## clove on
+
+Run clove on another machine over SSH: `clove on lab ls`. No command opens its TUI
+
+```
+clove on [OPTIONS] <MACHINE> [ARGS]...
+```
+
+| Argument | Description |
+|---|---|
+| `<MACHINE>` | A name from `clove machines` |
+| `<ARGS>...` | The clove command to run there, with its arguments |
+
+## clove serve
+
+Answer clove's desktop app on another computer: one JSON request per line on stdin, replies and events on stdout. The app starts it over ssh
+
+```
+clove serve [OPTIONS] --stdio
+```
+
+| Argument | Description |
+|---|---|
+| `--stdio` | Talk over stdin and stdout (the only transport so far) |
 
 ## clove upgrade
 
