@@ -50,8 +50,10 @@ impl Clove {
     }
 
     /// Finds leftovers from interrupted operations. With `apply`, removes them.
+    /// Only `apply` takes the repo lock: a listing must not queue behind
+    /// (or in front of) `new`, and the app asks for one often.
     pub fn gc(&self, apply: bool) -> Result<Vec<String>> {
-        let _lock = self.lock()?;
+        let _lock = if apply { Some(self.lock()?) } else { None };
         let mut actions = vec![];
         if let Some((from, to)) = self.interrupted_rename() {
             actions.push(format!(
@@ -103,7 +105,7 @@ impl Clove {
         let _lock = if apply && !pending.is_empty() {
             drop(_lock);
             self.remove_pending(&crate::events::Silent);
-            self.lock()?
+            Some(self.lock()?)
         } else {
             _lock
         };
@@ -223,15 +225,24 @@ impl Clove {
         if let Some(cur) = self.current_generation()?
             && let Ok(rd) = std::fs::read_dir(self.golden_dir())
         {
+            // A newer generation is a running refresh's build, unless no
+            // refresh runs. Held while deleting so none starts meanwhile.
+            let idle = FileLock::try_acquire(&self.state.join("refresh.lock")).ok();
             for e in rd.flatten() {
                 let n = e.file_name().to_string_lossy().to_string();
-                if n.starts_with("gen-") && n != format!("gen-{cur}") {
-                    actions.push(format!("remove old golden {n}"));
-                    if apply {
-                        if let Ok(g) = n[4..].parse::<u32>() {
-                            store.golden_drop(&self.layout(), g)?;
-                        }
-                        std::fs::remove_dir_all(e.path())?;
+                let Some(g) = n.strip_prefix("gen-").and_then(|g| g.parse::<u32>().ok()) else {
+                    continue;
+                };
+                if g == cur || (g > cur && idle.is_none()) {
+                    continue;
+                }
+                actions.push(format!("remove old golden {n}"));
+                if apply {
+                    store.golden_drop(&self.layout(), g)?;
+                    // The refresh that made it may be deleting it too.
+                    match std::fs::remove_dir_all(e.path()) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                        _ => {}
                     }
                 }
             }

@@ -13,5 +13,5 @@ The golden image is a recipe, not a snapshot of your checkout: the base branch, 
 - **The service follows your pulls.** `clove service install` adds two launchd agents on macOS, or systemd user units on Linux:
   - one remounts clones at login
   - one runs `clove refresh --all-repos --if-stale --prs` whenever git rewrites a repo's `FETCH_HEAD` (any fetch or pull in the main checkout), and every 4h otherwise, which also checks clones' PRs. A fresh repo costs at most one `git fetch`.
-- **Refreshing never touches existing clones.** The next generation is built next to the current one and swapped in atomically; `clove new` keeps working meanwhile.
+- **Refreshing never touches existing clones.** The next generation is built next to the current one and swapped in atomically. `clove new` doesn't wait for it: a clone made meanwhile comes from the current generation, and `new` says so. A refresh killed midway leaves the current generation as it was; `clove gc --apply` deletes its half-built one.
 - **Clones catch up with `clove setup`.** After a pull or rebase in a clone, it copies your local files again and reruns only the setup steps whose inputs changed.

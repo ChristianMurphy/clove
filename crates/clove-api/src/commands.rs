@@ -483,8 +483,49 @@ pub fn check_prs(root: PathBuf, force: bool) -> Result<Vec<MergeCheck>> {
 /// Leftovers plus clones and plain worktrees whose PR is merged. `apply`
 /// removes the provably merged ones with their branches and the leftovers,
 /// like the TUI's cleanup.
+///
+/// Listings for one repo run one at a time, and callers that asked while one
+/// ran take its answer. The app asks again on every change it sees, and a
+/// listing writes the PR cache, which is a change: without this they piled up
+/// by the hundred.
 pub fn cleanup(root: PathBuf, apply: bool) -> Result<clove_core::Cleanup> {
-    Clove::open(&root)?.cleanup(apply, &clove_core::Silent)
+    if apply {
+        return Clove::open(&root)?.cleanup(true, &clove_core::Silent);
+    }
+    single_flight(&CLEANUPS, root, |root| {
+        Clove::open(root)?.cleanup(false, &clove_core::Silent)
+    })
+}
+
+type Flights<T> = std::sync::Mutex<
+    std::collections::HashMap<PathBuf, Arc<std::sync::Mutex<Option<(std::time::Instant, T)>>>>,
+>;
+
+static CLEANUPS: std::sync::LazyLock<Flights<clove_core::Cleanup>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Runs `f` for `key` unless a run that ended after this call began has an answer.
+fn single_flight<T: Clone>(
+    flights: &Flights<T>,
+    key: PathBuf,
+    f: impl FnOnce(&PathBuf) -> Result<T>,
+) -> Result<T> {
+    let asked = std::time::Instant::now();
+    let gate = flights
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(key.clone())
+        .or_default()
+        .clone();
+    let mut last = gate.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, v)) = last.as_ref()
+        && *at >= asked
+    {
+        return Ok(v.clone());
+    }
+    let v = f(&key)?;
+    *last = Some((std::time::Instant::now(), v.clone()));
+    Ok(v)
 }
 
 #[derive(Serialize)]
@@ -834,4 +875,40 @@ pub fn resolve_plan(root: PathBuf, name: String) -> Result<ResolvePlan> {
         cwd: c.info(&name, false)?.path,
         resolver,
     })
+}
+
+#[cfg(test)]
+mod single_flight_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn callers_that_ask_during_a_run_share_its_answer() {
+        let flights: Flights<usize> = Default::default();
+        let runs = AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            let first = s.spawn(|| {
+                single_flight(&flights, "r".into(), |_| {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    Ok(runs.fetch_add(1, Ordering::SeqCst))
+                })
+            });
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let waiters: Vec<_> = (0..20)
+                .map(|_| {
+                    s.spawn(|| {
+                        single_flight(&flights, "r".into(), |_| Ok(runs.fetch_add(1, Ordering::SeqCst)))
+                    })
+                })
+                .collect();
+            assert_eq!(first.join().unwrap().unwrap(), 0);
+            for w in waiters {
+                assert_eq!(w.join().unwrap().unwrap(), 0);
+            }
+        });
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        // Asked after the answer: a new run.
+        assert_eq!(single_flight(&flights, "r".into(), |_| Ok(7)).unwrap(), 7);
+        assert_eq!(single_flight(&flights, "other".into(), |_| Ok(8)).unwrap(), 8);
+    }
 }

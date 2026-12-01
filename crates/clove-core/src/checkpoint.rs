@@ -335,7 +335,7 @@ impl Clove {
         // The source's image and index, copied under the lock so two forks
         // and a checkpoint can't interleave.
         {
-            let _lock = self.lock()?;
+            let _lock = self.lock_reporting(r)?;
             timed(r, &mut timings, "copy image", || {
                 for p in &plans {
                     creating.push(self.reserve_clone(&p.name, None)?);

@@ -105,10 +105,19 @@ impl Clove {
         // Copy the image and the matching index snapshot under the short lock so a
         // concurrent refresh cannot swap generations in between.
         let (golden, claimed, creating) = {
-            let _lock = self.lock()?;
+            let _lock = self.lock_reporting(r)?;
             let generation = self
                 .current_generation()?
                 .context("golden image missing; run `clove init`")?;
+            // The refresh builds the next generation aside and swaps it in
+            // under this lock: the current one stays whole until then.
+            if let Some(pid) = self.refreshing() {
+                r.event(Event::Info {
+                    message: format!(
+                        "the golden image is refreshing (pid {pid}); this clone is from generation {generation}"
+                    ),
+                });
+            }
             let gen_dir = self.golden_gen_dir(generation);
             let meta: GoldenMeta = read_json(&gen_dir.join("meta.json"))?.context("golden meta missing")?;
             // Only clean up after taking ownership of the slot.

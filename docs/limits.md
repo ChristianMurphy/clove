@@ -6,6 +6,7 @@ Everywhere:
 
 - **Mounts don't survive a reboot.** Run `clove mount --all-repos`, or install the service.
 - **Absolute paths don't move.** Python virtualenvs and cargo's `target/` fingerprints record the path they were built at, so they rebuild in a clone. Bazel keeps one output base per path.
+- **Changes to a repo's clones take turns** on one lock (see [locks](internals.md#locks)). Each holds it for a second or so, except `gc --apply` while it runs a broken clone's teardown, and rewind while it unmounts and mounts the clone. A command that waits says who holds it.
 - **Daemons started by warm steps** (a Bazel server, git's fsmonitor) are stopped when the golden image unmounts, and clove says which.
 
 On macOS:
