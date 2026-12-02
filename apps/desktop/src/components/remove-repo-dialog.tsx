@@ -46,7 +46,7 @@ export function RemoveRepoDialog() {
   const ready = !!p && (risky.length === 0 || force);
   return (
     <AlertDialog open={!!removeRepo} onOpenChange={(o) => !o && setUi({ removeRepo: null })}>
-      <AlertDialogContent className="max-h-[90vh] max-w-[640px] gap-5 overflow-x-hidden overflow-y-auto rounded-xl sm:max-w-[640px] [&>*]:min-w-0">
+      <AlertDialogContent width="lg" className="gap-5">
         <AlertDialogHeader>
           <AlertDialogTitle className="text-[15px]">
             Remove <span className="font-mono">{removeRepo?.name}</span> from clove?

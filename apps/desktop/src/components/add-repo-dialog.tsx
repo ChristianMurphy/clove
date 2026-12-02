@@ -31,7 +31,8 @@ export function AddRepoDialog() {
     <Dialog open={addRepo} onOpenChange={(o) => !o && setUi({ addRepo: false })}>
       <DialogContent
         showCloseButton={false}
-        className="top-[14%] max-w-[560px] translate-y-0 gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[560px]"
+        width="lg"
+        className="top-[14%] max-h-[calc(86dvh-1rem)] translate-y-0 gap-0 p-0"
       >
         <DialogTitle className="sr-only">Add repository</DialogTitle>
         <DialogDescription className="sr-only">

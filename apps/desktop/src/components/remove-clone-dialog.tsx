@@ -73,7 +73,7 @@ export function RemoveCloneDialog() {
   const keepSecs = status?.trash?.keep_secs ?? 0;
   return (
     <AlertDialog open={!!remove} onOpenChange={(o) => !o && setUi({ remove: null })}>
-      <AlertDialogContent className="max-w-[440px] gap-5 rounded-xl sm:max-w-[440px]">
+      <AlertDialogContent width="md" className="gap-5">
         <AlertDialogHeader>
           <AlertDialogTitle className="text-[15px]">
             {many ? (

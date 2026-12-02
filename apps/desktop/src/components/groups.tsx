@@ -261,7 +261,7 @@ export function GroupPickDialog() {
   const chip = "flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12.5px] transition-colors hover:bg-accent";
   return (
     <AlertDialog open={!!groupPick} onOpenChange={(o) => !o && close()}>
-      <AlertDialogContent className="max-w-[440px] gap-5 rounded-xl sm:max-w-[440px]">
+      <AlertDialogContent width="md" className="gap-5">
         <AlertDialogHeader>
           <AlertDialogTitle className="text-[15px]">
             Move <span className="font-mono">{who(clones)}</span> to a group
@@ -380,7 +380,7 @@ export function GroupEditDialog() {
   const shown = color ?? g?.color;
   return (
     <AlertDialog open={!!groupEdit} onOpenChange={(o) => !o && close()}>
-      <AlertDialogContent className="max-w-[400px] gap-5 rounded-xl sm:max-w-[400px]">
+      <AlertDialogContent width="sm" className="gap-5">
         <AlertDialogHeader>
           <AlertDialogTitle className="text-[15px]">Edit group {groupEdit?.name}</AlertDialogTitle>
           <AlertDialogDescription className="text-[13px] leading-relaxed">

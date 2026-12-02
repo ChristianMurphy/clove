@@ -36,7 +36,7 @@ export function CloseCloneDialog() {
   const steps = c ? closeSteps(c.name, c.branch, pr, keepRemote) : [];
   return (
     <AlertDialog open={!!close} onOpenChange={(o) => !o && setUi({ close: null })}>
-      <AlertDialogContent className="max-w-[460px] gap-5 rounded-xl sm:max-w-[460px]">
+      <AlertDialogContent width="md" className="gap-5">
         <AlertDialogHeader>
           <AlertDialogTitle className="text-[15px]">
             Close the PR of <span className="font-mono">{c?.name}</span>?

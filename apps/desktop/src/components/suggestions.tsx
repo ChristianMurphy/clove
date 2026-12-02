@@ -33,7 +33,7 @@ export function SuggestionsBadge({ root }: { root: string }) {
         {n} setup suggestion{n === 1 ? "" : "s"}
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] max-w-[720px] gap-4 overflow-y-auto overflow-x-hidden rounded-xl sm:max-w-[720px] [&>*]:min-w-0">
+        <DialogContent width="xl" className="gap-4">
           <DialogHeader>
             <DialogTitle className="text-[15px]">Setup suggestions for {data.repo}</DialogTitle>
             <DialogDescription className="text-[13px] leading-relaxed">

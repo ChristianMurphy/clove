@@ -81,7 +81,8 @@ export function CommandPalette() {
       title="Command palette"
       description="Jump to a repository or clone, or run an action"
       showCloseButton={false}
-      className="top-[16%] max-w-[620px] translate-y-0 rounded-xl shadow-[0_24px_60px_-12px_rgb(0_0_0/0.35)] sm:max-w-[620px] [&_[cmdk-item]]:py-2 [&_[cmdk-item]_svg]:!size-4"
+      width="lg"
+      className="top-[16%] max-h-[calc(84dvh-1rem)] translate-y-0 shadow-[0_24px_60px_-12px_rgb(0_0_0/0.35)] [&_[cmdk-item]]:py-2 [&_[cmdk-item]_svg]:!size-4"
     >
       <div
         onKeyDownCapture={(e) => {

@@ -365,7 +365,7 @@ function MachineDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-[460px] gap-4 rounded-xl">
+      <DialogContent width="md" className="gap-4">
         <DialogHeader>
           <DialogTitle className="text-[15px]">{existing ? `Edit ${existing.name}` : "Add a machine"}</DialogTitle>
           <DialogDescription className="text-[13px] leading-relaxed">
