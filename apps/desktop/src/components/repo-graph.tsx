@@ -27,6 +27,7 @@ import { type Box, useMapCamera } from "@/hooks/use-map-camera";
 import { startOp, useOps } from "@/lib/ops";
 import { usePrefs } from "@/lib/prefs";
 import { openIn, useGroupColors, useGroups, usePrCheck, useProcesses, usePrs } from "@/lib/queries";
+import { backgroundBuild, isGoldenOp } from "@/lib/refresh";
 import type { CloneInfo, OtherWorktree, RepoStatus } from "@/lib/types";
 import { setBulbs, setMarked, setUi, useMarked, useUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
@@ -106,13 +107,11 @@ export function RepoGraph({
   usePrCheck(status.root);
   const { data: procs } = useProcesses(status.root);
   const ops = useOps();
-  const refreshing = ops.some(
-    (o) => o.status === "running" && o.req.root === status.root && (o.req.kind === "refresh" || o.req.kind === "init"),
-  );
-  const refreshOp = ops.find(
-    (o) => o.status === "running" && o.req.root === status.root && (o.req.kind === "refresh" || o.req.kind === "init"),
-  );
-  const refreshStep = refreshOp?.steps[refreshOp.steps.length - 1]?.name ?? null;
+  const refreshOp = ops.find((o) => isGoldenOp(o, status.root));
+  // Another process's build (the service) lights the bulb the same way.
+  const bg = backgroundBuild(status, ops);
+  const refreshing = !!refreshOp || !!bg;
+  const refreshStep = refreshOp?.steps[refreshOp.steps.length - 1]?.name ?? bg?.step ?? null;
   // A refresh that just failed: said under the bulb for a few seconds.
   const failedOp = ops.find(
     (o) =>

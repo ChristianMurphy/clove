@@ -318,6 +318,17 @@ fn perform(e: Effect, app: &mut App, tx: &mpsc::Sender<Msg>, term: &mut Term) {
                 Err(e) => app.toast(model::ToastKind::Err, format!("{e:#}")),
             }
         }
+        Effect::CancelRefresh { root } => {
+            match clove_core::Clove::open(&root).and_then(|c| c.cancel_refresh()) {
+                Ok(Some(p)) => app.toast(
+                    model::ToastKind::Info,
+                    format!("cancelling: {}; the current image stays", p.describe()),
+                ),
+                Ok(None) => app.toast(model::ToastKind::Info, "no refresh running"),
+                Err(e) => app.toast(model::ToastKind::Err, format!("{e:#}")),
+            }
+            app.poll.loaded_ms = None;
+        }
         Effect::SaveRepoOrder(roots) => {
             if let Err(e) = clove_core::repo_order::set(&roots) {
                 app.toast(model::ToastKind::Err, format!("saving the repo order: {e:#}"));

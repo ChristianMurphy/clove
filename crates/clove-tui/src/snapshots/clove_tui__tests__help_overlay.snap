@@ -30,7 +30,7 @@ expression: s
 │ ────────────────── ││                                                      │                     │
 │ s settings         ││  GOLDEN IMAGE                                        │                     │
 │ g cleanup          ││             r   refresh to latest base               │               3.2s  │
-│ D doctor           ││             i   build it (first time)                │                6ms  │
-│ S service          ││             l   watch the last operation             │                     │
+│ D doctor           ││             x   cancel the running refresh           │                6ms  │
+│ S service          ││             i   build it (first time)                │                     │
 ╰────────────────────╯│                                                      │─────────────────────╯
  esc close            ╰──────────────────────────────────────────────────────╯

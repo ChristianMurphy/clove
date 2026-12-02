@@ -232,6 +232,15 @@ export function wireOps(qc: QueryClient, hooks: Hooks) {
     if (!op) return;
     if (op.status === "ok") hooks.onSuccess?.(op);
     if (!hooks.toasts) return;
+    if (op.status === "error" && op.errorKind === "cancelled") {
+      // Not a failure: the image is as it was, and the toast says so.
+      forgetOp(op.id);
+      toast.info(op.req.kind === "init" ? `Build of ${op.subject} cancelled` : `Refresh of ${op.subject} cancelled`, {
+        id: `${op.id}:note`,
+        description: op.error,
+      });
+      return;
+    }
     const took = ms(e.at - op.startedAt);
     const later = (op.result as { when_free?: string[] } | null)?.when_free;
     const trashed = op.req.kind === "remove" ? trashId(op.result) : null;

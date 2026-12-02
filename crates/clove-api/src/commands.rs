@@ -504,6 +504,12 @@ pub fn branch_candidates(root: PathBuf) -> Result<Vec<clove_core::BranchCandidat
 /// The clones' PR checks: the service's (or another UI's) recent ones from
 /// the cache, else (or with `force`) a fresh GitHub check, without mounting
 /// any, that lands in the cache `prs` reads.
+/// Asks the golden build running now (the service's, or the app's own) to
+/// stop. None: nothing was running.
+pub fn cancel_refresh(root: PathBuf) -> Result<Option<clove_core::RefreshProgress>> {
+    Clove::open(&root)?.cancel_refresh()
+}
+
 pub fn check_prs(root: PathBuf, force: bool) -> Result<Vec<MergeCheck>> {
     Clove::open(&root)?.pr_checks_for_ui(force)
 }

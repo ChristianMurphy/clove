@@ -57,6 +57,7 @@ clove fork feat-login a b c      # three new clones of its current state, on the
 
 # maintain
 clove refresh                    # bring the golden image to the latest base (incremental)
+clove refresh --cancel           # stop the refresh running now (the service's too); the image stays
 clove deinit --all               # stop using clove on this repo (see below)
 clove doctor                     # check the setup, with a fix for each problem
 clove repos                      # every repo clove manages, golden state, merged clones
@@ -225,7 +226,7 @@ Before removing anything, it checks every clone. It refuses, and lists them, whi
 
 Plain `clove deinit` still refuses while clones or trash entries exist.
 
-The terminal UI has it on `x`, and the app as "Remove from clove…" in a repo's right-click menu in the sidebar, in the palette and at the bottom of the repo's settings. Both check the clones first, flag the ones with work that would be lost, and ask for force before going ahead.
+The terminal UI has it on `-` (the opposite of `+`, which adds a repo), and the app as "Remove from clove…" in a repo's right-click menu in the sidebar, in the palette and at the bottom of the repo's settings. Both check the clones first, flag the ones with work that would be lost, and ask for force before going ahead.
 
 ## Shell integration
 

@@ -350,7 +350,7 @@ impl LockHolder {
         Self::parse(&std::fs::read_to_string(path).ok()?)
     }
 
-    fn parse(s: &str) -> Option<Self> {
+    pub(crate) fn parse(s: &str) -> Option<Self> {
         let mut it = s.lines().next()?.splitn(3, ' ');
         Some(Self {
             pid: it.next()?.parse().ok()?,
@@ -376,7 +376,7 @@ impl LockHolder {
 }
 
 /// This process's command line, short: `clove refresh --all-repos --if-stale`.
-fn process_label() -> String {
+pub(crate) fn process_label() -> String {
     let mut args = std::env::args();
     let exe = args
         .next()

@@ -285,7 +285,14 @@ impl Reporter for TermReporter {
             }
             Event::Info { message } => {
                 clear(&mut s);
-                eprintln!("  {} {}", paint(DIM, "·"), paint(DIM, message));
+                eprintln!("  {} {}", paint(DIM, "·"), paint(DIM, &message));
+                if message.starts_with(clove_core::REFRESH_WAIT) {
+                    eprintln!(
+                        "  {} {}",
+                        paint(DIM, "·"),
+                        paint(DIM, "`clove refresh --cancel` stops it")
+                    );
+                }
             }
             Event::Warn { message } => {
                 // A step's error starts with its label: it stops running.

@@ -84,6 +84,7 @@ export const api = {
   diskUsageInside: (root: string, what: string) => invoke("disk_usage_inside", { root, what }),
   prs: (root: string) => invoke("prs", { root }),
   checkPrs: (root: string, force = false) => invoke("check_prs", { root, force }),
+  cancelRefresh: (root: string) => invoke("cancel_refresh", { root }),
   branchCandidates: (root: string) => invoke("branch_candidates", { root }),
   /** Emits `cleanup-progress` ({ root, progress }) while it asks GitHub and git. */
   cleanup: (root: string, apply: boolean) => invoke("cleanup", { root, apply }),

@@ -496,6 +496,8 @@ Options:
       --json       Machine-readable output on stdout
       --full       Rerun every warm step, not only those whose inputs changed
   -v, --verbose    Show every line of step output
+      --cancel     Stop the refresh running now (the service's, or another terminal's); the current
+                   image stays
   -h, --help       Print help
 --- stderr
 $ clove setup --help

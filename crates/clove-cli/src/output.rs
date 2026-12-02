@@ -40,6 +40,15 @@ pub enum RepoRefresh {
     Failed { repo: String, error: String },
 }
 
+/// `refresh --cancel`: one per repo. `cancelled` is the refresh asked to
+/// stop, null when none ran; `stopped` says it let go in time.
+#[derive(Serialize)]
+pub struct RefreshCancel {
+    pub repo: String,
+    pub cancelled: Option<clove_core::RefreshProgress>,
+    pub stopped: bool,
+}
+
 /// `update`: one per clone.
 #[derive(Serialize)]
 #[serde(untagged)]

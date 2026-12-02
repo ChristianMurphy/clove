@@ -81,8 +81,10 @@ exit: 0
     "stale": false,
     "changed_steps": [],
     "reason": null,
-    "refreshing": null
+    "refreshing": null,
+    "cancelled_at": null
   },
+  "refresh": null,
   "copy": [
     ".env"
   ],

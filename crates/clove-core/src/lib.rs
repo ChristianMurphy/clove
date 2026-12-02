@@ -74,8 +74,9 @@ pub use events::{Event, Reporter, Silent, Timing};
 pub use identity::Identity;
 pub use lineage::{Forest, TreeRow};
 pub use ops::{
-    BranchCandidate, DeinitAll, DeinitClone, DeinitPlan, Freshness, GoldenStatus, LOCK_WAIT, NewOptions,
-    RefreshOptions, Removal, RemoveOptions, RepoStatus, RepoSummary, Teardown, is_lock_wait,
+    BranchCandidate, CancelledRefresh, DeinitAll, DeinitClone, DeinitPlan, Freshness, GoldenStatus,
+    LOCK_WAIT, NewOptions, REFRESH_WAIT, RefreshOptions, RefreshProgress, Removal, RemoveOptions, RepoStatus,
+    RepoSummary, Teardown, WAIT_STEP, is_lock_wait, signalled, trap_cancel_signals,
 };
 pub use preview::{InitPreview, PreviewStep};
 pub use procs::{CloneProcess, Refused, Stopped};

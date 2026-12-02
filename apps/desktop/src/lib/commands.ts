@@ -29,6 +29,7 @@ import type {
   MergeCheck,
   OpRequest,
   OtherWorktree,
+  RefreshProgress,
   Refs,
   Removed,
   Renamed,
@@ -104,6 +105,8 @@ export type Commands = {
   disk_usage_inside: { args: Root & { what: string }; result: Inside };
   prs: { args: Root; result: MergeCheck[] };
   check_prs: { args: Root & { force: boolean }; result: MergeCheck[] };
+  /** Asks the running golden build to stop; null when none runs. */
+  cancel_refresh: { args: Root; result: RefreshProgress | null };
   branch_candidates: { args: Root; result: { name: string; remote: boolean }[] };
   cleanup: { args: Root & { apply: boolean }; result: Cleanup };
   /** The last PR check as a listing, at once; null before the first. */

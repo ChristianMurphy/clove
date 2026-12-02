@@ -470,6 +470,39 @@ fn golden_line<'a>(app: &App, data: Option<&RepoData>, w: usize) -> (Line<'a>, S
         ]);
         return (line, tips);
     }
+    if let Some(p) = app.background_build() {
+        let verb = if data.is_some_and(|d| d.status.golden.is_none()) {
+            "building"
+        } else {
+            "refreshing"
+        };
+        let step = p.step.clone().unwrap_or_else(|| "starting".into());
+        let (step, _) = cut(&step, w.saturating_sub(60).max(8));
+        let elapsed = p
+            .step_since
+            .or(p.since)
+            .map(|at| clove_core::util::human_age(clove_core::util::now_unix().saturating_sub(at)));
+        let tail = match (p.cancelling, elapsed) {
+            (true, _) => " · cancelling…".to_string(),
+            (false, Some(e)) => format!(" · {e} · x cancels"),
+            (false, None) => " · x cancels".to_string(),
+        };
+        tips.add(
+            0,
+            2,
+            Some(
+                Tip::new(format!("{}.", p.describe()))
+                    .note("clones keep coming from the current image; a cancel leaves it as it is"),
+            ),
+        );
+        let line = Line::from(vec![
+            label,
+            Span::styled(format!("{} ", spinner(app.now_ms)), fg(BOTTLE)),
+            Span::styled(format!("{verb} in the background · {step}"), bold()),
+            Span::styled(tail, muted()),
+        ]);
+        return (line, tips);
+    }
     if let Some(e) = app.current_error() {
         let (shown, t) = cut(&format!("✗ {e}"), w.saturating_sub(8));
         tips.add(0, 1, t);
@@ -2222,7 +2255,7 @@ pub(crate) fn hints(app: &App) -> Vec<Hint> {
         Some(Modal::Close(f)) => close::hints(f),
         Some(Modal::Deinit(v)) => crate::modals::deinit::hints(v),
         Some(Modal::Remove(f)) => remove::hints(f),
-        Some(Modal::Job(_)) => job::hints(),
+        Some(Modal::Job(id)) => job::hints(app.job(*id)),
         Some(Modal::Gc(g)) => gc::hints(g),
         Some(Modal::Diff(_)) => crate::diffview::hints(app.diff_prefs),
         Some(Modal::Doctor(_)) => doctor::hints(),
