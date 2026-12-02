@@ -617,6 +617,10 @@ fn overlaps(steps: &[Step], origins: &[StepOrigin]) -> Vec<StepOverlap> {
     out
 }
 
+fn best_effort(s: &Step, origin: StepOrigin) -> bool {
+    origin == StepOrigin::Detected && step_dir(s).is_some_and(|d| !d.is_empty())
+}
+
 fn is_true(b: &bool) -> bool {
     *b
 }
@@ -829,6 +833,17 @@ impl Config {
         })
     }
 
+    /// A step detection made for a nested project, with the repo's own command:
+    /// its warm failing leaves that project out of the golden image instead of
+    /// failing the build. One dead project in a monorepo shouldn't hold every
+    /// clone back.
+    pub fn best_effort(&self, i: usize) -> bool {
+        match (self.steps.get(i), self.step_origins.get(i)) {
+            (Some(s), Some(o)) => best_effort(s, *o),
+            _ => false,
+        }
+    }
+
     /// TOML for a `.clove.toml` that pins the current (possibly detected) steps.
     pub fn to_repo_toml(&self) -> String {
         let file = FileConfig {
@@ -979,6 +994,25 @@ mod layer_tests {
         assert_eq!(origins, [Detected, Overrides, Overrides]);
         let (_, origins) = merge_steps(detected, false, &[]);
         assert_eq!(origins, [Configured, Configured]);
+    }
+
+    #[test]
+    fn only_detected_nested_steps_are_best_effort() {
+        let step = |warm: &str| Step {
+            name: "x".into(),
+            warm: Some(warm.into()),
+            ..Default::default()
+        };
+        let nested = step("cd apps/web && pnpm install --frozen-lockfile");
+        use StepOrigin::*;
+        assert!(best_effort(&nested, Detected));
+        assert!(
+            !best_effort(&step("pnpm install --frozen-lockfile"), Detected),
+            "root"
+        );
+        for o in [Configured, Added, Overrides] {
+            assert!(!best_effort(&nested, o), "{o:?}");
+        }
     }
 
     #[test]

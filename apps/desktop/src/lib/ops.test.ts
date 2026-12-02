@@ -75,6 +75,18 @@ describe("op state", () => {
     expect(op("2")?.steps[0]).toMatchObject({ end: 400, failed: true });
   });
 
+  it("ends a step whose failure only warns, and the op goes on", () => {
+    fire("op-started", { id: "2w", at: 300, op: { kind: "refresh", root: "/code/mono" } });
+    fire("op-event", { id: "2w", at: 310, event: { event: "start", step: "warm pnpm-web" } });
+    fire("op-event", { id: "2w", at: 320, event: { event: "warn", message: "warm pnpm-web failed (exit 1)" } });
+    fire("op-event", { id: "2w", at: 330, event: { event: "start", step: "index" } });
+    fire("op-finished", { id: "2w", at: 400, ok: true, error: null, result: null });
+    const steps = op("2w")?.steps ?? [];
+    expect(steps[0]).toMatchObject({ name: "warm pnpm-web", end: 320, failed: true });
+    expect(steps[1]).toMatchObject({ name: "index", end: 400, failed: false });
+    forgetOp("2w");
+  });
+
   it("keeps only the last 200 output lines of a step", () => {
     fire("op-started", { id: "3", at: 500, op: { kind: "refresh", root: "/code/mono" } });
     fire("op-event", { id: "3", at: 501, event: { event: "start", step: "build" } });

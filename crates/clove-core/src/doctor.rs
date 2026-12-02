@@ -317,6 +317,23 @@ pub fn repo(c: &Clove) -> Vec<Check> {
                 )),
             ));
         }
+        let locks: Vec<String> = plan
+            .unreadable_locks
+            .iter()
+            .filter(|d| !covered(d))
+            .cloned()
+            .collect();
+        if !locks.is_empty() {
+            out.push(check(
+                "nested lockfiles",
+                Level::Warn,
+                format!(
+                    "pnpm can't read these projects' old lockfiles, so clones get none of their dependencies: {}",
+                    list(&locks)
+                ),
+                Some("run `pnpm install` in each to rewrite its lockfile, or delete the project if it's dead".into()),
+            ));
+        }
         let builds: Vec<String> = plan
             .skipped_builds
             .iter()
@@ -416,6 +433,21 @@ pub fn repo(c: &Clove) -> Vec<Check> {
                     Level::Warn,
                     "warm steps modify tracked files; every clone starts dirty",
                     None,
+                ));
+            }
+            if !m.failed_steps.is_empty() {
+                out.push(check(
+                    "golden warm",
+                    Level::Warn,
+                    format!(
+                        "detected nested projects failed to warm, so clones lack their dependencies: {} (logs in {})",
+                        m.failed_steps.join(", "),
+                        c.logs_dir().display()
+                    ),
+                    Some(format!(
+                        "fix the project, or leave it out with an [[add_step]] named {} and no commands",
+                        m.failed_steps[0]
+                    )),
                 ));
             }
             out.extend(spare(c));

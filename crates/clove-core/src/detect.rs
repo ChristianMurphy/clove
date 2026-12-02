@@ -23,7 +23,11 @@ pub struct Detection {
 /// [`plan`]). Reused while the root listing and the index are unchanged.
 pub fn detect(root: &Path, max_installs: usize) -> Detection {
     use crate::memo::Dep;
-    let deps = [Dep::file(root), Dep::file(root.join(".git/index"))];
+    let deps = [
+        Dep::file(root),
+        Dep::file(root.join(".git/index")),
+        Dep::file(root.join("package.json")),
+    ];
     crate::memo::get(
         &format!("detect:{}:{max_installs}", root.display()),
         &deps,
@@ -55,6 +59,9 @@ pub struct NestedPlan {
     pub builds: Vec<String>,
     /// Over [`MAX_NESTED_BUILDS`].
     pub skipped_builds: Vec<String>,
+    /// pnpm projects whose lockfile the pnpm that would install them can't
+    /// read (see [`pnpm_unreadable`]): the install could only fail.
+    pub unreadable_locks: Vec<String>,
     /// Dirs with a lockfile of their own that a parent workspace lists as a
     /// member: its install covers them, so they get no step.
     pub members: Vec<Member>,
@@ -83,6 +90,7 @@ impl NestedPlan {
             .skipped_installs
             .iter()
             .chain(&self.skipped_builds)
+            .chain(&self.unreadable_locks)
             .cloned()
             .collect();
         v.sort();
@@ -144,8 +152,18 @@ fn find_steps(root: &Path, max_installs: usize) -> Detection {
         }
     }
     groups.sort_by_key(|(g, _, _)| *g == "js");
+    let mut unreadable: Vec<(String, String)> = vec![];
     for (g, found, ok) in &mut groups {
         *found = own(g);
+        if *g == "js" {
+            found.retain(|d| match pnpm_unreadable(root, d) {
+                Some(why) => {
+                    unreadable.push((d.clone(), why));
+                    false
+                }
+                None => true,
+            });
+        }
         *ok = found.len() <= max_installs;
     }
     let mut builds: Vec<String> = vec![];
@@ -192,6 +210,13 @@ fn find_steps(root: &Path, max_installs: usize) -> Detection {
             dirs: skipped_builds.clone(),
         });
     }
+    if !unreadable.is_empty() {
+        notes.push(NestedNote {
+            warn: true,
+            what: "pnpm can't read their lockfile, so they get no install".into(),
+            dirs: unreadable.iter().map(|(d, why)| format!("{d} ({why})")).collect(),
+        });
+    }
     if !members.is_empty() {
         notes.push(NestedNote {
             warn: false,
@@ -216,6 +241,7 @@ fn find_steps(root: &Path, max_installs: usize) -> Detection {
             .collect(),
         builds: builds.clone(),
         skipped_builds,
+        unreadable_locks: unreadable.into_iter().map(|(d, _)| d).collect(),
         members,
     };
 
@@ -257,6 +283,36 @@ fn find_steps(root: &Path, max_installs: usize) -> Detection {
         }
     }
     Detection { steps: out, plan }
+}
+
+/// Why the pnpm that installs `dir` can't read its `pnpm-lock.yaml`, if it
+/// can't: pnpm 9 and later read lockfile v9 only, and fail a frozen install
+/// on an older one (pnpm 8 wrote v6). The pnpm that runs is the one
+/// `packageManager` names, the project's own first, then the repo root's;
+/// with neither, nothing is skipped.
+fn pnpm_unreadable(root: &Path, dir: &str) -> Option<String> {
+    let lock = std::fs::read_to_string(root.join(dir).join("pnpm-lock.yaml")).ok()?;
+    let pnpm = [dir, ""].iter().find_map(|d| pnpm_major(&root.join(d)))?;
+    let lock = lock_major(&lock)?;
+    (pnpm >= 9 && lock < 9).then(|| format!("lockfile v{lock}, pnpm {pnpm} reads v9"))
+}
+
+/// The major version in `package.json`'s `"packageManager": "pnpm@10.4.1"`.
+fn pnpm_major(dir: &Path) -> Option<u32> {
+    let pkg: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("package.json")).ok()?).ok()?;
+    let v = pkg["packageManager"].as_str()?.strip_prefix("pnpm@")?;
+    v.split('.').next()?.parse().ok()
+}
+
+/// The major of `lockfileVersion: '9.0'` (or `"6.0"`, `5.4`).
+fn lock_major(lock: &str) -> Option<u32> {
+    let v = lock
+        .lines()
+        .find_map(|l| l.strip_prefix("lockfileVersion:"))?
+        .trim()
+        .trim_matches(|c| c == '\'' || c == '"');
+    v.split('.').next()?.parse().ok()
 }
 
 /// A nested pnpm project below a `pnpm-workspace.yaml` that doesn't list it
@@ -1050,6 +1106,44 @@ mod tests {
         );
         assert_eq!(p.notes[0].dirs.len(), 5, "every one is named");
         assert!(plan(d.path(), 5).notes.is_empty());
+    }
+
+    #[test]
+    fn pnpm_projects_with_a_lockfile_pnpm_cant_read_are_left_out() {
+        let files = |root_pm: &str| {
+            tracked(&[
+                ("package.json", root_pm),
+                ("pnpm-lock.yaml", "lockfileVersion: '9.0'\n"),
+                ("old/pnpm-lock.yaml", "---\nlockfileVersion: \"6.0\"\n"),
+                ("new/pnpm-lock.yaml", "lockfileVersion: '9.0'\n"),
+                // Its own packageManager picks pnpm 8, which reads v6.
+                ("pinned/package.json", r#"{"packageManager": "pnpm@8.15.9"}"#),
+                ("pinned/pnpm-lock.yaml", "lockfileVersion: '6.0'\n"),
+            ])
+        };
+        let d = files(r#"{"packageManager": "pnpm@10.12.1+sha512.abc"}"#);
+        let p = plan(d.path(), DEFAULT_NESTED_INSTALLS);
+        assert_eq!(p.installs, ["new", "pinned"]);
+        assert_eq!(p.unreadable_locks, ["old"]);
+        assert_eq!(p.skipped(), ["old"]);
+        let note = p.notes.iter().find(|n| n.warn).unwrap();
+        assert_eq!(note.dirs, ["old (lockfile v6, pnpm 10 reads v9)"]);
+        assert!(!names_of(d.path()).contains(&"pnpm-old".to_string()));
+
+        // Which pnpm runs is unknown: nothing is skipped, a failing warm only warns.
+        let d = files("{}");
+        assert_eq!(
+            plan(d.path(), DEFAULT_NESTED_INSTALLS).installs,
+            ["new", "old", "pinned"]
+        );
+    }
+
+    #[test]
+    fn lockfile_versions() {
+        assert_eq!(lock_major("lockfileVersion: '9.0'\n"), Some(9));
+        assert_eq!(lock_major("---\nlockfileVersion: \"6.0\"\n"), Some(6));
+        assert_eq!(lock_major("lockfileVersion: 5.4\n"), Some(5));
+        assert_eq!(lock_major(""), None);
     }
 
     /// The JS and Python lockfiles of Railway's monorepo, as of 2026-11.

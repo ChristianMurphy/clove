@@ -768,3 +768,37 @@ fn checkpoints_go_to_the_trash_and_come_back_with_the_clone() {
     assert!(!has_ref("refs/clove/checkpoints/cp-old/one"));
     assert_eq!(c.gc(false).unwrap(), Vec::<String>::new());
 }
+
+#[test]
+fn a_detected_nested_warm_that_fails_leaves_the_image_built_without_it() {
+    use crate::config::StepOrigin;
+    let (_t, mut c) = repo();
+    commit(&c.root, "ok", "");
+    let nested = step("pnpm-web", |s| {
+        s.warm = Some("cd web && pnpm install --frozen-lockfile".into());
+        s.watch = vec!["web/pnpm-lock.yaml".into()];
+    });
+    let root = step("root", |s| s.warm = Some("touch warmed".into()));
+    c.config.steps = vec![nested.clone(), root];
+    c.config.step_origins = vec![StepOrigin::Detected, StepOrigin::Detected];
+
+    let meta = c.refresh(&Silent).unwrap();
+    assert_eq!(meta.failed_steps, ["pnpm-web"]);
+    assert_eq!(c.golden_meta().unwrap().unwrap().failed_steps, ["pnpm-web"]);
+    assert!(
+        new(&c, "after").path.join("warmed").is_file(),
+        "later steps still ran"
+    );
+
+    // Unchanged inputs skip a step, but not one that failed: it gets another go.
+    let again = c.refresh(&Silent).unwrap();
+    assert_eq!(again.failed_steps, ["pnpm-web"]);
+
+    for origin in [StepOrigin::Configured, StepOrigin::Overrides] {
+        c.config.step_origins[0] = origin;
+        assert!(c.refresh(&Silent).is_err(), "{origin:?} fails the refresh");
+    }
+    c.config.step_origins[0] = StepOrigin::Detected;
+    c.config.steps[0].warm = Some("false".into());
+    assert!(c.refresh(&Silent).is_err(), "the root install fails the refresh");
+}

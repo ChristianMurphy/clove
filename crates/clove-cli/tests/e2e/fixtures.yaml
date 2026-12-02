@@ -76,3 +76,32 @@ slow_refresh:
       out/
     lock.txt: |
       v1
+
+# Detected steps only: a root pnpm project and nested ones. A fake pnpm (from
+# the scenario's `bin`) fails in broken/; legacy/ has a pnpm 8 lockfile.
+nested_projects:
+  files:
+    .clove.toml: |
+      image_size = "2G"
+      spare = false
+      [refresh]
+      auto = false
+      max_behind = 0
+    .gitignore: |
+      node_modules/
+    package.json: |
+      {"name": "app", "packageManager": "pnpm@10.12.1"}
+    pnpm-lock.yaml: |
+      lockfileVersion: '9.0'
+    web/package.json: |
+      {"name": "web"}
+    web/pnpm-lock.yaml: |
+      lockfileVersion: '9.0'
+    broken/package.json: |
+      {"name": "broken"}
+    broken/pnpm-lock.yaml: |
+      lockfileVersion: '9.0'
+    legacy/package.json: |
+      {"name": "legacy"}
+    legacy/pnpm-lock.yaml: |
+      lockfileVersion: '6.0'

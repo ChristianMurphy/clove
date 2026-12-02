@@ -59,6 +59,7 @@ pub fn refresh(ctx: &Ctx, a: &RefreshArgs) -> Result<()> {
                         &meta.commit[..10],
                         secs(total_ms(&meta.timings))
                     );
+                    warn_failed_warm(&meta);
                 }
                 metas.push(RepoRefresh::Golden {
                     repo: c.name.clone(),
@@ -91,4 +92,16 @@ pub fn refresh(ctx: &Ctx, a: &RefreshArgs) -> Result<()> {
         return Err(Reported.into());
     }
     Ok(())
+}
+
+/// Detected nested projects whose warm failed: the image was built without them.
+pub fn warn_failed_warm(meta: &clove_core::GoldenMeta) {
+    if !meta.failed_steps.is_empty() {
+        eprintln!(
+            "{} built without {}: their warm failed {}\n",
+            paint(YELLOW, "!"),
+            meta.failed_steps.join(", "),
+            paint(DIM, "(clove doctor)")
+        );
+    }
 }

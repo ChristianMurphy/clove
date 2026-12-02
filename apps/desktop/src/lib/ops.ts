@@ -201,6 +201,13 @@ export function wireOps(qc: QueryClient, hooks: Hooks) {
           break;
         }
         case "warn":
+          // A step's error starts with its label: it stopped there.
+          for (let i = 0; i < op.steps.length; i++) {
+            const s = op.steps[i];
+            if (s.end === undefined && event.message.startsWith(`${s.name} failed`)) {
+              op.steps[i] = { ...s, end: at, failed: true };
+            }
+          }
           op.warnings.push(event.message);
           break;
         case "info":

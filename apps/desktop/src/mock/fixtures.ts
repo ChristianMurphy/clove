@@ -116,6 +116,7 @@ function golden(p: Partial<GoldenStatus> & Pick<GoldenStatus, "generation" | "co
     timings: [],
     steps: [],
     dirty: false,
+    failed_steps: [],
     age_secs: age,
     behind: 0,
     image_bytes: GB,

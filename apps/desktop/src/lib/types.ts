@@ -41,6 +41,8 @@ export type GoldenStatus = {
   timings: Timing[];
   steps: string[];
   dirty: boolean;
+  /** Detected nested projects whose warm failed: the image was built without them. */
+  failed_steps: string[];
   age_secs: number;
   behind: number | null;
   image_bytes: number;
