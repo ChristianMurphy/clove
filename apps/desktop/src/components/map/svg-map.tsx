@@ -24,12 +24,14 @@ import {
   LABEL_NAME_Y,
   LABEL_STATE_Y,
   MAX_AGE,
+  PR_ICON_W,
   SANS,
   type StatePart,
   textWidth,
 } from "./geometry";
 import { type BandShape, bandPaths, REPO_LABEL_Y, type RingNode, type RingsLayout } from "./layout";
 import { forkPullOn, isDimmed, type MapCtx, menuTrigger, pullOn, skinClasses } from "./nodes";
+import { PrIcon } from "./pr-icon";
 import type { BandState, Scene } from "./scene";
 
 /** A layout node, with its label and leader as offsets from the clove. */
@@ -448,6 +450,32 @@ function pullTint(strain: number): CSSProperties {
 }
 
 /** A clone on the map: a focusable group centred on its place (the frame loop moves it). */
+type Spot = readonly [number, number];
+
+/** How far apart two directions are, in radians (0 to π). */
+const turnBetween = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+/**
+ * A clove's badges, round it where neither its label (centre at `lx`, `ly`) nor
+ * its stem (coming in opposite `angle`, the way it points) would cover them.
+ */
+export function badgeSpots(lx: number, ly: number, angle: number): { inUse: Spot; attention: Spot; count: Spot } {
+  const avoid = [Math.atan2(ly, lx), angle + Math.PI];
+  const clear = (a: number) => Math.min(...avoid.map((v) => turnBetween(a, v)));
+  const picked: number[] = [];
+  for (const a of Array.from({ length: 24 }, (_, i) => (i * Math.PI) / 12).sort((a, b) => clear(b) - clear(a))) {
+    if (picked.every((p) => turnBetween(a, p) >= Math.PI / 3)) picked.push(a);
+    if (picked.length === 3) break;
+  }
+  // The clove is long along `angle` and narrow across it: further out at its ends.
+  const at = (a: number, extra = 0): Spot => {
+    const along = Math.cos(a - angle);
+    const r = Math.hypot(25 * along, 19 * Math.sin(a - angle)) + extra;
+    return [Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r)];
+  };
+  return { inUse: at(picked[0]), attention: at(picked[1]), count: at(picked[2], 3) };
+}
+
 function Clove({ m, leaving, ctx, parts }: { m: SceneNode; leaving: boolean; ctx: MapCtx; parts: Parts }) {
   const c = m.clone;
   const pr = ctx.prOf(c.name);
@@ -455,6 +483,7 @@ function Clove({ m, leaving, ctx, parts }: { m: SceneNode; leaving: boolean; ctx
   const warning = !!(c.failed_steps.length || c.issue || c.operation);
   const count = c.checkpoints ?? 0;
   const length = Math.max(26, Math.min(32, cloveLength(c)));
+  const badges = badgeSpots(m.rel.x + m.label.w / 2, m.rel.y + m.label.h / 2, m.angle);
   return (
     <g
       ref={(el) => {
@@ -517,7 +546,7 @@ function Clove({ m, leaving, ctx, parts }: { m: SceneNode; leaving: boolean; ctx
           <TooltipTrigger asChild>
             <g
               className="map-in-use"
-              transform="translate(-15 -15)"
+              transform={`translate(${badges.inUse[0]} ${badges.inUse[1]})`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
@@ -537,7 +566,11 @@ function Clove({ m, leaving, ctx, parts }: { m: SceneNode; leaving: boolean; ctx
         // Its PR needs attention: a rose badge at the other shoulder.
         <Tooltip>
           <TooltipTrigger asChild>
-            <g className="map-attention" transform="translate(15 -15)" aria-label={attentionText(pr) ?? undefined}>
+            <g
+              className="map-attention"
+              transform={`translate(${badges.attention[0]} ${badges.attention[1]})`}
+              aria-label={attentionText(pr) ?? undefined}
+            >
               <circle r={6.5} />
               <GitPullRequest x={-4} y={-4} width={8} height={8} strokeWidth={2.75} />
             </g>
@@ -546,7 +579,7 @@ function Clove({ m, leaving, ctx, parts }: { m: SceneNode; leaving: boolean; ctx
         </Tooltip>
       )}
       {count > 3 && (
-        <g className="map-skin-count" transform="translate(21 21)">
+        <g className="map-skin-count" transform={`translate(${badges.count[0]} ${badges.count[1]})`}>
           <rect x={-8} y={-6.5} width={16} height={13} rx={6.5} />
           <text textAnchor="middle" y={3}>
             {count}
@@ -624,12 +657,16 @@ function Label({
   const nameW = textWidth(name, nameFont) + 12;
   const parts = cloneState(c, ctx.prOf(c.name));
   const stateText = (p: StatePart) => `${p.arrow === "up" ? "↑" : p.arrow === "down" ? "↓" : ""}${p.text}`;
-  const stateW =
-    parts.reduce((n, p) => n + textWidth(stateText(p), `10.5px ${SANS}`), 0) + 8 * Math.max(0, parts.length - 1) + 12;
+  const stateFont = `10.5px ${SANS}`;
+  const partW = (p: StatePart) => textWidth(stateText(p), stateFont) + (p.pr ? PR_ICON_W : 0);
+  const lineW = parts.reduce((n, p) => n + partW(p), 0) + 8 * Math.max(0, parts.length - 1);
+  const stateW = lineW + 12;
   const x = (bw: number) => (anchor === "left" ? 0 : anchor === "right" ? w - bw : (w - bw) / 2);
   const textAnchor = anchor === "left" ? "start" : anchor === "right" ? "end" : "middle";
   // Both lines share one anchor and x, 6px inside their pills, so their text edges line up.
   const tx = anchor === "left" ? 6 : anchor === "right" ? w - 6 : w / 2;
+  // The state line is laid out from its left end, so its PR icon can sit inside it.
+  const lineX = anchor === "left" ? tx : anchor === "right" ? tx - lineW : tx - lineW / 2;
   return (
     <g
       ref={labelRef}
@@ -662,17 +699,31 @@ function Label({
       )}
       <g className="map-clone-state">
         <rect className="map-clone-state-bg" x={x(stateW)} y={LABEL_STATE_Y - 8} width={stateW} height={11.5} />
-        <text x={tx} y={LABEL_STATE_Y} textAnchor={textAnchor}>
+        <text x={lineX} y={LABEL_STATE_Y}>
           {parts.map((p, i) => (
             <tspan
               key={`${p.text}-${p.arrow ?? ""}`}
-              dx={i ? 8 : 0}
+              dx={(i ? 8 : 0) + (p.pr ? PR_ICON_W : 0)}
               className={p.tone ? `map-tone-${p.tone}` : undefined}
             >
               {stateText(p)}
             </tspan>
           ))}
         </text>
+        {parts.map((p, i) =>
+          p.pr ? (
+            <PrIcon
+              key="pr"
+              state={p.pr}
+              className={cn("map-state-pr", p.tone && `map-state-pr-${p.tone}`)}
+              x={lineX + parts.slice(0, i).reduce((n, q) => n + partW(q) + 8, 0)}
+              y={LABEL_STATE_Y - 8}
+              width={8.5}
+              height={8.5}
+              strokeWidth={2.5}
+            />
+          ) : null,
+        )}
       </g>
     </g>
   );

@@ -755,6 +755,10 @@ html:active-view-transition-type(fade)::view-transition-new(page) {
 .map-attention svg {
   color: var(--rose);
 }
+/* Solid dots: hollow ones read as smudges at this size. */
+.map-attention svg circle {
+  fill: currentColor;
+}
 .map-skin-count rect {
   fill: var(--background);
   stroke: color-mix(in oklab, var(--bottle) 45%, transparent);
@@ -790,9 +794,22 @@ html:active-view-transition-type(fade)::view-transition-new(page) {
 .map-label {
   pointer-events: none;
 }
+/* No box behind a label, so the grid and badges stay visible: a page-colour
+   outline round the letters keeps them legible over edges and stems. A full
+   name shown over its neighbours, and a selected or menu-open name, keep one. */
 .map-clone-name-bg,
 .map-clone-state-bg {
+  fill: none;
+}
+.map-label.map-label-expanded .map-clone-name-bg {
   fill: var(--background);
+}
+.map-clone-name,
+.map-label .map-clone-state text {
+  paint-order: stroke;
+  stroke: var(--background);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 .map-clone-name {
   fill: var(--foreground);
@@ -812,11 +829,24 @@ html:active-view-transition-type(fade)::view-transition-new(page) {
 .map-tone-rose {
   fill: var(--rose);
 }
+.map-state-pr {
+  color: var(--muted-foreground);
+}
+.map-state-pr-rose {
+  color: var(--rose);
+}
+.map-state-pr-sage {
+  color: var(--sage);
+}
 .map-label.map-node-selected .map-clone-name-bg {
   fill: var(--bottle-soft);
 }
 .map-label.map-node-selected .map-clone-name {
   fill: var(--bottle);
+}
+.map-label.map-node-selected .map-clone-name,
+.map-label.map-menu-open .map-clone-name {
+  stroke: none;
 }
 .map-label.map-menu-open .map-clone-state,
 .map-label.map-leaving .map-clone-state {
