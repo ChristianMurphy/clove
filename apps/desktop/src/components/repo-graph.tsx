@@ -664,8 +664,11 @@ export function RepoGraph({
           style={{
             width: layout.width,
             height: layout.height,
-            transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})`,
-            transformOrigin: "top left",
+            // `zoom`, not `scale()`: WebKit scales a transformed layer as a
+            // bitmap, so the map went blurry when zoomed in. `zoom` scales the
+            // translate too, hence the division.
+            zoom: camera.scale,
+            transform: `translate(${camera.x / camera.scale}px, ${camera.y / camera.scale}px)`,
           }}
         >
           {empty ? (
