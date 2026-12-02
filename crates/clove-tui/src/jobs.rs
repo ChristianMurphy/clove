@@ -203,6 +203,7 @@ impl App {
         let first = e.message.lines().next().unwrap_or("failed").to_string();
         match task {
             Task::Gc { .. } => self.cleanup_failed(&first),
+            Task::DeinitPlan => self.deinit_plan_failed(&first),
             Task::Doctor => self.doctor_failed(&first),
             _ => {}
         }
@@ -243,6 +244,8 @@ impl App {
             Outcome::Upgraded(u) => self.upgraded(u, fin),
             Outcome::Restored(d) => crate::modals::trash::restored(*d, fin),
             Outcome::Purged(items) => crate::modals::trash::purged(items, fin),
+            Outcome::DeinitPlan(p) => self.deinit_planned(*p),
+            Outcome::Deinited(d) => self.deinited(d, fin),
         }
     }
 
@@ -374,6 +377,7 @@ fn job_title(t: &Task) -> String {
         Task::Mount { name } => format!("mount {name}"),
         Task::Unmount { name } => format!("unmount {name}"),
         Task::Gc { .. } => "gc".into(),
+        Task::DeinitPlan | Task::Deinit { .. } => "deinit".into(),
         Task::Restore { query } => format!("restore {query}"),
         Task::PurgeTrash { .. } => "trash".into(),
         Task::Doctor => "doctor".into(),

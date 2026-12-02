@@ -86,7 +86,7 @@ pub fn run(ctx: &Ctx, cmd: Option<&Cmd>) -> Result<()> {
         Cmd::CheckPrs => ctx.repo()?.merge_checks(false).map(drop),
         Cmd::RemovePending => prune::remove_pending(ctx),
         Cmd::Spare(a) => mount::spare(ctx, a),
-        Cmd::Deinit => init::deinit(ctx),
+        Cmd::Deinit(a) => init::deinit(ctx, a),
         Cmd::Service(a) => service::service(ctx, a),
         Cmd::Agents(a) => agents::agents(ctx, a),
         Cmd::Guide => agents::guide(),

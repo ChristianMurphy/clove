@@ -25,6 +25,7 @@ import { NewCloneDialog } from "./new-clone-dialog";
 import { OpsPanel } from "./ops-panel";
 import { ProcessesDialog } from "./processes";
 import { RemoveCloneDialog } from "./remove-clone-dialog";
+import { RemoveRepoDialog } from "./remove-repo-dialog";
 import { RenameCloneDialog } from "./rename-clone-dialog";
 import { RewindDialog } from "./rewind-dialog";
 import { RAIL, SIDEBAR, Sidebar } from "./sidebar";
@@ -116,6 +117,7 @@ export function AppShell() {
       <ProcessesDialog />
       <RemoveWorktreeDialog />
       <AdoptDialog />
+      <RemoveRepoDialog />
       <UpgradeDialog />
       <Toaster position="bottom-right" offset={{ right: 16, bottom: 16 }} />
     </div>

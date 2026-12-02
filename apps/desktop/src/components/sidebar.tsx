@@ -9,6 +9,7 @@ import {
   Settings,
   Stethoscope,
   Trash2,
+  Unplug,
 } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { bytes } from "@/lib/format";
@@ -21,7 +22,9 @@ import type { RepoRef, RepoSummary } from "@/lib/types";
 import { setUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { MachinesSection } from "./machine-switcher";
+import { PointerMenu } from "./pointer-menu";
 import { Shortcut } from "./shortcut";
+import { DropdownMenuItem } from "./ui/dropdown-menu";
 import { Skeleton } from "./ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
@@ -52,6 +55,7 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
     rows.map((r) => r.root),
     compact,
   );
+  const [menu, setMenu] = useState<{ x: number; y: number; repo: RepoRef } | null>(null);
 
   return (
     <aside className="flex h-full shrink-0 flex-col" style={{ width: SIDEBAR }}>
@@ -82,7 +86,15 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
             const busy = running.some((o) => o.req.root === r.root) || r.refreshing;
             const active = params.repoId === r.id;
             return (
-              <div key={r.id} {...drag.props(i)}>
+              <div
+                key={r.id}
+                {...drag.props(i)}
+                data-menu-open={menu?.repo.id === r.id ? "" : undefined}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu({ x: e.clientX, y: e.clientY, repo: r });
+                }}
+              >
                 <Item
                   compact={compact}
                   active={active}
@@ -155,6 +167,17 @@ export function Sidebar({ compact = false }: { compact?: boolean }) {
           />
         </div>
       </nav>
+
+      {menu && (
+        <PointerMenu at={menu} onClose={() => setMenu(null)}>
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => setUi({ removeRepo: { root: menu.repo.root, name: menu.repo.name } })}
+          >
+            <Unplug /> Remove from clove…
+          </DropdownMenuItem>
+        </PointerMenu>
+      )}
 
       <div className="flex flex-col pb-3 transition-[gap] duration-200 ease-out" style={{ gap: compact ? 4 : 1 }}>
         <Item
@@ -295,7 +318,9 @@ function useRepoDrag(roots: string[], compact: boolean) {
     "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown",
     "data-dragging": drag && !Number.isNaN(drag.dy) && drag.from === i ? "" : undefined,
     className:
-      "group/repo relative data-[dragging]:z-10 data-[dragging]:cursor-grabbing data-[dragging]:[&>:first-child]:bg-foreground/[0.07] data-[dragging]:[&>:first-child]:shadow-md",
+      // A right-clicked row keeps a hover tint plus a ring while its menu is open,
+      // so it reads as the menu's row without looking like the active repo.
+      "group/repo relative data-[dragging]:z-10 data-[dragging]:cursor-grabbing data-[dragging]:[&>:first-child]:bg-foreground/[0.07] data-[dragging]:[&>:first-child]:shadow-md data-[menu-open]:[&>:first-child]:bg-foreground/[0.045] data-[menu-open]:[&>:first-child]:text-foreground data-[menu-open]:[&>:first-child]:ring-1 data-[menu-open]:[&>:first-child]:ring-foreground/25 data-[menu-open]:[&>:first-child]:ring-inset",
     style:
       drag && !Number.isNaN(drag.dy) && over !== null
         ? {

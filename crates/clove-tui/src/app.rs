@@ -970,6 +970,7 @@ impl App {
             Modal::Fork(f) => self.fork_key_input(f, k),
             Modal::Rename(f) => self.rename_key(f, k),
             Modal::Close(f) => self.close_key(f, k),
+            Modal::Deinit(v) => self.deinit_key(v, k),
             Modal::Gc(g) => self.gc_key(g, k),
             Modal::Doctor(d) => self.doctor_key(d, k),
             Modal::Machines(v) => self.machines_key(v, k),

@@ -45,7 +45,7 @@ export function RewindDialog() {
 
   return (
     <Dialog open={!!rewind} onOpenChange={(o) => !o && close()}>
-      <DialogContent className="max-w-[460px] gap-4 rounded-xl sm:max-w-[460px]">
+      <DialogContent width="md" className="gap-4">
         <DialogHeader>
           <DialogTitle className="text-[15px]">
             Rewind <span className="font-mono">{clone?.name}</span>

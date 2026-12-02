@@ -110,7 +110,7 @@ export function TrashPage() {
         </div>
       </div>
       <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
-        <AlertDialogContent className="max-w-[420px] gap-5 rounded-xl sm:max-w-[420px]">
+        <AlertDialogContent width="sm" className="gap-5">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-[15px]">
               {confirm?.kind === "one" ? (

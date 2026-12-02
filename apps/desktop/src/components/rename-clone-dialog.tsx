@@ -85,7 +85,7 @@ export function RenameCloneDialog() {
 
   return (
     <AlertDialog open={!!rename} onOpenChange={(o) => !o && close()}>
-      <AlertDialogContent className="max-w-[440px] gap-5 rounded-xl sm:max-w-[440px]">
+      <AlertDialogContent width="md" className="gap-5">
         <AlertDialogHeader>
           <AlertDialogTitle className="text-[15px]">
             Rename <span className="font-mono">{c?.name}</span>

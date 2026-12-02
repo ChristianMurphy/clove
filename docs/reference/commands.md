@@ -703,6 +703,11 @@ Delete the golden image and clove's state for this repo
 clove deinit [OPTIONS]
 ```
 
+| Argument | Description |
+|---|---|
+| `--all` | Stop using clove on this repo in one go: remove every clone (running its teardown), empty the repo's trash, then deinit. The checkout, its branches and .clove.toml stay. Refuses while a clone has uncommitted changes, unpushed commits or processes using it, unless --force |
+| `-f, --force` | With --all: go ahead anyway. Uncommitted changes are deleted for good (not trashed), commits stay on their branches, busy volumes are unmounted from under their processes |
+
 ## clove service
 
 Background agents: remount clones at login, keep golden images fresh

@@ -137,6 +137,7 @@ impl App {
             Main::Resolve => return self.resolve_selected(),
             Main::Refresh => return self.refresh(),
             Main::Init => return self.init(),
+            Main::Deinit => return self.open_deinit(),
             Main::AddRepo => return self.open_add_repo(),
             Main::Cd => return self.cd_selected(),
             Main::Open => return self.open_selected(),
@@ -497,6 +498,8 @@ pub enum Main {
     Resolve,
     Refresh,
     Init,
+    /// Stop using clove on this repo (`clove deinit --all`).
+    Deinit,
     AddRepo,
     Cd,
     Open,
@@ -636,6 +639,9 @@ pub const MAIN: &[Binding<Main>] = &[
         .tip("build the golden image: a checkout of the base with deps warmed")
         .help("golden image", "i", "build it (first time)"),
     bind(&[Any(Char('l'))], "l", "watch", Main::Watch).help("golden image", "l", "watch the last operation"),
+    bind(&[Any(Char('x'))], "x", "remove repo", Main::Deinit)
+        .tip("stop using clove on this repo: every clone, the trash and the golden image (asks first)")
+        .help("golden image", "x", "remove this repo from clove (asks first)"),
     bind(&[Any(Tab), Any(Char(']'))], "tab", "repo", Main::NextRepo)
         .tip("next repository (1-9 jumps, [ ] steps)")
         .help("anywhere", "tab [ ] 1-9", "switch repository"),

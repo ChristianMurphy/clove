@@ -47,6 +47,7 @@ export const keys = {
   repoCandidates: ["repo-candidates"] as const,
   initPreview: (dir: string) => ["init-preview", dir] as const,
   upgrade: ["upgrade"] as const,
+  deinitPlan: (root: string) => ["deinit-plan", root] as const,
 };
 
 /**
@@ -293,6 +294,18 @@ export function useClones(root: string | undefined) {
     enabled: !!root,
     // Statuses shown from the saved copy: pick up git's answers soon.
     refetchInterval: (q) => (q.state.data?.some((c) => c.status_pending) ? PENDING_POLL_MS : POLL_MS),
+  });
+}
+
+/** What "Remove from clove" would delete; asked afresh each time the dialog opens. */
+export function useDeinitPlan(root: string | undefined) {
+  return useQuery({
+    queryKey: keys.deinitPlan(root ?? ""),
+    queryFn: () => api.deinitPlan(root as string),
+    enabled: !!root,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
   });
 }
 

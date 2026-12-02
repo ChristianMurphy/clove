@@ -148,6 +148,12 @@ pub enum Task {
     Gc {
         apply: bool,
     },
+    /// What `clove deinit --all` would remove, and the work it would lose.
+    DeinitPlan,
+    /// `clove deinit --all`: every clone, the trash, then the golden image.
+    Deinit {
+        force: bool,
+    },
     Doctor,
     Service {
         install: bool,
@@ -214,6 +220,8 @@ pub enum Outcome {
     Stopped(clove_core::Stopped),
     Restored(Box<clove_core::Restored>),
     Purged(Vec<clove_core::TrashItem>),
+    DeinitPlan(Box<clove_core::DeinitPlan>),
+    Deinited(clove_core::DeinitAll),
 }
 
 pub use clove_core::Cleanup;
@@ -488,6 +496,8 @@ impl Job {
             Task::PurgeTrash { ids } => format!("delete {} from the trash", ids.join(", ")),
             Task::Gc { apply: false } => "scan for leftovers".into(),
             Task::Gc { apply: true } => "clean leftovers".into(),
+            Task::DeinitPlan => "check the clones before removing the repo".into(),
+            Task::Deinit { .. } => "remove the repo from clove".into(),
             Task::Doctor => "doctor".into(),
             Task::Service { install: true } => "install the service".into(),
             Task::Service { install: false } => "remove the service".into(),
@@ -772,6 +782,8 @@ pub enum Modal {
     Remove(RemoveForm),
     Rename(RenameForm),
     Close(CloseForm),
+    /// Stop using clove on the repo (`clove deinit --all`).
+    Deinit(crate::modals::deinit::DeinitView),
     Adopt(AdoptForm),
     Rewind(RewindView),
     Procs(ProcsView),

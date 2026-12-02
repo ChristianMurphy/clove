@@ -512,6 +512,67 @@ fn cleanup_view() {
 }
 
 #[test]
+fn deinit_checks_the_clones_then_needs_force_for_work() {
+    use clove_core::{DeinitClone, DeinitPlan};
+    let mut app = app();
+    let fx = key(&mut app, KeyCode::Char('x'));
+    let Some(Effect::Spawn { id, .. }) = fx.first() else {
+        panic!("{fx:?}")
+    };
+    let id = *id;
+    assert!(matches!(app.jobs.last().unwrap().task, Task::DeinitPlan));
+    assert_hints_bound(&app, "deinit checking");
+    let (s, _) = render(&mut app, 120, 32);
+    assert!(s.contains("checking the clones"), "{s}");
+    // Not before the plan is in.
+    assert!(key(&mut app, KeyCode::Enter).is_empty());
+
+    let c = |name: &str, dirty, unpushed, users: &[&str]| DeinitClone {
+        name: name.into(),
+        branch: Some(name.into()),
+        dirty: Some(dirty),
+        unpushed: Some(unpushed),
+        users: users.iter().map(|u| u.to_string()).collect(),
+    };
+    app.on_msg(Msg::Done(
+        id,
+        Ok(Outcome::DeinitPlan(Box::new(DeinitPlan {
+            repo: "app".into(),
+            root: "/work/app".into(),
+            clones: vec![
+                c("feat-login", true, 0, &[]),
+                c("fix-race", false, 2, &["zsh (pid 4)"]),
+                c("spike", false, 0, &[]),
+            ],
+            trash: 1,
+            bytes: 3 << 30,
+        }))),
+    ));
+    assert_hints_bound(&app, "deinit planned");
+    let (s, _) = render(&mut app, 120, 32);
+    for want in [
+        "remove from clove: app",
+        "Deletes 3 clones, 1 in the trash, the golden image, freeing",
+        "feat-login  uncommitted changes",
+        "fix-race    2 unpushed commits; in use by zsh (pid 4)",
+        "[ ] force",
+    ] {
+        assert!(s.contains(want), "{want:?} missing:\n{s}");
+    }
+    let fx = key(&mut app, KeyCode::Enter);
+    assert!(fx.is_empty(), "{fx:?}");
+    assert!(app.toasts.last().unwrap().text.contains("tick force"));
+    key(&mut app, KeyCode::Char(' '));
+    let fx = key(&mut app, KeyCode::Enter);
+    assert!(matches!(fx.first(), Some(Effect::Spawn { .. })), "{fx:?}");
+    assert!(matches!(
+        app.jobs.last().unwrap().task,
+        Task::Deinit { force: true }
+    ));
+    assert!(app.modal.is_none());
+}
+
+#[test]
 fn narrow_screen() {
     let mut app = app();
     let (s, _) = render(&mut app, 80, 20);
@@ -1761,7 +1822,7 @@ fn a_key_or_click_hides_the_tooltip() {
     moved(&mut app, x + 3, y);
     app.now_ms += crate::tooltip::DELAY_MS;
     assert!(render(&mut app, 120, 24).0.contains(LONG));
-    key(&mut app, KeyCode::Char('x'));
+    key(&mut app, KeyCode::Char('w'));
     assert!(!render(&mut app, 120, 24).0.contains(LONG), "a key hides it");
     // Coming back shows it again after the delay.
     moved(&mut app, x + 4, y);
@@ -4007,6 +4068,7 @@ fn bound(app: &App, k: KeyEvent) -> bool {
         Some(Modal::Remove(_)) => find(remove::KEYS, k).is_some(),
         Some(Modal::Rename(_)) => find(rename::KEYS, k).is_some(),
         Some(Modal::Close(_)) => find(close::KEYS, k).is_some(),
+        Some(Modal::Deinit(_)) => find(crate::modals::deinit::KEYS, k).is_some(),
         Some(Modal::Adopt(_)) => find(ASK, k).is_some(),
         Some(Modal::Fork(_)) => find(fork::KEYS, k).is_some(),
         Some(Modal::Rewind(v)) if v.busy.is_some() => find(ASK, k).is_some(),

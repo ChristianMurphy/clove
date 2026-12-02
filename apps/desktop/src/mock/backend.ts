@@ -3,6 +3,7 @@
 // the screenshot script, and later the landing page.
 
 import type { Command, CommandHandlers } from "@/lib/commands";
+import { needsForce, risks } from "@/lib/deinit";
 import { CloveError, toCmdError } from "@/lib/errors";
 import { repoName } from "@/lib/ops";
 import { arrange } from "@/lib/repo-order";
@@ -17,6 +18,7 @@ import type {
   CloneProcess,
   Closed,
   CloveEvent,
+  DeinitPlan,
   Discovered,
   FieldKind,
   FieldState,
@@ -842,10 +844,39 @@ async function runOp(id: string, op: OpRequest): Promise<unknown> {
     }
     case "deinit": {
       const r = get(op.root);
-      if (r.clones.length) throw new Error("remove the clones first (`clove ls`), or `clove rm --all`");
-      await play(id, [{ step: "delete golden", ms: 500 }]);
+      const trashed = trash.filter((t) => t.root === op.root);
+      if (!op.all) {
+        if (r.clones.length)
+          throw new Error(
+            "remove the clones first (`clove ls`), or `clove deinit --all`: removes them, empties the trash and deinits",
+          );
+        if (trashed.length) throw new Error(`the trash holds ${trashed.length} removed clones`);
+        await play(id, [{ step: "delete golden", ms: 500 }]);
+        repos.delete(op.root);
+        return null;
+      }
+      const plan = deinitPlan(r);
+      const risky = needsForce(plan);
+      if (risky.length && !op.force) {
+        await sleep(300);
+        throw new Error(
+          `${risky.length} clones would lose work or are in use:\n${risky.map((c) => `  ${c.name}: ${risks(c).join("; ")}`).join("\n")}\ncommit and push, or stop what uses them; or pass --force`,
+        );
+      }
+      await play(id, [
+        ...plan.clones.map((c) => ({ step: `remove ${c.name}`, ms: 260 })),
+        ...(trashed.length ? [{ step: "empty trash", ms: 300 }] : []),
+        { step: "delete golden", ms: 500 },
+      ]);
+      for (const t of trashed) trash.splice(trash.indexOf(t), 1);
       repos.delete(op.root);
-      return null;
+      repoOrder = repoOrder.filter((x) => x !== op.root);
+      return {
+        deinit: r.status.name,
+        removed: plan.clones.map((c) => c.name),
+        trash_emptied: trashed.length,
+        freed_bytes: plan.bytes,
+      };
     }
   }
 }
@@ -862,6 +893,23 @@ function startOp(op: OpRequest): string {
     }
   });
   return id;
+}
+
+function deinitPlan(r: MockRepo): DeinitPlan {
+  return {
+    repo: r.status.name,
+    root: r.status.root,
+    clones: r.clones.map((c) => ({
+      name: c.name,
+      branch: c.branch,
+      dirty: c.dirty,
+      // A pushed PR branch is on the remote; the rest of `ahead` is only here.
+      unpushed: r.prs.some((m) => m.clone === c.name && m.pr) ? 0 : (c.ahead ?? 0),
+      users: MOCK_BUSY[c.name]?.split(", ") ?? [],
+    })),
+    trash: trash.filter((t) => t.root === r.status.root).length,
+    bytes: diskUsage(r).total_bytes,
+  };
 }
 
 const commands: CommandHandlers = {
@@ -1171,6 +1219,10 @@ const commands: CommandHandlers = {
     if (!t) throw new Error(`nothing named \`${a.id}\` in the trash`);
     trash.splice(trash.indexOf(t), 1);
     return [item(t)];
+  },
+  deinit_plan: async (a) => {
+    await sleep(700);
+    return deinitPlan(get(a.root));
   },
   trash_empty: (a) => {
     const old = trash.filter((t) => t.root === a.root && (a.olderThan === null || now() - t.at >= a.olderThan));

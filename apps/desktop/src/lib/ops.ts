@@ -7,12 +7,13 @@ import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { api } from "./api";
 import { listen } from "./bridge";
-import { ms } from "./format";
+import { bytes, ms } from "./format";
 import { getPrefs } from "./prefs";
 import { restoreFromTrash } from "./restore";
 import type {
   CloneInfo,
   Closed,
+  DeinitAll,
   ErrorKind,
   OpEvent,
   OpFinished,
@@ -98,7 +99,7 @@ export function describe(req: OpRequest): { title: string; subject: string } {
     case "adopt":
       return { title: "Make a clone", subject: repoName(req.path) };
     case "deinit":
-      return { title: "Delete golden image", subject: repo };
+      return { title: req.all ? "Remove from clove" : "Delete golden image", subject: repo };
     case "fork":
       return { title: "Fork clone", subject: req.from };
     case "rewind":
@@ -343,8 +344,12 @@ export function doneTitle(op: Op): string {
       const c = op.result as CloneInfo | null;
       return `${op.subject} is now clone ${c?.name ?? ""}`;
     }
-    case "deinit":
-      return `Deleted the golden image of ${op.subject}`;
+    case "deinit": {
+      const d = op.result as DeinitAll | null;
+      if (!d) return `Deleted the golden image of ${op.subject}`;
+      const n = d.removed.length;
+      return `clove no longer manages ${op.subject}: ${n} clone${n === 1 ? "" : "s"} removed, ${bytes(d.freed_bytes)} freed`;
+    }
     case "fork": {
       const c = op.result as CloneInfo | null;
       return `Forked ${op.req.from} into ${c?.name ?? "a new clone"}`;

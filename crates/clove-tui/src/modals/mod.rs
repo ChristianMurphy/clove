@@ -3,6 +3,7 @@
 
 pub mod adopt;
 pub mod close;
+pub mod deinit;
 pub mod doctor;
 pub mod fork;
 pub mod gc;
