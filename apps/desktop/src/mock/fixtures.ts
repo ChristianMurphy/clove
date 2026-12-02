@@ -1,6 +1,7 @@
 // Realistic state for the browser build: three repos on a dev laptop.
 
 import type {
+  AttentionReason,
   Check,
   Checkpoint,
   CloneInfo,
@@ -549,7 +550,70 @@ export function seed(): Map<string, MockRepo> {
       { name: "origin/main", kind: "remote", age: 80_000, subject: "fix: og image size" },
     ],
   });
+  if (PR_CASES) addPrCases(repos.get("/Users/ada/src/clove"));
   return repos;
+}
+
+/** `?prcases=1`: the clove repo gets a clone per PR state and attention reason, to see their marks on the map. */
+const PR_CASES = !!new URLSearchParams(globalThis.location?.search).get("prcases");
+
+function addPrCases(r: MockRepo | undefined) {
+  if (!r) return;
+  const why = (reasons: AttentionReason[], summary: string) => ({ reasons, summary });
+  const cases: [string, "open" | "merged" | "closed", Pr["attention"], Partial<CloneInfo>?][] = [
+    ["pr-open", "open", null],
+    ["pr-open-modified", "open", null, { dirty: true, ahead: 3, behind: 12 }],
+    ["pr-open-behind", "open", null, { ahead: 2, behind: 40 }],
+    ["pr-open-forked", "open", null, { forked_from: "pr-open" }],
+    [
+      "pr-checks-failing",
+      "open",
+      why([{ kind: "checks_failing", jobs: ["rust-linux", "macos"] }], "CI failing in rust-linux, macos"),
+    ],
+    ["pr-changes-requested", "open", why([{ kind: "changes_requested" }], "review requests changes")],
+    ["pr-unresolved-threads", "open", why([{ kind: "unresolved_threads", count: 3 }], "3 unresolved threads")],
+    ["pr-conflicts", "open", why([{ kind: "conflicts" }], "conflicts with main")],
+    [
+      "pr-everything",
+      "open",
+      why(
+        [
+          { kind: "checks_failing", jobs: ["rust-linux"] },
+          { kind: "changes_requested" },
+          { kind: "unresolved_threads", count: 2 },
+          { kind: "conflicts" },
+        ],
+        "CI failing in rust-linux; review requests changes; 2 unresolved threads; conflicts with main",
+      ),
+    ],
+    ["pr-merged", "merged", null],
+    ["pr-merged-modified", "merged", null, { dirty: true }],
+    ["pr-merged-old-image", "merged", null, { golden_generation: 1 }],
+    ["pr-closed", "closed", null],
+  ];
+  cases.forEach(([name, state, attention, extra], i) => {
+    r.clones.push(
+      clone("clove", {
+        name,
+        own_bytes: 20 * MB,
+        branch: name,
+        ahead: 1,
+        age: (i + 1) * 600,
+        golden_generation: 3,
+        ...extra,
+      }),
+    );
+    r.prs.push(
+      check(
+        name,
+        name,
+        state === "merged" ? "prune" : "keep",
+        `PR #${200 + i} ${state}`,
+        { number: 200 + i, state, attention },
+        20,
+      ),
+    );
+  });
 }
 
 export const machineChecks: Check[] = [
