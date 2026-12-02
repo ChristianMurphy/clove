@@ -35,6 +35,7 @@ exit: 0
     "skipped_groups": [],
     "builds": [],
     "skipped_builds": [],
+    "unreadable_locks": [],
     "members": [],
     "notes": []
   },

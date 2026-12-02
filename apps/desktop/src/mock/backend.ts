@@ -106,6 +106,11 @@ const MONOREPO_NOTES: NestedNote[] = [
     dirs: Array.from({ length: 27 }, (_, i) => `services/svc-${String(i).padStart(2, "0")}`),
   },
   {
+    warn: true,
+    what: "pnpm can't read their lockfile, so they get no install",
+    dirs: ["scripts/legacy-migration (lockfile v6, pnpm 10 reads v9)"],
+  },
+  {
     warn: false,
     what: "members of a parent workspace, installed with it",
     dirs: ["packages/embed/core (root workspace)"],
@@ -742,6 +747,7 @@ async function runOp(id: string, op: OpRequest): Promise<unknown> {
         timings: [],
         steps: ["pnpm"],
         dirty: false,
+        failed_steps: [],
         age_secs: 0,
         behind: 0,
         image_bytes: 910 * MB,

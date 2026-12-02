@@ -288,6 +288,9 @@ impl Reporter for TermReporter {
                 eprintln!("  {} {}", paint(DIM, "·"), paint(DIM, message));
             }
             Event::Warn { message } => {
+                // A step's error starts with its label: it stops running.
+                s.running
+                    .retain(|r| !message.starts_with(&format!("{} failed", r.step)));
                 clear(&mut s);
                 for (i, l) in message.lines().enumerate() {
                     if i == 0 {

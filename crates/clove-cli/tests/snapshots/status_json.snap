@@ -57,6 +57,7 @@ exit: 0
     "copied": [
       ".env"
     ],
+    "failed_steps": [],
     "age_secs": [N],
     "behind": 0,
     "image_bytes": [N]

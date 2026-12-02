@@ -30,6 +30,14 @@ pub fn status(ctx: &Ctx) -> Result<()> {
                 behind,
                 clove_core::util::human_bytes(g.image_bytes)
             );
+            if !g.meta.failed_steps.is_empty() {
+                println!(
+                    "  {} built without {}: their warm failed {}",
+                    paint(YELLOW, "!"),
+                    g.meta.failed_steps.join(", "),
+                    paint(DIM, "(clove doctor)")
+                );
+            }
         }
         None => println!("  golden  {}", paint(YELLOW, "not built (clove init)")),
     }
@@ -80,6 +88,7 @@ pub fn status(ctx: &Ctx) -> Result<()> {
         let skipped: Vec<String> = plan
             .skipped_installs
             .iter()
+            .chain(&plan.unreadable_locks)
             .filter(|d| !covered(d))
             .cloned()
             .collect();

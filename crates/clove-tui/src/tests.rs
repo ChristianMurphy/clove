@@ -111,6 +111,7 @@ fn status(golden: bool, n: usize) -> RepoStatus {
                 dirty: false,
                 step_hashes: Default::default(),
                 copied: vec![],
+                failed_steps: vec![],
             },
             age_secs: 7200,
             behind: Some(4),
@@ -663,10 +664,39 @@ fn refresh_finished() {
             dirty: false,
             step_hashes: Default::default(),
             copied: vec![],
+            failed_steps: vec![],
         })),
     ));
     let (s, _) = render(&mut app, 100, 26);
     insta::assert_snapshot!(s);
+}
+
+#[test]
+fn a_golden_built_without_a_nested_project_says_so() {
+    let mut app = app();
+    let id = refresh_job(&mut app);
+    let failed = GoldenMeta {
+        generation: 4,
+        commit: "0badc0ffee1234".into(),
+        base: "origin/main".into(),
+        created_at: NOW,
+        timings: vec![],
+        steps: vec![],
+        dirty: false,
+        step_hashes: Default::default(),
+        copied: vec![],
+        failed_steps: vec!["pnpm-web".into()],
+    };
+    app.on_msg(Msg::Done(id, Ok(Outcome::Golden(failed.clone()))));
+    let (s, _) = render(&mut app, 120, 30);
+    assert!(s.contains("built without pnpm-web"), "{s}");
+
+    let mut st = status(true, 0);
+    st.golden.as_mut().unwrap().meta = failed;
+    let mut fresh = self::app();
+    fresh.apply_data(data("/work/app", st, vec![]));
+    let (s, _) = render(&mut fresh, 120, 30);
+    assert!(s.contains("1 warm failed"), "{s}");
 }
 
 #[test]

@@ -567,6 +567,21 @@ fn golden_line<'a>(app: &App, data: Option<&RepoData>, w: usize) -> (Line<'a>, S
         );
         spans.push(Span::styled("dirty warm", fg(AMBER)));
     }
+    if !g.meta.failed_steps.is_empty() {
+        spans.push(sep());
+        tips.add(
+            0,
+            spans.len(),
+            Some(Tip::new(format!(
+                "Built without {}: their warm failed. Clones lack their dependencies; see clove doctor.",
+                g.meta.failed_steps.join(", ")
+            ))),
+        );
+        spans.push(Span::styled(
+            format!("{} warm failed", g.meta.failed_steps.len()),
+            fg(AMBER),
+        ));
+    }
     (Line::from(spans), tips)
 }
 

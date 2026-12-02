@@ -283,7 +283,8 @@ impl Clove {
             })?;
         }
         let mut hashes = BTreeMap::new();
-        for step in &self.config.steps {
+        let mut failed = vec![];
+        for (i, step) in self.config.steps.iter().enumerate() {
             let hash = step_hash(step);
             hashes.insert(step.name.clone(), hash.clone());
             let Some(cmd) = &step.warm else { continue };
@@ -293,6 +294,7 @@ impl Clove {
             if let Some(p) = prev
                 && !step.watch.is_empty()
                 && p.step_hashes.get(&step.name) == Some(&hash)
+                && !p.failed_steps.contains(&step.name)
             {
                 let mut args = vec!["diff", "--quiet", p.commit.as_str(), "HEAD", "--"];
                 args.extend(step.watch.iter().map(String::as_str));
@@ -304,7 +306,7 @@ impl Clove {
                     continue;
                 }
             }
-            timed(r, timings, &label, || {
+            let res = timed(r, timings, &label, || {
                 run_step(
                     r,
                     StepRun {
@@ -317,7 +319,19 @@ impl Clove {
                         log: &self.logs_dir().join(format!("golden-{}.log", step.name)),
                     },
                 )
-            })?;
+            });
+            match res {
+                Err(e) if self.config.best_effort(i) => {
+                    r.event(Event::Warn {
+                        message: format!(
+                            "{e:#}\n{} is a detected nested project: the golden image is built without it",
+                            step.name
+                        ),
+                    });
+                    failed.push(step.name.clone());
+                }
+                res => res?,
+            }
         }
         // Stat data in the index must match the image so clones skip the rehash.
         timed(r, timings, "index", || {
@@ -345,6 +359,7 @@ impl Clove {
             dirty,
             step_hashes: hashes,
             copied,
+            failed_steps: failed,
         };
         write_json(&gen_dir.join("meta.json"), &meta)?;
         self.record_golden(&meta);

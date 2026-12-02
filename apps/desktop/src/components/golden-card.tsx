@@ -60,6 +60,19 @@ export function GoldenCard({ status }: { status: RepoStatus }) {
             <TooltipContent>Warm steps modified tracked files; every clone starts with those changes.</TooltipContent>
           </Tooltip>
         )}
+        {g.failed_steps.length > 0 && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="flex items-center gap-1 text-[12px] text-amber">
+                <TriangleAlert className="size-3.5" /> {g.failed_steps.length} warm failed
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-sm">
+              Built without {g.failed_steps.join(", ")}: their warm failed, so clones lack their dependencies. Doctor
+              says how to fix or leave them out.
+            </TooltipContent>
+          </Tooltip>
+        )}
         <div className="flex-1" />
         <Button
           variant="outline"
@@ -170,7 +183,12 @@ export function GoldenSteps({ status }: { status: RepoStatus }) {
         {status.steps
           .filter((s) => !g.timings.some((t) => t.step === `warm ${s.name}`))
           .map((s) => (
-            <StepChip key={s.name} shade="bg-foreground/25" name={s.name} detail={s} />
+            <StepChip
+              key={s.name}
+              shade={g.failed_steps.includes(s.name) ? "bg-amber" : "bg-foreground/25"}
+              name={s.name}
+              detail={s}
+            />
           ))}
         {status.steps.length === 0 && (
           <span className="text-[12.5px] text-muted-foreground">

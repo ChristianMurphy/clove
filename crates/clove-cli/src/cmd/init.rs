@@ -46,6 +46,7 @@ pub fn init(ctx: &Ctx, a: &InitArgs) -> Result<()> {
         paint(BOLD, secs(total_ms(&meta.timings))),
         paint(BOLD, "clove new <branch>")
     );
+    super::refresh::warn_failed_warm(&meta);
     after_init(ctx)
 }
 

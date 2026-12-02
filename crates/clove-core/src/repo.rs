@@ -45,6 +45,10 @@ pub struct GoldenMeta {
     /// Files copied from the main checkout (see `copy`).
     #[serde(default)]
     pub copied: Vec<String>,
+    /// Warm steps of detected nested projects that failed: the image was
+    /// built without them (see [`crate::config::Config::best_effort`]).
+    #[serde(default)]
+    pub failed_steps: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

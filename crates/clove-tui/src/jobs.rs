@@ -260,6 +260,12 @@ impl App {
                 "warm steps modified tracked files; clones will start dirty",
             );
         }
+        if !m.failed_steps.is_empty() {
+            fin.toast(
+                ToastKind::Warn,
+                format!("built without {}: their warm failed", m.failed_steps.join(", ")),
+            );
+        }
         s
     }
 
