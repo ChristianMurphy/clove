@@ -122,6 +122,7 @@ fn status(golden: bool, n: usize) -> RepoStatus {
         steps: vec![],
         steps_detected: true,
         freshness: None,
+        refresh: None,
         copy: vec![],
         trash: Default::default(),
     }
@@ -515,7 +516,7 @@ fn cleanup_view() {
 fn deinit_checks_the_clones_then_needs_force_for_work() {
     use clove_core::{DeinitClone, DeinitPlan};
     let mut app = app();
-    let fx = key(&mut app, KeyCode::Char('x'));
+    let fx = key(&mut app, KeyCode::Char('-'));
     let Some(Effect::Spawn { id, .. }) = fx.first() else {
         panic!("{fx:?}")
     };
@@ -707,6 +708,49 @@ fn refresh_progress() {
     refresh_job(&mut app);
     let (s, _) = render(&mut app, 120, 30);
     insta::assert_snapshot!(s);
+}
+
+#[test]
+fn a_background_refresh_shows_in_the_header_and_x_cancels_it() {
+    let mut app = app();
+    let fx = key(&mut app, KeyCode::Char('x'));
+    assert!(fx.is_empty());
+    assert!(app.toasts.iter().any(|t| t.text == "no refresh running"));
+
+    let now = clove_core::util::now_unix();
+    for d in app.data.values_mut() {
+        d.status.refresh = Some(clove_core::RefreshProgress {
+            pid: 4821,
+            command: "clove refresh --all-repos --if-stale --prs".into(),
+            since: Some(now - 74),
+            step: Some("warm generate".into()),
+            step_since: Some(now - 42),
+            cancelling: false,
+        });
+    }
+    let (s, _) = render(&mut app, 120, 30);
+    assert!(
+        s.contains("refreshing in the background · warm generate · 42s · x cancels"),
+        "{s}"
+    );
+    assert!(s.contains("cancel refresh"), "the footer offers it: {s}");
+    let fx = key(&mut app, KeyCode::Char('x'));
+    assert!(
+        matches!(fx.as_slice(), [Effect::CancelRefresh { root }] if root == &PathBuf::from("/work/app")),
+        "{fx:?}"
+    );
+}
+
+#[test]
+fn x_in_a_refresh_job_cancels_it() {
+    let mut app = app();
+    let id = refresh_job(&mut app);
+    app.modal = Some(Modal::Job(id));
+    let fx = key(&mut app, KeyCode::Char('x'));
+    assert!(
+        matches!(fx.as_slice(), [Effect::CancelRefresh { root }] if root == &PathBuf::from("/work/app")),
+        "{fx:?}"
+    );
 }
 
 #[test]

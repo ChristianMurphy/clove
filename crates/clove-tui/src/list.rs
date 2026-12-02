@@ -136,6 +136,7 @@ impl App {
             Main::Abort => return self.update_selected(true),
             Main::Resolve => return self.resolve_selected(),
             Main::Refresh => return self.refresh(),
+            Main::CancelRefresh => return self.cancel_refresh(),
             Main::Init => return self.init(),
             Main::Deinit => return self.open_deinit(),
             Main::AddRepo => return self.open_add_repo(),
@@ -409,6 +410,20 @@ impl App {
         self.spawn(Task::Refresh, After::Nothing)
     }
 
+    /// `x`: stop the refresh running now, ours or the service's.
+    pub(crate) fn cancel_refresh(&mut self) -> Vec<Effect> {
+        let Some(d) = self.current() else {
+            return vec![];
+        };
+        if self.golden_job().is_none() && d.status.refresh.is_none() {
+            self.toast(ToastKind::Info, "no refresh running");
+            return vec![];
+        }
+        vec![Effect::CancelRefresh {
+            root: d.status.root.clone(),
+        }]
+    }
+
     pub(crate) fn init(&mut self) -> Vec<Effect> {
         if let Some(j) = self.golden_job() {
             let id = j.id;
@@ -473,6 +488,8 @@ impl App {
 /// What a key does in the main view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Main {
+    /// `x`: stop the running golden build.
+    CancelRefresh,
     /// Esc: unmarks the marked rows, else as `Quit`.
     Back,
     /// Clears the filter, else quits.
@@ -635,13 +652,16 @@ pub const MAIN: &[Binding<Main>] = &[
     bind(&[Any(Char('r'))], "r", "refresh", Main::Refresh)
         .tip("refresh the golden image to the latest base")
         .help("golden image", "r", "refresh to latest base"),
+    bind(&[Any(Char('x'))], "x", "cancel refresh", Main::CancelRefresh)
+        .tip("stop the refresh running now, yours or the service's; the current image stays")
+        .help("golden image", "x", "cancel the running refresh"),
     bind(&[Any(Char('i'))], "i", "init", Main::Init)
         .tip("build the golden image: a checkout of the base with deps warmed")
         .help("golden image", "i", "build it (first time)"),
     bind(&[Any(Char('l'))], "l", "watch", Main::Watch).help("golden image", "l", "watch the last operation"),
-    bind(&[Any(Char('x'))], "x", "remove repo", Main::Deinit)
+    bind(&[Any(Char('-'))], "-", "remove repo", Main::Deinit)
         .tip("stop using clove on this repo: every clone, the trash and the golden image (asks first)")
-        .help("golden image", "x", "remove this repo from clove (asks first)"),
+        .help("golden image", "-", "remove this repo from clove (asks first)"),
     bind(&[Any(Tab), Any(Char(']'))], "tab", "repo", Main::NextRepo)
         .tip("next repository (1-9 jumps, [ ] steps)")
         .help("anywhere", "tab [ ] 1-9", "switch repository"),
@@ -759,6 +779,9 @@ pub fn hints(app: &App) -> Vec<Hint> {
     let mut v: Vec<Hint> = vec![];
     if app.undo_offer().is_some() {
         v.push(h(Main::Undo));
+    }
+    if app.golden_job().is_some() || app.background_build().is_some() {
+        v.push(h(Main::CancelRefresh));
     }
     if app.current().is_some() && !app.has_golden() {
         v.push(h(Main::Init));

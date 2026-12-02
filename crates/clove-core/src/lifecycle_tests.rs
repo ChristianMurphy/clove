@@ -870,3 +870,126 @@ fn a_detected_nested_warm_that_fails_leaves_the_image_built_without_it() {
     c.config.steps[0].warm = Some("false".into());
     assert!(c.refresh(&Silent).is_err(), "the root install fails the refresh");
 }
+
+#[test]
+fn a_cancelled_refresh_leaves_the_image_and_the_next_refresh_works() {
+    let (t, mut c) = repo();
+    let before = new(&c, "before");
+    commit(&c.root, "CHANGES", "two\n");
+    // A warm step whose child outlives a plain kill of the shell.
+    let child = t.path().join("child.pid");
+    c.config.steps = vec![step("slow", |s| {
+        s.warm = Some(format!("sleep 60 & echo $! > {}; wait", child.display()));
+    })];
+
+    let err = std::thread::scope(|s| {
+        let waiter = s.spawn(|| {
+            for _ in 0..200 {
+                if c.refresh_progress().and_then(|p| p.step).as_deref() == Some("warm slow") && child.exists()
+                {
+                    let asked = c.cancel_refresh().unwrap().unwrap();
+                    assert_eq!(asked.pid, std::process::id());
+                    assert!(asked.cancelling);
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            panic!("the refresh never reached its warm step");
+        });
+        let err = c.refresh(&Silent).unwrap_err();
+        waiter.join().unwrap();
+        err
+    });
+    assert_eq!(
+        format!("{err:#}"),
+        "refresh cancelled: the golden image stays at gen 1"
+    );
+    assert!(matches!(
+        crate::Refusal::of(&err),
+        Some(crate::Refusal::Cancelled { .. })
+    ));
+    let pid: i32 = std::fs::read_to_string(&child).unwrap().trim().parse().unwrap();
+    // SAFETY: signal 0 only checks that the pid exists.
+    assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the step's child was stopped");
+
+    // Nothing left behind: same generation, no half-built one, unlocked.
+    assert_eq!(c.current_generation().unwrap(), Some(1));
+    assert!(!c.golden_gen_dir(2).exists());
+    assert!(!golden_attached(&c));
+    assert!(c.refresh_progress().is_none());
+    assert!(!c.state.join("refresh.cancel").exists());
+    assert_eq!(c.gc(false).unwrap(), Vec::<String>::new());
+    assert!(new(&c, "during").path.join("README").is_file());
+    assert!(c.info("before", false).unwrap().mounted);
+    // Auto refresh holds off at this base commit.
+    assert!(c.refresh_cancelled().is_some());
+    assert!(c.freshness().unwrap().unwrap().cancelled_at.is_some());
+
+    c.config.steps = vec![step("slow", |s| s.warm = Some("true".into()))];
+    let meta = c.refresh(&Silent).unwrap();
+    assert_eq!(meta.generation, 2);
+    assert!(
+        c.refresh_cancelled().is_none(),
+        "a refresh that finishes clears it"
+    );
+    assert!(new(&c, "after").path.join("CHANGES").is_file());
+    assert!(!before.path.join("CHANGES").exists());
+}
+
+#[test]
+fn a_refresh_started_during_another_follows_it() {
+    let (_t, mut c) = repo();
+    commit(&c.root, "CHANGES", "two\n");
+    c.config.steps = vec![step("slow", |s| s.warm = Some("sleep 1".into()))];
+    let at_warm = |c: &Clove| {
+        for _ in 0..200 {
+            if c.refresh_progress().and_then(|p| p.step).as_deref() == Some("warm slow") {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("the refresh never reached its warm step");
+    };
+    let seen = std::sync::Mutex::new(vec![]);
+    let r = |e: crate::Event| seen.lock().unwrap().push(e);
+
+    // It waits, then finds the image the other one built fresh.
+    let (first, second) = std::thread::scope(|s| {
+        let first = s.spawn(|| c.refresh(&Silent));
+        at_warm(&c);
+        let second = c.refresh(&r);
+        (first.join().unwrap().unwrap(), second.unwrap())
+    });
+    assert_eq!((first.generation, second.generation), (2, 2));
+    assert_eq!(second.timings[0].step, crate::WAIT_STEP);
+    let events = seen.lock().unwrap().clone();
+    let said = |pre: &str| {
+        events
+            .iter()
+            .any(|e| matches!(e, crate::Event::Info { message } if message.starts_with(pre)))
+    };
+    assert!(said(crate::REFRESH_WAIT), "{events:?}");
+    assert!(
+        said("the other refresh built gen 2, which is fresh"),
+        "{events:?}"
+    );
+
+    // Cancelling the one it follows stops it too.
+    commit(&c.root, "MORE", "three\n");
+    c.config.steps = vec![step("slow", |s| s.warm = Some("sleep 5".into()))];
+    let err = std::thread::scope(|s| {
+        let first = s.spawn(|| c.refresh(&Silent));
+        at_warm(&c);
+        let second = s.spawn(|| c.refresh(&Silent));
+        // Time for the second to start waiting.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        c.cancel_refresh().unwrap();
+        assert!(first.join().unwrap().is_err());
+        second.join().unwrap().unwrap_err()
+    });
+    assert_eq!(
+        format!("{err:#}"),
+        "the refresh this one was waiting for was cancelled"
+    );
+    assert_eq!(c.current_generation().unwrap(), Some(2));
+}

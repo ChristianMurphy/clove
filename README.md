@@ -192,7 +192,7 @@ More in [internals](docs/internals.md).
 #### Setup
 
 - **Detects your toolchain:** mise, direnv + nix, pnpm, bun, yarn, npm, deno, uv, Poetry, PDM, Bundler, Composer, Go, Gradle, Maven, .NET, Dart/Flutter, Mix, SwiftPM, CocoaPods, Zig and cargo, in nested projects at any depth (workspace members are left to their workspace), plus your own steps, which can replace a detected one by name, and files like `.env`. → [Configuration](docs/configuration.md)
-- **Stays fresh on its own:** refreshes only when a step's inputs change on the base. → [Staying fresh](docs/freshness.md)
+- **Stays fresh on its own:** refreshes only when a step's inputs change on the base; a running refresh shows its step everywhere and can be cancelled. → [Staying fresh](docs/freshness.md)
 - **Learns the steps you're missing:** `clove suggest` finds the installs, builds and codegen agents kept running by hand in fresh clones, and turns them into `[[add_step]]` entries with their evidence. → [Setup suggestions](docs/suggestions.md)
 - **CLI, terminal UI and desktop app** with the same features, `--json` on every command, and a shell integration that loads each clone's environment. → [Interfaces](docs/commands.md#interfaces), [shell integration](docs/commands.md#shell-integration)
 - **Clones on another computer:** the app, `clove on lab ls` and the terminal UI drive clove on a Linux box or another Mac over ssh; `clove machines install` sets clove up there. → [Other machines](docs/machines.md)

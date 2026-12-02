@@ -186,7 +186,7 @@ fn maybe_background_refresh(c: &Clove, quiet: bool) {
         return;
     }
     let Ok(Some(f)) = c.freshness() else { return };
-    if !f.stale || f.refreshing.is_some() {
+    if !f.stale || f.refreshing.is_some() || f.cancelled_at.is_some() {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return };

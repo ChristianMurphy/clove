@@ -34,6 +34,7 @@ pub fn init(ctx: &Ctx, a: &InitArgs) -> Result<()> {
         }
     }
     fstab_prompt(ctx, &c)?;
+    clove_core::trap_cancel_signals();
     let meta = c.init(ctx.reporter())?;
     c.spawn_spare_fill();
     if ctx.json {

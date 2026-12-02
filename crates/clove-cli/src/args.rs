@@ -644,6 +644,9 @@ pub struct RefreshArgs {
     /// Rerun every warm step, not only those whose inputs changed.
     #[arg(long)]
     pub full: bool,
+    /// Stop the refresh running now (the service's, or another terminal's); the current image stays.
+    #[arg(long, conflicts_with_all = ["if_stale", "full", "prs"])]
+    pub cancel: bool,
     /// Also check which clones' PRs are merged, for `clove ls` (the service uses this).
     #[arg(long, hide = true)]
     pub prs: bool,

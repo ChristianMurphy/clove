@@ -1,6 +1,7 @@
 //! Read-only views: clone info, lists, repo status and summary, golden
 //! freshness, branch candidates, name resolution.
 
+use super::RefreshProgress;
 use super::remove::PENDING_FILE;
 use super::setup::step_hash;
 use crate::backend::Backend;
@@ -26,6 +27,9 @@ pub struct Freshness {
     pub reason: Option<String>,
     /// Pid of a refresh in progress.
     pub refreshing: Option<u32>,
+    /// When a refresh was last cancelled at the base's current commit: auto
+    /// refresh waits for the base to move.
+    pub cancelled_at: Option<u64>,
 }
 
 /// A cheap overview of a repo for lists of repos: no git status per clone.
@@ -74,6 +78,8 @@ pub struct RepoStatus {
     pub steps: Vec<Step>,
     pub steps_detected: bool,
     pub freshness: Option<Freshness>,
+    /// A golden build running now, by this process or another (the service).
+    pub refresh: Option<RefreshProgress>,
     /// Files clove copies from the main checkout into the golden image and clones.
     pub copy: Vec<String>,
     pub trash: crate::trash::TrashSummary,
@@ -93,7 +99,7 @@ impl Clove {
             mounted,
             generation: self.golden_meta().ok().flatten().map(|m| m.generation),
             stale: fresh.as_ref().is_some_and(|f| f.stale),
-            refreshing: fresh.as_ref().is_some_and(|f| f.refreshing.is_some()),
+            refreshing: self.refreshing().is_some(),
             prunable: self.prune_cache().map_or(0, |p| {
                 p.checks
                     .iter()
@@ -157,6 +163,7 @@ impl Clove {
             changed_steps: changed.into_iter().map(|(s, _)| s).collect(),
             reason,
             refreshing: self.refreshing(),
+            cancelled_at: self.refresh_cancelled().map(|c| c.at),
         }))
     }
 
@@ -514,6 +521,7 @@ impl Clove {
             steps: self.config.steps.clone(),
             steps_detected: self.config.steps_detected,
             freshness: self.freshness()?,
+            refresh: self.refresh_progress(),
             copy: self.golden_meta()?.map(|g| g.copied).unwrap_or_default(),
             trash: self.trash_summary(),
         })

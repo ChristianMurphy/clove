@@ -64,6 +64,7 @@ impl Clove {
                         step,
                         env: &env,
                         log: &self.logs_dir().join(format!("{name}-teardown-{}.log", step.name)),
+                        cancel: None,
                     },
                 )
             });

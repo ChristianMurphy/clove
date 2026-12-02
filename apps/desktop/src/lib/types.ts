@@ -62,6 +62,22 @@ export type RepoStatus = {
   steps: Step[];
   steps_detected: boolean;
   trash?: TrashSummary;
+  freshness?: Freshness | null;
+  /** A golden build running now, by the app or another process (the service). Absent from older remotes. */
+  refresh?: RefreshProgress | null;
+};
+
+/** `clove_core::RefreshProgress`: who builds the golden image and which step it is on. */
+export type RefreshProgress = {
+  /** 0: an older clove that didn't say. */
+  pid: number;
+  /** Like `clove refresh --all-repos --if-stale`. */
+  command: string;
+  since: number | null;
+  step: string | null;
+  step_since: number | null;
+  /** Asked to stop, not stopped yet. */
+  cancelling: boolean;
 };
 
 /** `clove_core::TrashSummary`: what the repo's trash holds. */
@@ -501,7 +517,7 @@ export type CloveEvent =
 export type OpStarted = { id: string; at: number; op: OpRequest };
 export type OpEvent = { id: string; at: number; event: CloveEvent };
 /** A refusal the UI acts on: a busy volume (rewind), a clone in use (rename). */
-export type ErrorKind = "busy" | "in_use";
+export type ErrorKind = "busy" | "in_use" | "cancelled";
 /** A failed command or op (clove-desktop's `CmdError`). `users`: who holds the clone. */
 export type CmdError = { kind: ErrorKind | null; message: string; users?: string[] };
 export type OpFinished = { id: string; at: number; ok: boolean; error: CmdError | null; result: unknown };
@@ -513,6 +529,8 @@ export type Freshness = {
   changed_steps: string[];
   reason: string | null;
   refreshing: number | null;
+  /** A refresh was cancelled at the base's current commit: auto refresh waits for it to move. */
+  cancelled_at?: number | null;
 };
 
 /** Nested projects detection left out, and why. `warn`: they get nothing warmed. */

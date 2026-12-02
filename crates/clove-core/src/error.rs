@@ -11,6 +11,8 @@ pub enum Refusal {
     Busy { users: Vec<VolumeUser> },
     /// Renaming `clone` would move its folder from under these processes.
     InUse { clone: String, users: Vec<String> },
+    /// A golden image build stopped on request; the current image is untouched.
+    Cancelled { why: String },
 }
 
 impl Refusal {
@@ -24,6 +26,7 @@ impl Refusal {
         match self {
             Refusal::Busy { .. } => "busy",
             Refusal::InUse { .. } => "in_use",
+            Refusal::Cancelled { .. } => "cancelled",
         }
     }
 
@@ -35,6 +38,7 @@ impl Refusal {
                 .map(|u| format!("{} (pid {})", u.command, u.pid))
                 .collect(),
             Refusal::InUse { users, .. } => users.clone(),
+            Refusal::Cancelled { .. } => vec![],
         }
     }
 }
@@ -57,6 +61,7 @@ impl std::fmt::Display for Refusal {
                  working directory; close them, or pass --force",
                 users.join(", ")
             ),
+            Refusal::Cancelled { why } => f.write_str(why),
         }
     }
 }

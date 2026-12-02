@@ -149,6 +149,7 @@ table! {
     prs(root: PathBuf),
     branch_candidates(root: PathBuf),
     check_prs(root: PathBuf, force: bool),
+    cancel_refresh(root: PathBuf),
     cleanup_cached(root: PathBuf),
     shell_status(),
     shell_install(),

@@ -6,6 +6,7 @@ import type { Command, CommandHandlers } from "@/lib/commands";
 import { needsForce, risks } from "@/lib/deinit";
 import { CloveError, toCmdError } from "@/lib/errors";
 import { repoName } from "@/lib/ops";
+import { WAIT_STEP } from "@/lib/refresh";
 import { arrange } from "@/lib/repo-order";
 import type {
   AgentsSetResult,
@@ -39,6 +40,7 @@ import type {
   TrashRow,
   UpgradeState,
 } from "@/lib/types";
+import { buildOf, cancelBuild, cancelledSince, clearCancelled, ownBuild, seedBuilds } from "./builds";
 import { MOCK_ATTRS, MOCK_PACKAGES, MOCK_PATCH } from "./diff";
 import { mockDiskUsage, mockInside } from "./disk";
 import {
@@ -56,6 +58,7 @@ import { mockStats } from "./stats";
 import { mockSuggestions } from "./suggestions";
 
 const repos = seed();
+seedBuilds([...repos.keys()][0]);
 /** Roots in the order `set_repo_order` saved; others follow by name. */
 let repoOrder: string[] = [];
 const checkpoints = seedCheckpoints();
@@ -342,11 +345,34 @@ function get(root: string): MockRepo {
   return r;
 }
 
+/** The other process's build for this repo; when it ends, the new image it built. */
+function building(r: MockRepo) {
+  return buildOf(r.status.root, () => {
+    const g = r.status.golden;
+    if (g) r.status.golden = { ...g, generation: g.generation + 1, created_at: now(), age_secs: 0, behind: 0 };
+    r.stale = null;
+    clearCancelled(r.status.root);
+  });
+}
+
 function status(r: MockRepo): RepoStatus {
+  const refresh = building(r);
   const g = r.status.golden;
   const held = trash.filter((t) => t.root === r.status.root);
   return {
     ...r.status,
+    refresh,
+    freshness: g
+      ? {
+          age_secs: now() - g.created_at,
+          behind: g.behind,
+          stale: !!r.stale,
+          changed_steps: r.stale ? ["pnpm"] : [],
+          reason: r.stale,
+          refreshing: refresh?.pid ?? null,
+          cancelled_at: cancelledSince(r.status.root),
+        }
+      : null,
     golden: g ? { ...g, age_secs: now() - g.created_at } : null,
     clones: r.clones.length,
     mounted: r.clones.filter((c) => c.mounted).length,
@@ -671,20 +697,29 @@ async function runOp(id: string, op: OpRequest): Promise<unknown> {
     }
     case "refresh": {
       const r = get(op.root);
+      if (building(r)) return await followBuild(id, r);
       const g = r.status.golden as GoldenStatus;
-      // About 4s, in a few visible steps. `?refreshFail=1` makes it fail after checkout.
-      await play(id, [
-        { step: "fetch", ms: 700 },
-        { step: "checkout", ms: 900 },
-      ]);
-      if (new URLSearchParams(globalThis.location?.search).get("refreshFail")) {
-        throw new Error("setup pnpm failed: ERR_PNPM_OUTDATED_LOCKFILE");
+      const own = ownBuild(op.root);
+      try {
+        // About 4s, in a few visible steps. `?refreshFail=1` makes it fail after checkout.
+        await play(id, [
+          { step: "fetch", ms: 700 },
+          { step: "checkout", ms: 900 },
+        ]);
+        own.check(g.generation);
+        if (new URLSearchParams(globalThis.location?.search).get("refreshFail")) {
+          throw new Error("setup pnpm failed: ERR_PNPM_OUTDATED_LOCKFILE");
+        }
+        await play(id, [{ step: "setup pnpm", ms: 1500 }]);
+        own.check(g.generation);
+        await play(id, [
+          { step: "index", ms: 500 },
+          { step: "unmount", ms: 300 },
+        ]);
+      } finally {
+        own.done();
       }
-      await play(id, [
-        { step: "setup pnpm", ms: 1500 },
-        { step: "index", ms: 500 },
-        { step: "unmount", ms: 300 },
-      ]);
+      clearCancelled(op.root);
       emit("op-event", {
         id,
         at: Date.now(),
@@ -881,6 +916,32 @@ async function runOp(id: string, op: OpRequest): Promise<unknown> {
   }
 }
 
+/** A refresh started while another process builds: it waits, then finishes with it. */
+async function followBuild(id: string, r: MockRepo) {
+  const ev = (event: CloveEvent) => emit("op-event", { id, at: Date.now(), event });
+  const t0 = Date.now();
+  const since = now();
+  ev({ event: "start", step: WAIT_STEP });
+  let said = "";
+  for (;;) {
+    const p = building(r);
+    if (!p) break;
+    const line = `\`${p.command}\` (pid ${p.pid}) is on ${p.step}`;
+    if (!said) ev({ event: "info", message: `waiting for the other refresh to finish: ${line}` });
+    if (line !== said) ev({ event: "output", step: WAIT_STEP, line });
+    said = line;
+    await sleep(250);
+  }
+  ev({ event: "done", step: WAIT_STEP, took: Date.now() - t0 });
+  const cancelled = cancelledSince(r.status.root);
+  if (cancelled != null && cancelled >= since) {
+    throw new CloveError({ kind: "cancelled", message: "the refresh this one was waiting for was cancelled" });
+  }
+  const g = r.status.golden as GoldenStatus;
+  ev({ event: "info", message: `the other refresh built gen ${g.generation}, which is fresh: nothing left to do` });
+  return g;
+}
+
 function startOp(op: OpRequest): string {
   const id = `op-${Date.now()}-${opSeq++}`;
   queueMicrotask(async () => {
@@ -928,7 +989,7 @@ const commands: CommandHandlers = {
             generation: s.golden?.generation ?? null,
             behind: s.golden?.behind ?? null,
             stale: !!r.stale,
-            refreshing: false,
+            refreshing: !!s.refresh,
             prunable: r.prs.filter((m) => m.verdict === "prune" && r.clones.some((c) => c.name === m.clone)).length,
             error: null,
           };
@@ -1237,6 +1298,7 @@ const commands: CommandHandlers = {
   },
   prs: (a) => get(a.root).prs,
   check_prs: (a) => get(a.root).prs,
+  cancel_refresh: (a) => cancelBuild(a.root),
   branch_candidates: (a) =>
     get(a.root)
       .refs.filter((r) => r.kind !== "tag" && !/^(main|master|HEAD)$/.test(r.name.replace(/^origin\//, "")))

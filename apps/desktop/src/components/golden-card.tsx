@@ -1,12 +1,15 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, Loader, RefreshCw, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useNow } from "@/hooks/use-now";
 import { ago, bytes, ms, shortSha } from "@/lib/format";
 import { startOp, useOps } from "@/lib/ops";
 import { copyText } from "@/lib/queries";
-import type { RepoStatus } from "@/lib/types";
+import { backgroundBuild, buildElapsed, buildOwner, buildTime, cancelRefresh, isGoldenOp } from "@/lib/refresh";
+import type { RefreshProgress, RepoStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Glyph } from "./glyph";
 
@@ -14,9 +17,9 @@ const STEP_SHADES = ["bg-bottle", "bg-peel", "bg-bottle/55", "bg-foreground/45",
 
 export function GoldenCard({ status }: { status: RepoStatus }) {
   const ops = useOps();
-  const refreshing = ops.find(
-    (o) => o.status === "running" && o.req.root === status.root && (o.req.kind === "refresh" || o.req.kind === "init"),
-  );
+  const qc = useQueryClient();
+  const refreshing = ops.find((o) => isGoldenOp(o, status.root));
+  const bg = backgroundBuild(status, ops);
   const g = status.golden;
 
   if (!g) {
@@ -30,10 +33,15 @@ export function GoldenCard({ status }: { status: RepoStatus }) {
               Build it once; every clone of {status.name} starts from it.
             </div>
           </div>
-          <Button size="sm" disabled={!!refreshing} onClick={() => void startOp({ kind: "init", root: status.root })}>
+          <Button
+            size="sm"
+            disabled={!!refreshing || !!bg}
+            onClick={() => void startOp({ kind: "init", root: status.root })}
+          >
             Build golden image
           </Button>
         </div>
+        {bg && <BackgroundBuild build={bg} status={status} className="-mx-5 -mb-5 mt-4 rounded-b-xl border-t" />}
       </section>
     );
   }
@@ -74,21 +82,33 @@ export function GoldenCard({ status }: { status: RepoStatus }) {
           </Tooltip>
         )}
         <div className="flex-1" />
+        {refreshing && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2.5 text-[12.5px] text-muted-foreground"
+            disabled={status.refresh?.cancelling}
+            onClick={() => void cancelRefresh(qc, status.root, status.name)}
+          >
+            {status.refresh?.cancelling ? "Cancelling…" : "Cancel"}
+          </Button>
+        )}
         <Button
           variant="outline"
           size="sm"
           className="h-7 gap-1.5 px-2.5 text-[12.5px]"
-          disabled={!!refreshing}
+          disabled={!!refreshing || !!bg}
           onClick={() => void startOp({ kind: "refresh", root: status.root })}
         >
-          {refreshing ? (
+          {refreshing || bg ? (
             <Loader className="size-3.5 animate-spin [animation-duration:1.4s]" />
           ) : (
             <RefreshCw className="size-3.5" />
           )}
-          {refreshing ? "Refreshing…" : "Refresh"}
+          {refreshing || bg ? "Refreshing…" : "Refresh"}
         </Button>
       </div>
+      {bg && <BackgroundBuild build={bg} status={status} className="border-b" />}
 
       <div className="grid grid-cols-5 divide-x">
         <Stat label="Commit">
@@ -130,6 +150,65 @@ export function GoldenCard({ status }: { status: RepoStatus }) {
         <GoldenSteps status={status} />
       </div>
     </section>
+  );
+}
+
+/**
+ * A build another process runs (the service, a terminal): who, which step,
+ * for how long, and a way to stop it. The current image keeps serving
+ * clones meanwhile, and after a cancel.
+ */
+export function BackgroundBuild({
+  build,
+  status,
+  className,
+}: {
+  build: RefreshProgress;
+  status: RepoStatus;
+  className?: string;
+}) {
+  const now = useNow(true, 1000);
+  const qc = useQueryClient();
+  const elapsed = buildElapsed(build, now);
+  const verb = status.golden ? "Refreshing" : "Building";
+  return (
+    <div className={cn("flex items-center gap-2 bg-bottle-soft/50 px-4 py-2 text-[12.5px]", className)}>
+      <Loader className="size-3.5 shrink-0 animate-spin text-bottle [animation-duration:1.4s]" />
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="min-w-0 truncate">
+            <span className="font-medium">{verb} in the background</span>
+            {build.step && <span className="text-muted-foreground"> · {build.step}</span>}
+            {elapsed != null && (
+              <span className="font-mono text-[11.5px] tabular-nums text-muted-foreground">
+                {" "}
+                · {buildTime(elapsed)}
+              </span>
+            )}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-sm">
+          Started by {buildOwner(build)}
+          {build.command && (
+            <>
+              : <code className="font-mono">{build.command}</code>
+            </>
+          )}
+          {build.pid ? ` (pid ${build.pid})` : ""}. Clones keep coming from the current image until it finishes; a
+          cancel leaves that image as it is.
+        </TooltipContent>
+      </Tooltip>
+      <div className="flex-1" />
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-6 px-2 text-[12px] text-muted-foreground"
+        disabled={build.cancelling || !build.pid}
+        onClick={() => void cancelRefresh(qc, status.root, status.name)}
+      >
+        {build.cancelling ? "Cancelling…" : "Cancel"}
+      </Button>
+    </div>
   );
 }
 

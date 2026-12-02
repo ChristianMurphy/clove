@@ -97,6 +97,11 @@ pub enum Effect {
     Resume {
         id: String,
     },
+    /// Ask the golden build running for this repo (ours or another
+    /// process's) to stop.
+    CancelRefresh {
+        root: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -409,6 +414,15 @@ impl App {
         let root = self.repo()?.root.clone();
         self.running()
             .find(|j| j.repo == root && (j.target() == Some(name) || j.forks().iter().any(|f| f == name)))
+    }
+
+    /// A golden build of the current repo another process runs (the
+    /// service, a terminal): only its status shows it.
+    pub fn background_build(&self) -> Option<&clove_core::RefreshProgress> {
+        if self.golden_job().is_some() {
+            return None;
+        }
+        self.current()?.status.refresh.as_ref()
     }
 
     /// A running init/refresh on the current repo.

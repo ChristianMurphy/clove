@@ -58,6 +58,30 @@ pub fn status(ctx: &Ctx) -> Result<()> {
             (None, None) => paint(GREEN, "fresh"),
         };
         println!("  fresh   {state} {policy}");
+        if let (Some(at), None) = (f.cancelled_at, &f.refreshing) {
+            println!(
+                "          {}",
+                paint(
+                    DIM,
+                    format!(
+                        "auto refresh paused: a refresh was cancelled {} ago and the base hasn't moved since",
+                        clove_core::util::human_age(clove_core::util::now_unix().saturating_sub(at))
+                    )
+                )
+            );
+        }
+    }
+    if let Some(p) = &s.refresh {
+        let note = if p.cancelling {
+            "cancelling…"
+        } else {
+            "clove refresh --cancel stops it"
+        };
+        println!(
+            "  build   {} {}",
+            paint(CYAN, p.describe()),
+            paint(DIM, format!("({note})"))
+        );
     }
     if !s.copy.is_empty() {
         println!(
