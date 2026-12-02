@@ -115,6 +115,7 @@ Without Homebrew:
   - **With that fstab line:** as you, at `<repo>.clove`, from a desktop or over SSH.
   - **Without it, through udisks2** if installed: only from a desktop session, with clones under `/run/media/$USER/` (or `/media/$USER/`).
   - **`sudo -n`** as a last resort.
+- On WSL with Docker Desktop, run `clove config set clone_root '/mnt/wsl/clove/{repo}'` before `clove init`. Docker Desktop sees only mounts under `/mnt/wsl`, so elsewhere a container shows a clone as an empty folder. `/mnt/wsl` is cleared when WSL restarts, and clove makes the folder again on the next mount. `clove doctor` warns when the setting is missing.
 
 </details>
 

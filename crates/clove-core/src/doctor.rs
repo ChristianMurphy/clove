@@ -381,6 +381,8 @@ pub fn repo(c: &Clove) -> Vec<Check> {
     #[cfg(target_os = "linux")]
     out.extend(fstab(c));
     #[cfg(target_os = "linux")]
+    out.extend(wsl(c));
+    #[cfg(target_os = "linux")]
     out.extend(quota(c));
     match c.golden_meta() {
         Ok(Some(m)) => {
@@ -523,6 +525,31 @@ fn fstab(c: &Clove) -> Option<Check> {
     })
 }
 
+/// On WSL, Docker Desktop sees only the mounts made under /mnt/wsl; elsewhere
+/// a clone shows up in a container as an empty folder.
+#[cfg(target_os = "linux")]
+fn wsl(c: &Clove) -> Option<Check> {
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    let docker_desktop = std::path::Path::new("/mnt/wsl/docker-desktop").exists();
+    wsl_check(&kernel, docker_desktop, &c.config.clone_root)
+}
+
+#[cfg(target_os = "linux")]
+fn wsl_check(kernel: &str, docker_desktop: bool, clone_root: &std::path::Path) -> Option<Check> {
+    if !kernel.to_lowercase().contains("microsoft") || !docker_desktop || clone_root.starts_with("/mnt/wsl") {
+        return None;
+    }
+    Some(check(
+        "wsl",
+        Level::Warn,
+        format!(
+            "clones under {} look empty to Docker Desktop containers, which see only mounts under /mnt/wsl",
+            clone_root.display()
+        ),
+        Some("clove config set clone_root '/mnt/wsl/clove/{repo}', then recreate any clones (clove rm --all, deinit, init)".into()),
+    ))
+}
+
 /// Clone sizes come from squota/qgroups, set up when the image is made.
 #[cfg(target_os = "linux")]
 fn quota(c: &Clove) -> Option<Check> {
@@ -548,4 +575,27 @@ fn quota(c: &Clove) -> Option<Check> {
             None,
         ),
     })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    const WSL: &str = "6.6.87.2-microsoft-standard-WSL2\n";
+
+    #[test]
+    fn warns_on_wsl_with_docker_desktop_outside_mnt_wsl() {
+        let c = wsl_check(WSL, true, Path::new("/home/me/src/app.clove")).unwrap();
+        assert_eq!(c.level, Level::Warn);
+        assert!(c.fix.unwrap().contains("/mnt/wsl/clove/{repo}"));
+        assert!(wsl_check(WSL, true, Path::new("/mnt/wslg/app")).is_some());
+    }
+
+    #[test]
+    fn quiet_under_mnt_wsl_without_docker_desktop_or_off_wsl() {
+        assert!(wsl_check(WSL, true, Path::new("/mnt/wsl/clove/app")).is_none());
+        assert!(wsl_check(WSL, false, Path::new("/home/me/src/app.clove")).is_none());
+        assert!(wsl_check("6.8.0-49-generic\n", true, Path::new("/home/me/src/app.clove")).is_none());
+    }
 }
