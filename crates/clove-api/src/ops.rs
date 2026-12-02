@@ -73,6 +73,12 @@ pub enum OpRequest {
     },
     Deinit {
         root: PathBuf,
+        /// `deinit --all`: remove every clone and empty the trash first.
+        #[serde(default)]
+        all: bool,
+        /// With `all`: even clones with work that would be lost, or in use.
+        #[serde(default)]
+        force: bool,
     },
     /// `clove fork`: a new clone from another's current state. No name: a
     /// generated one (`<from>-a`, on `<from's branch>-a`).
@@ -331,9 +337,17 @@ pub fn run(op: &OpRequest, r: &dyn clove_core::Reporter) -> anyhow::Result<serde
             };
             serde_json::to_value(Clove::open(root)?.adopt(path, &opts, r)?)?
         }
-        OpRequest::Deinit { root } => {
-            Clove::open(root)?.deinit(r)?;
-            serde_json::Value::Null
+        OpRequest::Deinit { root, all, force } => {
+            let c = Clove::open(root)?;
+            let out = if *all {
+                serde_json::to_value(c.deinit_all(*force, r)?)?
+            } else {
+                c.deinit(r)?;
+                serde_json::Value::Null
+            };
+            // Drops the repo from the service's watch list.
+            let _ = clove_core::service::sync();
+            out
         }
         OpRequest::Fork { root, from, name } => {
             let c = Clove::open(root)?;

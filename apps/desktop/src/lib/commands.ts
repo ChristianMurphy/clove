@@ -18,6 +18,7 @@ import type {
   CloneProcesses,
   CloneSessions,
   ConversationPage,
+  DeinitPlan,
   Discovered,
   Groups,
   Hello,
@@ -95,6 +96,7 @@ export type Commands = {
   trash_restore: { args: Root & { query: string; asName: string | null }; result: Restored };
   trash_purge: { args: Root & { id: string }; result: TrashItem[] };
   trash_empty: { args: Root & { olderThan: number | null }; result: TrashItem[] };
+  deinit_plan: { args: Root; result: DeinitPlan };
   stats: { args: { limit: number }; result: RepoStats[] };
   disk_usage: { args: Root; result: RepoUsage };
   disk_usage_all: { args: None; result: AllUsage };

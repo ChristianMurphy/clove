@@ -31,7 +31,7 @@ The terminal UI shows the same view on `B`, and the desktop app in each repo's D
 
 Every byte is in exactly one row, so the rows add up to the total.
 
-- **On disk (total).** What this repo's clove state takes, each block once: everything under `~/.clove/repos/<repo>-<hash>/`. Deleting all of it (`clove deinit`, with every clone and the trash gone) gives this much back.
+- **On disk (total).** What this repo's clove state takes, each block once: everything under `~/.clove/repos/<repo>-<hash>/`. Deleting all of it (`clove deinit --all`, or `clove deinit` once every clone and the trash are gone) gives this much back.
 - **Its files add up to.** The image files' allocated sizes added up, as `du -sh ~/.clove` or Finder would count them. The difference is what clones share.
 - **Golden image: on disk.** All its blocks, including the ones clones share with it. **Freed by a refresh:** the blocks only it holds, which go when a refresh replaces it.
 - **A clone: on disk.** The blocks only it holds, its checkpoints included: what it wrote since it was made. **Shares with golden:** what it still has in common with the golden image, already counted in that row. **Freed if removed:** the same as its on-disk figure; checkpoints show what dropping each one alone frees.

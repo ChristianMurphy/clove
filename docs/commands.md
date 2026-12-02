@@ -57,6 +57,7 @@ clove fork feat-login a b c      # three new clones of its current state, on the
 
 # maintain
 clove refresh                    # bring the golden image to the latest base (incremental)
+clove deinit --all               # stop using clove on this repo (see below)
 clove doctor                     # check the setup, with a fix for each problem
 clove repos                      # every repo clove manages, golden state, merged clones
 clove repos --candidates         # git repos in your code folders clove could manage
@@ -213,6 +214,18 @@ In the terminal UI, `G` moves the selected clone (or the marked ones) to a group
 It asks before acting; `-y` skips that, and is needed without a terminal or with `--json`. The JSON says what happened to the PR (`close`, `already_merged`, `already_closed`, `no_pr`), the remote branch (`delete`, `keep_moved`, `keep`, `absent`) and the clone. `clove restore` brings the clone and its branch back; GitHub keeps the PR's commits, and a closed PR can be reopened.
 
 The terminal UI has it on `C`, and the app in a clone's menu as "Close PR and remove…". Both list the three steps before going ahead.
+
+## Stop using clove on a repo
+
+`clove deinit --all` takes clove off a repo in one command. It removes every clone (forks first, running their teardown like `clove rm`), empties the repo's trash, then deletes the golden image and clove's state for the repo. The repo leaves `clove repos`, the terminal UI and the app's sidebar, and the background service stops watching it.
+
+It leaves the checkout, its branches and `.clove.toml` alone. `clove init` sets the repo up again from scratch.
+
+Before removing anything, it checks every clone. It refuses, and lists them, while a clone has uncommitted changes, commits that are on no remote and not in the base, or processes using it. Commit and push, stop what uses it, or pass `--force`. With `--force`, uncommitted changes are deleted for good (they don't go to the trash), commits stay on their local branches, and busy clones are unmounted under the processes using them.
+
+Plain `clove deinit` still refuses while clones or trash entries exist.
+
+The terminal UI has it on `x`, and the app as "Remove from clove…" in a repo's right-click menu in the sidebar, in the palette and at the bottom of the repo's settings. Both check the clones first, flag the ones with work that would be lost, and ask for force before going ahead.
 
 ## Shell integration
 

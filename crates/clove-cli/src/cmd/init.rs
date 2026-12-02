@@ -1,4 +1,4 @@
-use crate::args::InitArgs;
+use crate::args::{DeinitArgs, InitArgs};
 use crate::ctx::Ctx;
 use crate::output;
 use crate::render::*;
@@ -50,13 +50,62 @@ pub fn init(ctx: &Ctx, a: &InitArgs) -> Result<()> {
     after_init(ctx)
 }
 
-pub fn deinit(ctx: &Ctx) -> Result<()> {
+pub fn deinit(ctx: &Ctx, a: &DeinitArgs) -> Result<()> {
     let c = ctx.repo()?;
+    if a.all {
+        return deinit_all(ctx, &c, a.force);
+    }
     c.deinit(ctx.reporter())?;
     clove_core::service::sync()?;
     if ctx.json {
         return output::emit(&output::Deinit { deinit: &c.name });
     }
+    Ok(())
+}
+
+fn deinit_all(ctx: &Ctx, c: &Clove, force: bool) -> Result<()> {
+    // The shell's cwd keeps a clone busy: with shell integration, the
+    // wrapper cds to the checkout and runs this again from there.
+    let inside = std::env::current_dir().is_ok_and(|d| d.starts_with(c.clone_root()));
+    if inside && !force && shell::request_cd_then(&c.root, &["deinit".to_string(), "--all".to_string()]) {
+        eprintln!(
+            "{} deinit --all {}",
+            paint(MAGENTA, "−"),
+            paint(DIM, "(after leaving the clone)")
+        );
+        return Ok(());
+    }
+    let done = c.deinit_all(force, ctx.reporter())?;
+    clove_core::service::sync()?;
+    if inside {
+        shell::request_cd(&c.root);
+    }
+    if ctx.json {
+        return output::emit(&done);
+    }
+    let n = done.removed.len();
+    let mut what = vec![format!("removed {n} clone{}", plural(n))];
+    if done.trash_emptied > 0 {
+        what.push(format!("deleted {} from the trash", done.trash_emptied));
+    }
+    what.push("deleted the golden image".into());
+    eprintln!(
+        "\n{} {}: {}, freed {}",
+        paint(GREEN, "●"),
+        paint(BOLD, &c.name),
+        what.join(", "),
+        clove_core::util::human_bytes(done.freed_bytes)
+    );
+    eprintln!(
+        "  {}",
+        paint(
+            DIM,
+            format!(
+                "{} and its branches are untouched; `clove init` sets it up again",
+                tilde(&c.root)
+            )
+        )
+    );
     Ok(())
 }
 

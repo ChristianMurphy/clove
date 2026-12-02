@@ -15,6 +15,7 @@ import {
   Settings as SettingsIcon,
   Sun,
   TriangleAlert,
+  Unplug,
 } from "lucide-react";
 import { type ComponentType, type ReactNode, useRef, useState } from "react";
 import { PageTitle, PaneHeader } from "@/components/app-shell";
@@ -45,6 +46,7 @@ import {
   useShellInstall,
 } from "@/lib/queries";
 import { type FieldState, LAYERS, type Layer, type RepoConfig, type StepOrigin } from "@/lib/types";
+import { setUi } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 
 /** The resolved config for one repo, where each layer lives, and the machine-wide pieces. */
@@ -115,7 +117,7 @@ export function SettingsPage() {
               ) : !cfg.data ? (
                 <Skeleton className="h-64 rounded-xl" />
               ) : (
-                <RepoSections cfg={cfg.data} root={repo.root} />
+                <RepoSections cfg={cfg.data} root={repo.root} name={repo.name} />
               ))}
           </div>
         </div>
@@ -279,7 +281,7 @@ function ShellRow() {
   );
 }
 
-function RepoSections({ cfg, root }: { cfg: RepoConfig; root: string }) {
+function RepoSections({ cfg, root, name }: { cfg: RepoConfig; root: string; name: string }) {
   const c = cfg.config;
   const f = cfg.freshness;
   const [target, setTarget] = useState<Layer>("you");
@@ -391,6 +393,25 @@ function RepoSections({ cfg, root }: { cfg: RepoConfig; root: string }) {
           )}
         </Section>
       ))}
+
+      <Section icon="remove" title="Stop using clove" group="repo">
+        <Row label="Remove from clove">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-[12.5px] text-muted-foreground">
+              Deletes every clone, the trash and the golden image. The checkout, its branches and .clove.toml stay.
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 shrink-0 gap-1.5 text-[12.5px] text-destructive hover:text-destructive"
+              onClick={() => setUi({ removeRepo: { root, name } })}
+            >
+              <Unplug className="size-3.5" />
+              Remove…
+            </Button>
+          </div>
+        </Row>
+      </Section>
     </>
   );
 }
@@ -570,6 +591,7 @@ const SECTION_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   steps: ListChecks,
   freshness: Clock,
   cleanup: BrushCleaning,
+  remove: Unplug,
 };
 const SectionIcon = ({ name, className }: { name: string; className?: string }) => {
   const Icon = SECTION_ICONS[name] ?? List;

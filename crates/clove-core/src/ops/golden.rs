@@ -423,12 +423,14 @@ impl Clove {
     pub fn deinit(&self, r: &dyn Reporter) -> Result<()> {
         let _refresh = self.refresh_lock()?;
         if !self.clone_names()?.is_empty() {
-            bail!("remove the clones first (`clove ls`), or `clove rm --all`");
+            bail!(
+                "remove the clones first (`clove ls`), or `clove deinit --all`: removes them, empties the trash and deinits"
+            );
         }
         let trashed = self.trash_entries().len();
         if trashed > 0 {
             bail!(
-                "the trash holds {trashed} removed clone{}; `clove trash empty` deletes them for good",
+                "the trash holds {trashed} removed clone{}; `clove trash empty` deletes them for good, or `clove deinit --all` does it all",
                 if trashed == 1 { "" } else { "s" }
             );
         }

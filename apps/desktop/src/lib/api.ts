@@ -75,6 +75,8 @@ export const api = {
     invoke("trash_restore", { root, query, asName }),
   purgeTrash: (root: string, id: string) => invoke("trash_purge", { root, id }),
   emptyTrash: (root: string, olderThan: number | null = null) => invoke("trash_empty", { root, olderThan }),
+  /** What "Remove from clove" would delete, and which clones hold work. Mounts unmounted clones to look. */
+  deinitPlan: (root: string) => invoke("deinit_plan", { root }),
   stats: (limit: number) => invoke("stats", { limit }),
   diskUsage: (root: string) => invoke("disk_usage", { root }),
   diskUsageAll: () => invoke("disk_usage_all"),

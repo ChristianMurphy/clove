@@ -345,6 +345,74 @@ fn deinit_only_without_clones() {
     assert!(!c.config.clone_root.exists());
 }
 
+#[test]
+fn deinit_all_removes_clones_and_trash() {
+    let (_t, c) = repo();
+    new(&c, "x");
+    new(&c, "y");
+    c.fork(
+        "y",
+        &ForkOptions {
+            names: vec!["y-a".into()],
+            ..Default::default()
+        },
+        &Silent,
+    )
+    .unwrap();
+    new(&c, "gone");
+    c.remove("gone", &RemoveOptions::default(), &Silent).unwrap();
+    c.unmount("x", false).unwrap();
+    let plan = c.deinit_plan().unwrap();
+    let names: Vec<&str> = plan.clones.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names.len(), 3);
+    let pos = |n: &str| names.iter().position(|x| *x == n).unwrap();
+    assert!(pos("y-a") < pos("y"), "forks first: {names:?}");
+    assert_eq!(plan.trash, 1);
+    assert!(plan.needs_force().is_empty(), "{plan:?}");
+
+    let done = c.deinit_all(false, &Silent).unwrap();
+    assert_eq!(done.removed.len(), 3);
+    assert_eq!(done.trash_emptied, 1);
+    assert!(!c.state.exists());
+    assert!(!c.config.clone_root.exists());
+    assert!(!c.clone_admin("x").exists());
+    // The branches stay in the repo.
+    git(&c.root, &["rev-parse", "--verify", "refs/heads/x"]);
+}
+
+#[test]
+fn deinit_all_refuses_work_unless_forced() {
+    let (_t, c) = repo();
+    new(&c, "edits");
+    std::fs::write(c.clone_worktree("edits").join("new.txt"), "wip\n").unwrap();
+    new(&c, "ahead");
+    commit(&c.clone_worktree("ahead"), "more", "two\n");
+    new(&c, "clean");
+
+    let plan = c.deinit_plan().unwrap();
+    let risky: Vec<(&str, Option<String>)> = plan
+        .needs_force()
+        .iter()
+        .map(|c| (c.name.as_str(), c.risk()))
+        .collect();
+    assert_eq!(risky.len(), 2, "{risky:?}");
+    let edits = plan.clones.iter().find(|c| c.name == "edits").unwrap();
+    assert_eq!((edits.dirty, edits.unpushed), (Some(true), Some(0)));
+    let ahead = plan.clones.iter().find(|c| c.name == "ahead").unwrap();
+    assert_eq!((ahead.dirty, ahead.unpushed), (Some(false), Some(1)));
+
+    let err = format!("{:#}", c.deinit_all(false, &Silent).unwrap_err());
+    assert!(err.contains("edits: uncommitted changes"), "{err}");
+    assert!(err.contains("ahead: 1 unpushed commit"), "{err}");
+    assert_eq!(c.clone_names().unwrap().len(), 3, "nothing removed");
+
+    let done = c.deinit_all(true, &Silent).unwrap();
+    assert_eq!(done.removed.len(), 3);
+    assert!(!c.state.exists());
+    let tip = git(&c.root, &["log", "-1", "--format=%s", "refs/heads/ahead"]);
+    assert_eq!(tip, "more", "commits stay on their branch");
+}
+
 fn step(name: &str, f: impl FnOnce(&mut crate::Step)) -> crate::Step {
     let mut s = crate::Step {
         name: name.into(),

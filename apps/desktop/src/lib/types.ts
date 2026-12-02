@@ -446,10 +446,36 @@ export type OpRequest =
   | { kind: "close"; root: string; name: string; force?: boolean; keep_remote?: boolean; comment?: string | null }
   | { kind: "remove_worktree"; root: string; path: string; delete_branch?: boolean; force?: boolean; unlock?: boolean }
   | { kind: "adopt"; root: string; path: string; name?: string | null }
-  | { kind: "deinit"; root: string }
+  /** `all`: `clove deinit --all`, every clone and the trash first; `force` even with work that would be lost. */
+  | { kind: "deinit"; root: string; all?: boolean; force?: boolean }
   | { kind: "fork"; root: string; from: string; name?: string | null }
   | { kind: "rewind"; root: string; name: string; id?: string | null; force?: boolean }
   | { kind: "update"; root: string; name: string; step?: "run" | "continue" | "abort"; autostash?: boolean };
+
+/** A clone as "Remove from clove" finds it (clove_core::DeinitClone). */
+export type DeinitClone = {
+  name: string;
+  branch: string | null;
+  /** Null when git couldn't say. */
+  dirty: boolean | null;
+  /** Commits on no remote and not in the base; null when git couldn't say. */
+  unpushed: number | null;
+  users: string[];
+};
+
+/** What `clove deinit --all` would remove (clove_core::DeinitPlan). */
+export type DeinitPlan = {
+  repo: string;
+  root: string;
+  /** Forks before their parents. */
+  clones: DeinitClone[];
+  trash: number;
+  /** All of the repo's clove state, freed. */
+  bytes: number;
+};
+
+/** What `clove deinit --all` did (clove_core::DeinitAll). */
+export type DeinitAll = { deinit: string; removed: string[]; trash_emptied: number; freed_bytes: number };
 
 /** What `clove update` did (clove_core::update::Update). */
 export type UpdateResult =

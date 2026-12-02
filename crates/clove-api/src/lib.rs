@@ -141,6 +141,7 @@ table! {
     trash_restore(root: PathBuf, query: String, as_name: Option<String>),
     trash_purge(root: PathBuf, id: String),
     trash_empty(root: PathBuf, older_than: Option<u64>),
+    deinit_plan(root: PathBuf),
     stats(limit: usize),
     disk_usage(root: PathBuf),
     disk_usage_all(),

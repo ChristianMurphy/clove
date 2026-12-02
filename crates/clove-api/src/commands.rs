@@ -433,6 +433,11 @@ pub fn trash_purge(root: PathBuf, id: String) -> Result<Vec<clove_core::TrashIte
 }
 
 /// Empties a repo's trash, or only entries older than `older_than` seconds.
+/// What "Remove from clove" would delete, and which clones hold work.
+pub fn deinit_plan(root: PathBuf) -> Result<clove_core::DeinitPlan> {
+    Clove::open(&root)?.deinit_plan()
+}
+
 pub fn trash_empty(root: PathBuf, older_than: Option<u64>) -> Result<Vec<clove_core::TrashItem>> {
     Clove::open(&root)?.empty_trash(older_than)
 }

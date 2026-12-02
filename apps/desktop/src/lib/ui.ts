@@ -20,6 +20,8 @@ export type UiState = {
   removeWorktree: { root: string; worktrees: OtherWorktree[] } | null;
   /** Turn a plain git worktree into a clone. */
   adopt: { root: string; worktree: OtherWorktree } | null;
+  /** Stop using clove on a repo (`clove deinit --all`). */
+  removeRepo: { root: string; name: string } | null;
   /**
    * Per repo root, lineages opened or closed by hand, in the map (bulbs) and
    * the list (tree rows) alike. Not saved. Unset, a big lineage starts folded
@@ -91,6 +93,7 @@ let state: UiState = {
   close: null,
   removeWorktree: null,
   adopt: null,
+  removeRepo: null,
   openBulbs: {},
   closedBulbs: {},
   rewind: null,

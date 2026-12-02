@@ -1,5 +1,5 @@
 //! The operations on a repo and its clones, one module per verb:
-//! `golden` (init, refresh, fetch, deinit), `create` (new), `setup`,
+//! `golden` (init, refresh, fetch, deinit), `deinit` (deinit --all), `create` (new), `setup`,
 //! `registration` (git worktree admin dirs), `teardown`, `remove`, `mount`, `status`
 //! (info, list, freshness) and `gc`. Fork, rewind and rename live in
 //! `checkpoint` and `rename`; the spare in `spare`.
@@ -18,6 +18,7 @@ use crate::util::FileLock;
 use anyhow::Result;
 
 mod create;
+mod deinit;
 mod gc;
 mod golden;
 mod mount;
@@ -31,6 +32,7 @@ mod tests;
 
 pub(crate) use create::CREATING_LOCK;
 pub use create::NewOptions;
+pub use deinit::{DeinitAll, DeinitClone, DeinitPlan};
 pub use golden::RefreshOptions;
 pub(crate) use mount::stop_daemons;
 pub(crate) use registration::{admin_registration_matches, drop_admin_registration, lock_reason};

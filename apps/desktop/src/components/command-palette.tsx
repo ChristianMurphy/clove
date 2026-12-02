@@ -21,6 +21,7 @@ import {
   SquareTerminal,
   Stethoscope,
   Trash2,
+  Unplug,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -167,6 +168,14 @@ function RootPage({ go, close }: { go: (p: Page) => void; close: () => void }) {
             )}
           >
             <GitPullRequest /> Check PRs of {current.name} now<CommandShortcut>{MOD}R</CommandShortcut>
+          </CommandItem>
+        )}
+        {current && (
+          <CommandItem
+            value={`remove ${current.name} from clove deinit stop using`}
+            onSelect={run(() => setUi({ removeRepo: { root: current.root, name: current.name } }))}
+          >
+            <Unplug /> Remove {current.name} from clove…
           </CommandItem>
         )}
         <CommandItem onSelect={run(() => setUi({ addRepo: true }))}>
